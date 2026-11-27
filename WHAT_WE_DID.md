@@ -1188,3 +1188,5 @@ Linux, entirely that VM's fsync path.
 
 - Pinned browser and build jobs to Ubuntu 24.04 after the moving latest runner
   switched to Ubuntu 26.04, which the admitted Playwright release cannot install on.
+
+- Patched reachable SAML assertion vulnerabilities with age-qualified 0.6.3 and real signed-response regressions; verified foreign-namespace identity acceptance before the update and rejection afterward, with auth/httpx tests and source vulnerability scan passing.
