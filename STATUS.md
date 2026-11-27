@@ -6,10 +6,14 @@
 
 ## Task
 
-Restore a deterministic green post-merge gate after the PostgreSQL-backed SDK
-journey exposed a read-after-write assumption, then publish the corrected
-immutable image and complete Shauth deployment acceptance with the other
-first-party applications.
+Harden the deployed runtime through the existing image-maintenance PR #192.
+The November container scan identified vulnerable Go, JOSE, network, and
+compression versions. The branch selects Go 1.27.4, JOSE 4.1.9, x/net 0.63.0,
+x/crypto 0.59.0, compress 1.18.7, and the supported Debian 13 Distroless runtime.
+Every selected release predates the 24-hour quarantine. Full hosted application,
+PostgreSQL, browser, vulnerability, and license gates remain required before
+publication and deployment. The SDK projection-wait repair described below is
+already present in main (`client/client_test.go` waits for ListDecisions).
 
 ## Standing rules (user-issued, non-negotiable)
 

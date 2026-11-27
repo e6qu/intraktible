@@ -1183,3 +1183,5 @@ Linux, entirely that VM's fsync path.
   golang.org/x/net v0.60.0, adopted inside the 24-hour quarantine as a
   security exception), GO-2026-6505 (OpenTelemetry otlptrace, the otel family
   to v1.47.0) and GO-2026-6348 (grpc v1.84.0). `make vuln`: 0 vulnerabilities.
+
+- Reconciled the active image-maintenance branch with main and selected patched Go, JOSE, networking, and compression dependencies plus the supported Debian 13 runtime from the deployed-container security findings; full hosted acceptance remained required.

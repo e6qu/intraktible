@@ -16,15 +16,12 @@ DOC (a claim not backed by code).
 
 ## Queue
 
-1. **OPEN — Land the PostgreSQL SDK-journey repair.** Post-merge run
-   `33161244329` failed because `TestClientAgainstEngine` assumed the decision
-   list index was immediately consistent with a just-projected detail record.
-   The journey now polls for the exact decision id; land the sole PR from
-   `fix/postgres-client-projection-wait` after its gates pass.
-2. **OPEN — Publish and deploy the corrected immutable image.** After that repair
-   merges, pin its published image in infrastructure, then verify Intraktible
-   through Shauth's authenticated observation collector and the full live
-   browser gate.
+1. **OPEN — Verify the security runtime update in PR #192.** Run the complete
+   hosted matrix against the patched Go module graph and supported runtime.
+2. **OPEN — Publish and deploy the verified image after merge.** Update the
+   infrastructure image pin and catalog revision together, then require the full
+   Shauth browser, observation, and global logout gate. A source scan is not
+   evidence that the deployed image has changed.
 
 ---
 

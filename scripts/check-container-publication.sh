@@ -32,7 +32,7 @@ expect_count 1 "            --tag \"${gha}{IMAGE}:${gha}{{ needs.metadata.output
 expect_count 1 "            \"${gha}{IMAGE}:${gha}{{ needs.metadata.outputs.tag }}-amd64\" ${continuation}"
 expect_count 1 "            \"${gha}{IMAGE}:${gha}{{ needs.metadata.outputs.tag }}-arm64\""
 expect_count 1 '    name: Retain 20 release groups'
-expect_count 2 '          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1@sha256:cec9f139f45e93c5c69c60f8b07cfad9f43f4ef6b6a6cd917527fea5ff2e3dea'
+expect_count 2 '          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c'
 expect_count 1 "        run: ./scripts/prune-ghcr-images.sh \"${gha}{{ github.repository_owner }}\" \"${gha}{{ github.event.repository.name }}\" \"${gha}{{ needs.metadata.outputs.tag }}\" 20"
 
 if grep -E '(tags:|--tag)[^#]*:(latest|main|sha-)([^[:alnum:]_-]|$)' "$workflow"; then
