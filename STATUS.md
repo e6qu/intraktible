@@ -15,6 +15,13 @@ PostgreSQL, browser, vulnerability, and license gates remain required before
 publication and deployment. The SDK projection-wait repair described below is
 already present in main (`client/client_test.go` waits for ListDecisions).
 
+The SSO gate exposed an occupied API listener in the ephemeral source-port
+range. Startup now reserves its listener before opening storage or workers and
+cancels workers before joining them on every exit. The real occupied-socket
+regression failed before the fix and passes after it; the browser gate uses
+ports below the ephemeral range and bounded HTTP probes/child cleanup. The
+complete hosted matrix must pass again before release.
+
 ## Standing rules (user-issued, non-negotiable)
 
 1. **SERIALIZED BIG/HUGE PRs E1–E8.** Each enterprise tranche is one large
