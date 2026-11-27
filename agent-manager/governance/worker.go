@@ -328,7 +328,10 @@ func (s *Service) processAssist(ctx context.Context, job assistJob) {
 	)
 	if err != nil {
 		cancel()
-		<-heartbeatDone
+		if heartbeatErr := <-heartbeatDone; heartbeatErr != nil {
+			s.reportWorker(healthKey, errors.Join(err, heartbeatErr))
+			return
+		}
 		s.reportWorker(healthKey, s.failClaimedAssist(ctx, workerID, claim, err))
 		return
 	}
