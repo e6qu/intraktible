@@ -1185,3 +1185,6 @@ Linux, entirely that VM's fsync path.
   to v1.47.0) and GO-2026-6348 (grpc v1.84.0). `make vuln`: 0 vulnerabilities.
 
 - Reconciled the active image-maintenance branch with main and selected patched Go, JOSE, networking, and compression dependencies plus the supported Debian 13 runtime from the deployed-container security findings; full hosted acceptance remained required.
+
+- Pinned browser and build jobs to Ubuntu 24.04 after the moving latest runner
+  switched to Ubuntu 26.04, which the admitted Playwright release cannot install on.
