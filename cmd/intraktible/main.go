@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -364,6 +365,14 @@ func run(addr, dataDir, modules, processRole, devKey, storeKind, logKind, env st
 		return err
 	}
 
+	// Reserve the listener before starting storage and background workers. A bind
+	// failure must be returned immediately, without waiting for worker shutdown.
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = listener.Close() }()
+
 	// Distributed tracing. Off unless INTRAKTIBLE_OTEL_EXPORTER is set; the shutdown
 	// flushes buffered spans on a bounded context so a clean exit doesn't drop them.
 	shutdownTracing, err := telemetry.Init(ctx, buildRevision())
@@ -399,7 +408,10 @@ func run(addr, dataDir, modules, processRole, devKey, storeKind, logKind, env st
 	if err != nil {
 		return err
 	}
-	defer backend.Close()
+	defer func() {
+		stop()
+		backend.Close()
+	}()
 
 	// ReadHeaderTimeout + ReadTimeout + IdleTimeout bound slow/idle clients
 	// (Slowloris). WriteTimeout is deliberately unset: the SSE/WebSocket streaming
@@ -415,7 +427,7 @@ func run(addr, dataDir, modules, processRole, devKey, storeKind, logKind, env st
 	errc := make(chan error, 1)
 	go func() {
 		slog.Info("listening", "addr", addr, "modules", modules, "process_role", processRole)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := srv.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errc <- err
 		}
 	}()

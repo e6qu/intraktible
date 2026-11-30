@@ -160,6 +160,9 @@ type SAMLLogin struct {
 // conditions, audience, and InResponseTo against possibleRequestIDs) and maps
 // the assertion to an identity + role.
 func (a *SAMLAuthenticator) ParseACS(req *http.Request, possibleRequestIDs []string) (SAMLLogin, error) {
+	if err := req.ParseForm(); err != nil {
+		return SAMLLogin{}, fmt.Errorf("auth: saml %q parse form: %w", a.cfg.Name, err)
+	}
 	assertion, err := a.sp.ParseResponse(req, possibleRequestIDs)
 	if err != nil {
 		return SAMLLogin{}, fmt.Errorf("auth: saml %q parse response: %w", a.cfg.Name, err)

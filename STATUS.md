@@ -6,10 +6,30 @@
 
 ## Task
 
-Restore a deterministic green post-merge gate after the PostgreSQL-backed SDK
-journey exposed a read-after-write assumption, then publish the corrected
-immutable image and complete Shauth deployment acceptance with the other
-first-party applications.
+Harden the deployed runtime through the existing image-maintenance PR #192.
+The November container scan identified vulnerable Go, JOSE, network, and
+compression versions. Reachability scanning also identified GO-2026-6909 in
+the SAML assertion consumer. The branch selects Go 1.27.4, JOSE 4.1.9, x/net 0.63.0,
+x/crypto 0.59.0, compress 1.18.7, crewjam/saml 0.6.3, and the supported Debian 13 Distroless runtime.
+Every selected release predates the 24-hour quarantine. Full hosted application,
+PostgreSQL, browser, vulnerability, and license gates remain required before
+publication and deployment. The SDK projection-wait repair described below is
+already present in main (`client/client_test.go` waits for ListDecisions).
+
+The SSO gate exposed an occupied API listener in the ephemeral source-port
+range. Startup now reserves its listener before opening storage or workers and
+cancels workers before joining them on every exit. The real occupied-socket
+regression failed before the fix and passes after it; the browser gate uses
+ports below the ephemeral range and bounded HTTP probes/child cleanup. The
+complete hosted matrix must pass again before release.
+
+Signed SAML regression tests now exercise the actual form, signature, and
+assertion-validation path. A foreign-namespace NameID succeeds against 0.5.1
+and is refused by 0.6.3; valid assertions still succeed. Missing Subject,
+Conditions, confirmation data, wrong audience, and wrong request IDs are
+refused. Parsing the form inside ParseACS also repairs the existing fuzz
+harness, which previously never reached XML validation. Full auth/httpx tests
+pass and the pinned source vulnerability scan reports no findings.
 
 ## Standing rules (user-issued, non-negotiable)
 

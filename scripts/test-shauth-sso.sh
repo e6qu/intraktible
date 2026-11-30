@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
 set -euo pipefail
+# Separate process groups let cleanup stop Vite/npm descendants as well.
+set -m
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 shauth_root=${SHAUTH_SOURCE_DIR:?SHAUTH_SOURCE_DIR must point to a Shauth checkout}
@@ -20,7 +22,9 @@ network="${project}-network"
 postgres="${project}-postgres"
 hydra="${project}-hydra"
 provider_image="${project}-provider"
-port_base=$((38000 + ($$ % 1000) * 10))
+# Stay below Linux's default ephemeral source-port range (32768+). Outbound
+# database/OIDC requests can otherwise claim a port before its server starts.
+port_base=$((18000 + ($$ % 1000) * 10))
 postgres_port=$((port_base + 1))
 hydra_public_port=$((port_base + 2))
 hydra_admin_port=$((port_base + 3))
@@ -49,7 +53,22 @@ cleanup() {
 	status=$?
 	for pid in "$web_pid" "$api_pid" "$shauth_pid"; do
 		if [ -n "$pid" ]; then
-			kill "$pid" 2>/dev/null || true
+			kill -TERM -- "-$pid" 2>/dev/null || true
+		fi
+	done
+	# Give children a bounded grace period, then force any remaining process to
+	# exit before reaping it. A failed startup must not strand the runner.
+	for _ in $(seq 1 10); do
+		alive=false
+		for pid in "$web_pid" "$api_pid" "$shauth_pid"; do
+			if [ -n "$pid" ] && kill -0 -- "-$pid" 2>/dev/null; then alive=true; fi
+		done
+		if [ "$alive" = false ]; then break; fi
+		sleep 1
+	done
+	for pid in "$web_pid" "$api_pid" "$shauth_pid"; do
+		if [ -n "$pid" ] && kill -0 -- "-$pid" 2>/dev/null; then
+			kill -KILL -- "-$pid" 2>/dev/null || true
 		fi
 	done
 	wait 2>/dev/null || true
@@ -76,7 +95,7 @@ wait_http() {
 	url=$1
 	label=$2
 	for _ in $(seq 1 120); do
-		if curl --fail --silent --show-error "$url" >/dev/null 2>&1; then
+		if curl --connect-timeout 2 --max-time 3 --fail --silent --show-error "$url" >/dev/null 2>&1; then
 			return
 		fi
 		sleep 1
@@ -92,7 +111,7 @@ docker network create "$network" >/dev/null
 docker run --detach --name "$postgres" --network "$network" --network-alias postgres \
 	--publish "127.0.0.1:${postgres_port}:5432" \
 	--env POSTGRES_DB=shauth --env POSTGRES_USER=shauth --env "POSTGRES_PASSWORD=${postgres_password}" \
-	public.ecr.aws/docker/library/postgres:17.5-alpine@sha256:6567bca8d7bc8c82c5922425a0baee57be8402df92bae5eacad5f01ae9544daa >/dev/null
+	public.ecr.aws/docker/library/postgres:17.12-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73 >/dev/null
 for _ in $(seq 1 60); do
 	if docker exec "$postgres" psql -U shauth -d shauth -Atc 'SELECT 1' 2>/dev/null | grep -qx 1; then
 		break
