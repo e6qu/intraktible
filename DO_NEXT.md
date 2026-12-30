@@ -16,8 +16,8 @@ The defects below were read from `main` at `d558775` on 2026-12-30; E9 (PR #193,
 since closed its share. The build-or-cut choices were delegated by the owner and are recorded as
 decided in PLAN §8b.9a — do not reopen them.
 
-**In flight:** E10 is PR #194 (branch `e10-ecosystem-made-real`, cut from `8ed0804`), waiting on
-CI and the owner's merge. E11 is built on `e11-tenancy-governs-access`, stacked on E10's head and
+**In flight:** E10 is PR #194 (branch `e10-ecosystem-made-real`, cut from `8ed0804`), CI green
+(12 of 12 on 2026-12-31), waiting on the owner's merge. E11 is built on `e11-tenancy-governs-access`, stacked on E10's head and
 pushed without a PR (one open PR at a time).
 
 **When #194 merges:** add its line to `WHAT_WE_DID.md`, delete the E10 entries below, mark PLAN

@@ -25,17 +25,19 @@ E10 is open as PR #194 from branch `e10-ecosystem-made-real` (cut from
 `comms/` is replaced by one outbound delivery subsystem in
 `decision-engine/notify`, solution packs install through governed authoring
 with verified publisher signatures, and the unread evidence-source field is
-removed. Its CI run had been queued on GitHub for hours when this was written
-(2026-12-31); nothing in it had failed.
+removed. All 12 CI checks passed on 2026-12-31 and it is mergeable; it waits
+for the owner's merge.
 
 E11 is built on branch `e11-tenancy-governs-access`, **stacked on E10's head
 `e26a7ca`** and pushed, with no PR because only one may be open: tenancy
 governs access and background work, the decision and artifact quotas are
 metered, external model artifacts have a trust anchor and their bytes are
 checked, a case evidence link must name a record that exists, and SCIM
-deprovisioning ends memberships. **Next:** get PR #194 green and merged (the
-user merges); then fetch `origin/main`, rebase the E11 branch onto it, open the
-E11 PR, and start E12 only after E11 merges.
+deprovisioning ends memberships. Every local gate passed on 2026-12-31 (static
+checks, race tests against Postgres, supply-chain gates, and the native,
+wasm-demo, and embedded Playwright suites). **Next:** once the owner merges
+PR #194, fetch `origin/main`, rebase the E11 branch onto it, open the E11 PR,
+and start E12 only after E11 merges.
 
 ## Standing rules (user-issued, non-negotiable)
 
