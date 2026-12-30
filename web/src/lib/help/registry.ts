@@ -271,7 +271,7 @@ export const HELP = new Map<string, PageHelp>([
       summary:
         'The catalogue of decision flows. Each flow is versioned and deployed per environment.',
       capabilities: [
-        'Create a flow from scratch, from a template, from an AI draft, or import one as code.',
+        'Create a flow from scratch, from a solution pack, from an AI draft, or import one as code.',
         'See each flow’s latest version, its description, and what is deployed to sandbox and production.',
         'Open a flow to build a shared draft, request review, and deploy approved versions.',
         'Open the reusable-component registry and inspect dependency impact.'
@@ -296,11 +296,11 @@ export const HELP = new Map<string, PageHelp>([
           ]
         },
         {
-          name: 'Start from a template',
+          name: 'Start from a solution pack',
           steps: [
-            'Open New from template.',
-            'Read each card’s purpose and node-type chips.',
-            'Click Use template — the flow is created and the builder opens.'
+            'Click Install a solution pack.',
+            'Click Install on a first-party pack.',
+            'Click the pack’s flow to open its draft in the builder; it is already in review.'
           ]
         },
         {
@@ -1183,20 +1183,31 @@ export const HELP = new Map<string, PageHelp>([
     {
       title: 'Solution packs',
       summary:
-        'Installable solution packs: signed, versioned, dependency-pinned pack manifests bundling governed artifacts, with install → upgrade → rollback → retire.',
+        'Versioned bundles of flows. Installing one publishes nothing: each flow arrives as a draft with a changeset in review, and goes live when someone else approves and publishes it.',
       capabilities: [
-        'Define a solution pack with a name, title, description, signature, and bundled artifacts.',
-        'Install a defined version into the workspace (dependencies are checked).',
-        'Upgrade along a declared path, roll back to a prior version, or retire.'
+        'Install a first-party pack that ships with the server.',
+        'Register a published pack; it is accepted only when its signature verifies against a publisher key the operator configured.',
+        'Preview an upgrade or rollback: what it would change, and what was edited in the workspace since the pack shipped the flow.',
+        'See where each proposed flow stands: in review, approved, or published.',
+        'Retire a pack to stop tracking it; its flows and their history are left as they are.'
       ],
       journeys: [
         {
-          name: 'Install and upgrade a pack',
+          name: 'Install a first-party pack',
           steps: [
-            'Fill Name, Title, Description, Signature, and Bundled flow id under Define a solution pack.',
-            'Click Define version, then Install.',
-            'Define a newer version, then Upgrade to move the workspace to it.',
-            'Roll back to the prior version, or Retire when out of service.'
+            'Under First-party packs, click Install on a pack.',
+            'The card lists each flow with its changeset state; click a flow to open it in the builder.',
+            'A different user approves the changeset and clicks Publish reviewed version.',
+            'Back here, the flow shows as published.'
+          ]
+        },
+        {
+          name: 'Register and upgrade a published pack',
+          steps: [
+            'Check the publisher is listed under Register a published pack.',
+            'Paste the signed pack document and click Register pack.',
+            'Click Install, Upgrade to, or Roll back to on a version to see its plan.',
+            'Read the proposed changes and any workspace edits it would replace, then confirm.'
           ]
         }
       ]

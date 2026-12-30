@@ -8800,73 +8800,196 @@ export function listProviderHealth(
 }
 
 // ---------------------------------------------------------------------------
-// Solution packs (signed, versioned, dependency-pinned pack manifests).
+// Solution packs. A pack is a versioned bundle of canonical flow sources. It
+// is either first party (it ships in the server binary) or published (signed
+// by a publisher whose key the operator trusts). Installing one publishes
+// nothing: each flow becomes a draft with a changeset in review.
 
-export interface PackArtifact {
-  kind: string;
-  id: string;
-  content: Record<string, unknown>;
+export interface PackFlowSummary {
+  slug: string;
+  name: string;
+  node_types: string[];
 }
 
-export interface PackDependency {
-  kind: 'provider' | 'pack';
+// PackCatalogEntry is one first-party pack the server ships.
+export interface PackCatalogEntry {
   name: string;
   version: number;
-}
-
-export interface PackManifest {
-  name: string;
   title: string;
   description: string;
-  signature: string;
-  artifacts: PackArtifact[];
-  dependencies?: PackDependency[];
-  sample_data?: boolean;
-  upgrade_from?: number[];
+  flows: PackFlowSummary[];
 }
 
-export interface PackView {
-  org: string;
-  workspace: string;
+export interface PackPublisher {
+  publisher: string;
+  fingerprint: string; // SHA-256 of the publisher's public key, hex
+}
+
+export interface PackVersion {
+  version: number;
+  title: string;
+  description: string;
+  origin: 'builtin' | 'published';
+  publisher?: string;
+  digest: string;
+  flows: PackFlowSummary[];
+  dependencies?: { name: string; version: number }[];
+  upgrade_from?: number[];
+  defined_by: string;
+  defined_at: string;
+}
+
+// PackChange is what applying a pack version did for one flow: the draft and
+// changeset it opened, or nothing when the published flow already matched.
+export interface PackChange {
+  slug: string;
+  flow_id: string;
+  action: 'proposed' | 'unchanged';
+  created_flow?: boolean;
+  draft_id?: string;
+  changeset_id?: string;
+  base_version: number;
+  // Where the changeset stands now (listing only).
+  changeset_state?: string;
+  published_version?: number;
+}
+
+export interface PackTransition {
+  kind: 'installed' | 'upgraded' | 'rolled_back' | 'retired';
+  from_version?: number;
+  to_version?: number;
+  reason?: string;
+  by: string;
+  at: string;
+}
+
+export interface PackStatus {
   name: string;
-  manifests: Record<number, PackManifest>;
-  installed: number;
-  retired: boolean;
+  versions: PackVersion[];
+  installed: number; // 0 = not installed
+  changes: PackChange[];
+  history: PackTransition[];
   updated_at: string;
 }
 
-export function definePack(
+// PackDifference is one semantic difference between two flow graphs.
+export interface PackDifference {
+  kind: string;
+  object: string;
+  before?: unknown;
+  after?: unknown;
+}
+
+export interface PackFlowPlan {
+  slug: string;
+  name: string;
+  flow_id?: string;
+  exists: boolean;
+  base_version: number;
+  action: 'proposed' | 'unchanged';
+  proposed: PackDifference[];
+  // How the published flow differs from what the installed version shipped.
+  drift: PackDifference[];
+}
+
+export interface PackPlan {
+  name: string;
+  version: number;
+  installed_version: number;
+  flows: PackFlowPlan[];
+  dropped: string[];
+}
+
+export interface PackApplied {
+  event_id: string;
+  seq: number;
+  changes: PackChange[];
+}
+
+export function listPackCatalog(
   key: string,
-  manifest: PackManifest,
   fetcher: typeof fetch = recordingFetch
-): Promise<{ event_id: string; seq: number; version: number }> {
-  return modelingJSON(key, '/v1/packs', 'POST', manifest, fetcher);
+): Promise<PackCatalogEntry[]> {
+  return modelingJSON<{ packs: PackCatalogEntry[] }>(
+    key,
+    '/v1/pack-catalog',
+    'GET',
+    undefined,
+    fetcher
+  ).then((result) => result.packs ?? []);
+}
+
+export function listPackPublishers(
+  key: string,
+  fetcher: typeof fetch = recordingFetch
+): Promise<PackPublisher[]> {
+  return modelingJSON<{ publishers: PackPublisher[] }>(
+    key,
+    '/v1/pack-publishers',
+    'GET',
+    undefined,
+    fetcher
+  ).then((result) => result.publishers ?? []);
 }
 
 export function listPacks(
   key: string,
   fetcher: typeof fetch = recordingFetch
-): Promise<PackView[]> {
-  return modelingJSON<{ packs: PackView[] }>(key, '/v1/packs', 'GET', undefined, fetcher).then(
+): Promise<PackStatus[]> {
+  return modelingJSON<{ packs: PackStatus[] }>(key, '/v1/packs', 'GET', undefined, fetcher).then(
     (result) => result.packs ?? []
   );
 }
 
-export function getPack(
+// registerFirstPartyPack makes the first-party pack with the name installable
+// in the workspace and returns its version.
+export function registerFirstPartyPack(
   key: string,
   name: string,
   fetcher: typeof fetch = recordingFetch
-): Promise<PackView> {
-  return modelingJSON(key, `/v1/packs/${encodeURIComponent(name)}`, 'GET', undefined, fetcher);
+): Promise<{ name: string; version: number }> {
+  return modelingJSON(
+    key,
+    `/v1/packs/${encodeURIComponent(name)}/register`,
+    'POST',
+    undefined,
+    fetcher
+  );
 }
 
-export function packAction(
+// definePack registers a published pack from its signed document. The server
+// refuses one that is not signed by a trusted publisher key.
+export function definePack(
+  key: string,
+  signed: unknown,
+  fetcher: typeof fetch = recordingFetch
+): Promise<{ name: string; version: number }> {
+  return modelingJSON(key, '/v1/packs', 'POST', signed, fetcher);
+}
+
+export function planPack(
+  key: string,
+  name: string,
+  version: number,
+  fetcher: typeof fetch = recordingFetch
+): Promise<PackPlan> {
+  return modelingJSON(
+    key,
+    `/v1/packs/${encodeURIComponent(name)}/versions/${version}/plan`,
+    'GET',
+    undefined,
+    fetcher
+  );
+}
+
+// applyPack installs, upgrades to, or rolls back to a registered version.
+export function applyPack(
   key: string,
   name: string,
   action: 'install' | 'upgrade' | 'rollback',
   version: number,
   fetcher: typeof fetch = recordingFetch
-): Promise<EventAck> {
+): Promise<PackApplied> {
   return modelingJSON(
     key,
     `/v1/packs/${encodeURIComponent(name)}/${action}`,

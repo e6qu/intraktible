@@ -1,0 +1,209 @@
+{
+  "format_version": "intraktible.pack/v1",
+  "name": "sanctions-screen",
+  "version": 1,
+  "title": "Sanctions & PEP Screening",
+  "description": "Watchlist/PEP screening on a wire with a DMN collect-and-sum risk table and a SAR narrative. Needs a connector named ofac_watchlist and an agent named sar-drafter.",
+  "artifacts": [
+    {
+      "kind": "flow",
+      "id": "sanctions-screen",
+      "content": {
+        "format_version": "intraktible.authoring/v1",
+        "kind": "flow",
+        "slug": "sanctions-screen",
+        "name": "Sanctions & PEP Screening",
+        "graph": {
+          "nodes": [
+            {
+              "id": "in",
+              "type": "input",
+              "name": "Wire"
+            },
+            {
+              "id": "wl",
+              "type": "connect",
+              "name": "Watchlist",
+              "config": {
+                "connector": "ofac_watchlist",
+                "output": "sanctions"
+              }
+            },
+            {
+              "id": "feat",
+              "type": "assignment",
+              "name": "Features",
+              "config": {
+                "assignments": [
+                  {
+                    "target": "cross_border",
+                    "expr": "origin_country != dest_country ? 1 : 0"
+                  },
+                  {
+                    "target": "high_value",
+                    "expr": "amount > 10000 ? 1 : 0"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "risk",
+              "type": "decision_table",
+              "name": "Risk factors",
+              "config": {
+                "hit": "collect",
+                "aggregate": "sum",
+                "rows": [
+                  {
+                    "when": "sanctions.hit",
+                    "outputs": [
+                      {
+                        "target": "risk",
+                        "expr": "100"
+                      }
+                    ]
+                  },
+                  {
+                    "when": "cross_border == 1",
+                    "outputs": [
+                      {
+                        "target": "risk",
+                        "expr": "20"
+                      }
+                    ]
+                  },
+                  {
+                    "when": "high_value == 1",
+                    "outputs": [
+                      {
+                        "target": "risk",
+                        "expr": "15"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "id": "sar",
+              "type": "ai",
+              "name": "SAR narrative",
+              "config": {
+                "agent": "sar-drafter",
+                "version": 1,
+                "prompt": "Draft a SAR narrative from the risk drivers",
+                "output": "narrative"
+              }
+            },
+            {
+              "id": "codes",
+              "type": "reason",
+              "name": "Codes",
+              "config": {
+                "reasons": [
+                  {
+                    "when": "sanctions.hit",
+                    "code": "SANCT-HIT",
+                    "description": "Sanctions list match"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "route",
+              "type": "split",
+              "name": "Alert an analyst?",
+              "config": {
+                "condition": "risk >= 20"
+              }
+            },
+            {
+              "id": "review",
+              "type": "manual_review",
+              "name": "AML analyst",
+              "config": {
+                "company_name": "'Counterparty'",
+                "case_type": "'aml_alert'",
+                "sla_days": 5
+              }
+            },
+            {
+              "id": "out",
+              "type": "output",
+              "name": "Decision",
+              "config": {
+                "fields": [
+                  "risk",
+                  "narrative",
+                  "reason_codes"
+                ]
+              }
+            }
+          ],
+          "edges": [
+            {
+              "from": "in",
+              "to": "wl"
+            },
+            {
+              "from": "wl",
+              "to": "feat"
+            },
+            {
+              "from": "feat",
+              "to": "risk"
+            },
+            {
+              "from": "risk",
+              "to": "sar"
+            },
+            {
+              "from": "sar",
+              "to": "codes"
+            },
+            {
+              "from": "codes",
+              "to": "route"
+            },
+            {
+              "from": "route",
+              "to": "review",
+              "branch": "yes"
+            },
+            {
+              "from": "route",
+              "to": "out",
+              "branch": "no"
+            },
+            {
+              "from": "review",
+              "to": "out"
+            }
+          ]
+        },
+        "input_schema": {
+          "type": "object",
+          "required": [
+            "origin_country",
+            "dest_country",
+            "amount"
+          ],
+          "properties": {
+            "origin_country": {
+              "type": "string",
+              "example": "US"
+            },
+            "dest_country": {
+              "type": "string",
+              "example": "DE"
+            },
+            "amount": {
+              "type": "number",
+              "example": 12500
+            }
+          }
+        }
+      }
+    }
+  ]
+}

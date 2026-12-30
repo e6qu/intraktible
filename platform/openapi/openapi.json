@@ -1831,24 +1831,36 @@
     "/v1/platform/orgs/{org}/delete": {
       "post": { "tags": ["Tenancy"], "summary": "Delete an organization (platform principal only; blocked while active workspaces exist)", "parameters": [{ "$ref": "#/components/parameters/OrgKey" }], "requestBody": { "$ref": "#/components/requestBodies/Reason" }, "responses": { "202": { "description": "Organization deleted.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
     },
+    "/v1/pack-catalog": {
+      "get": { "tags": ["Packs"], "summary": "List the first-party solution packs the server ships", "responses": { "200": { "description": "The first-party packs.", "content": { "application/json": { "schema": { "type": "object", "properties": { "packs": { "type": "array", "items": { "$ref": "#/components/schemas/PackCatalogEntry" } } } } } } }, "401": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/v1/pack-publishers": {
+      "get": { "tags": ["Packs"], "summary": "List the publishers whose signed packs this deployment accepts", "description": "The operator configures these with INTRAKTIBLE_PACK_PUBLISHER_KEYS. No endpoint adds one.", "responses": { "200": { "description": "The trusted publishers.", "content": { "application/json": { "schema": { "type": "object", "properties": { "publishers": { "type": "array", "items": { "type": "object", "properties": { "publisher": { "type": "string" }, "fingerprint": { "type": "string", "description": "SHA-256 of the Ed25519 public key, in hex." } } } } } } } } }, "401": { "$ref": "#/components/responses/Error" } } }
+    },
     "/v1/packs": {
-      "get": { "tags": ["Packs"], "summary": "List solution packs and their install state", "responses": { "200": { "description": "Packs.", "content": { "application/json": { "schema": { "type": "object", "properties": { "packs": { "type": "array", "items": { "$ref": "#/components/schemas/PackView" } } } } } } }, "401": { "$ref": "#/components/responses/Error" } } },
-      "post": { "tags": ["Packs"], "summary": "Define a new immutable solution-pack manifest version", "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PackManifest" } } } }, "responses": { "202": { "description": "Version defined.", "content": { "application/json": { "schema": { "type": "object", "properties": { "event_id": { "type": "string" }, "seq": { "type": "integer" }, "version": { "type": "integer" } } } } } }, "400": { "$ref": "#/components/responses/Error" } } }
+      "get": { "tags": ["Packs"], "summary": "List the workspace's solution packs", "responses": { "200": { "description": "Packs.", "content": { "application/json": { "schema": { "type": "object", "properties": { "packs": { "type": "array", "items": { "$ref": "#/components/schemas/PackStatus" } } } } } } }, "401": { "$ref": "#/components/responses/Error" } } },
+      "post": { "tags": ["Packs"], "summary": "Register a published solution-pack version", "description": "The body is the signed document a publisher distributes. The signature is Ed25519 over the line intraktible-pack-v1 followed by the manifest's canonical JSON (object keys sorted, no insignificant whitespace), and must verify against the key the operator configured for the publisher. A document that does not is refused with 422 and registers nothing.", "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PackSigned" } } } }, "responses": { "201": { "description": "The version is registered.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PackRegistered" } } } }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" }, "422": { "$ref": "#/components/responses/Error" } } }
     },
     "/v1/packs/{name}": {
-      "get": { "tags": ["Packs"], "summary": "Read one solution pack (manifests + install state)", "parameters": [{ "$ref": "#/components/parameters/PackName" }], "responses": { "200": { "description": "Pack.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PackView" } } } }, "404": { "$ref": "#/components/responses/Error" } } }
+      "get": { "tags": ["Packs"], "summary": "Read one solution pack", "parameters": [{ "$ref": "#/components/parameters/PackName" }], "responses": { "200": { "description": "Pack.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PackStatus" } } } }, "401": { "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/v1/packs/{name}/register": {
+      "post": { "tags": ["Packs"], "summary": "Register the first-party solution pack with this name", "description": "Makes the pack the server ships under this name installable in the workspace. Registering it again changes nothing.", "parameters": [{ "$ref": "#/components/parameters/PackName" }], "responses": { "200": { "description": "The version is registered.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PackRegistered" } } } }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/v1/packs/{name}/versions/{version}/plan": {
+      "get": { "tags": ["Packs"], "summary": "Preview what applying a registered pack version would propose", "description": "Read-only. For each flow: the semantic differences its changeset would carry against the published flow, and how the published flow has drifted from what the installed version of the pack shipped.", "parameters": [{ "$ref": "#/components/parameters/PackName" }, { "name": "version", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } }], "responses": { "200": { "description": "The plan.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PackPlan" } } } }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" } } }
     },
     "/v1/packs/{name}/install": {
-      "post": { "tags": ["Packs"], "summary": "Install a defined pack version into the workspace (dependencies checked)", "parameters": [{ "$ref": "#/components/parameters/PackName" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PackVersionRequest" } } } }, "responses": { "202": { "description": "Installed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
+      "post": { "tags": ["Packs"], "summary": "Install a registered pack version", "description": "Imports each flow as a draft and opens a changeset for it, submitted for review. Nothing is published: a flow goes live when someone other than the installer approves and publishes its changeset. A flow the workspace already publishes unchanged gets no proposal.", "parameters": [{ "$ref": "#/components/parameters/PackName" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PackVersionRequest" } } } }, "responses": { "200": { "description": "The authoring objects the application produced, one per flow.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PackApplied" } } } }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" }, "422": { "$ref": "#/components/responses/Error" } } }
     },
     "/v1/packs/{name}/upgrade": {
-      "post": { "tags": ["Packs"], "summary": "Upgrade an installed pack to a newer version (declared upgrade path)", "parameters": [{ "$ref": "#/components/parameters/PackName" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PackVersionRequest" } } } }, "responses": { "202": { "description": "Upgraded.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
+      "post": { "tags": ["Packs"], "summary": "Move an installed pack to a newer registered version", "description": "Proposes the newer content as changesets, like an install. Refused when the target declares upgrade_from and the installed version is not listed, or while another installed pack requires the installed version.", "parameters": [{ "$ref": "#/components/parameters/PackName" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PackVersionRequest" } } } }, "responses": { "200": { "description": "The authoring objects the application produced, one per flow.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PackApplied" } } } }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" }, "422": { "$ref": "#/components/responses/Error" } } }
     },
     "/v1/packs/{name}/rollback": {
-      "post": { "tags": ["Packs"], "summary": "Roll an installed pack back to a prior version", "parameters": [{ "$ref": "#/components/parameters/PackName" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PackVersionRequest" } } } }, "responses": { "202": { "description": "Rolled back.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
+      "post": { "tags": ["Packs"], "summary": "Move an installed pack to an older registered version", "description": "Proposes the older content as changesets. A flow the older version does not ship is left as it is.", "parameters": [{ "$ref": "#/components/parameters/PackName" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PackVersionRequest" } } } }, "responses": { "200": { "description": "The authoring objects the application produced, one per flow.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PackApplied" } } } }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" }, "422": { "$ref": "#/components/responses/Error" } } }
     },
     "/v1/packs/{name}/retire": {
-      "post": { "tags": ["Packs"], "summary": "Remove an installed pack from the workspace", "parameters": [{ "$ref": "#/components/parameters/PackName" }], "requestBody": { "$ref": "#/components/requestBodies/Reason" }, "responses": { "202": { "description": "Retired.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
+      "post": { "tags": ["Packs"], "summary": "Stop tracking an installed solution pack", "description": "The flows the pack proposed, their published versions, and their open changesets are left as they are. Refused while another installed pack requires this one.", "parameters": [{ "$ref": "#/components/parameters/PackName" }], "requestBody": { "$ref": "#/components/requestBodies/Reason" }, "responses": { "202": { "description": "Retired.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" } } }
     },
     "/v1/policies": {
       "get": {
@@ -7660,32 +7672,125 @@
       },
       "PackManifest": {
         "type": "object",
-        "required": ["name", "title", "description", "signature", "artifacts"],
+        "required": ["format_version", "name", "version", "title", "description", "artifacts"],
+        "additionalProperties": false,
         "properties": {
+          "format_version": { "type": "string", "enum": ["intraktible.pack/v1"] },
           "name": { "type": "string" },
+          "version": { "type": "integer", "minimum": 1 },
           "title": { "type": "string" },
           "description": { "type": "string" },
-          "signature": { "type": "string" },
-          "artifacts": { "type": "array", "minItems": 1, "items": { "type": "object" } },
-          "dependencies": { "type": "array", "items": { "type": "object" } },
-          "sample_data": { "type": "boolean" },
-          "upgrade_from": { "type": "array", "items": { "type": "integer" } }
+          "artifacts": { "type": "array", "minItems": 1, "items": { "type": "object", "required": ["kind", "id", "content"], "properties": {
+            "kind": { "type": "string", "enum": ["flow"] },
+            "id": { "type": "string", "description": "The flow's slug." },
+            "content": { "type": "object", "description": "The flow's canonical source (intraktible.authoring/v1)." }
+          } } },
+          "dependencies": { "type": "array", "items": { "type": "object", "required": ["name", "version"], "properties": { "name": { "type": "string" }, "version": { "type": "integer", "minimum": 1 } } }, "description": "Packs that must be installed at exactly these versions." },
+          "upgrade_from": { "type": "array", "items": { "type": "integer" }, "description": "When set, the only versions this one may replace." }
         }
+      },
+      "PackSigned": {
+        "type": "object",
+        "required": ["manifest", "publisher", "signature"],
+        "properties": {
+          "manifest": { "$ref": "#/components/schemas/PackManifest" },
+          "publisher": { "type": "string" },
+          "signature": { "type": "string", "description": "Base64 Ed25519 signature." }
+        }
+      },
+      "PackRegistered": {
+        "type": "object",
+        "properties": { "name": { "type": "string" }, "version": { "type": "integer" }, "seq": { "type": "integer" } }
       },
       "PackVersionRequest": {
         "type": "object",
         "required": ["version"],
         "properties": { "version": { "type": "integer", "minimum": 1 } }
       },
-      "PackView": {
+      "PackCatalogEntry": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "version": { "type": "integer" },
+          "title": { "type": "string" },
+          "description": { "type": "string" },
+          "flows": { "type": "array", "items": { "type": "object", "properties": { "slug": { "type": "string" }, "name": { "type": "string" }, "node_types": { "type": "array", "items": { "type": "string" } } } } }
+        }
+      },
+      "PackApplied": {
+        "type": "object",
+        "properties": {
+          "event_id": { "type": "string" },
+          "seq": { "type": "integer" },
+          "changes": { "type": "array", "items": { "type": "object", "properties": {
+            "slug": { "type": "string" },
+            "flow_id": { "type": "string" },
+            "action": { "type": "string", "enum": ["proposed", "unchanged"] },
+            "created_flow": { "type": "boolean" },
+            "draft_id": { "type": "string" },
+            "changeset_id": { "type": "string" },
+            "base_version": { "type": "integer" }
+          } } }
+        }
+      },
+      "PackPlan": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "version": { "type": "integer" },
+          "installed_version": { "type": "integer" },
+          "flows": { "type": "array", "items": { "type": "object", "properties": {
+            "slug": { "type": "string" },
+            "name": { "type": "string" },
+            "flow_id": { "type": "string" },
+            "exists": { "type": "boolean" },
+            "base_version": { "type": "integer" },
+            "action": { "type": "string", "enum": ["proposed", "unchanged"] },
+            "proposed": { "type": "array", "items": { "type": "object", "properties": { "kind": { "type": "string" }, "object": { "type": "string" }, "before": {}, "after": {} } } },
+            "drift": { "type": "array", "items": { "type": "object", "properties": { "kind": { "type": "string" }, "object": { "type": "string" }, "before": {}, "after": {} } } }
+          } } },
+          "dropped": { "type": "array", "items": { "type": "string" }, "description": "Flows the installed version ships and this one does not. They are left as they are." }
+        }
+      },
+      "PackStatus": {
         "type": "object",
         "properties": {
           "org": { "type": "string" },
           "workspace": { "type": "string" },
           "name": { "type": "string" },
-          "manifests": { "type": "object" },
-          "installed": { "type": "integer" },
-          "retired": { "type": "boolean" },
+          "versions": { "type": "array", "items": { "type": "object", "properties": {
+            "version": { "type": "integer" },
+            "title": { "type": "string" },
+            "description": { "type": "string" },
+            "origin": { "type": "string", "enum": ["builtin", "published"] },
+            "publisher": { "type": "string" },
+            "digest": { "type": "string", "description": "SHA-256 of the manifest's canonical JSON, in hex." },
+            "flows": { "type": "array", "items": { "type": "object", "properties": { "slug": { "type": "string" }, "name": { "type": "string" }, "node_types": { "type": "array", "items": { "type": "string" } } } } },
+            "dependencies": { "type": "array", "items": { "type": "object" } },
+            "upgrade_from": { "type": "array", "items": { "type": "integer" } },
+            "defined_by": { "type": "string" },
+            "defined_at": { "type": "string", "format": "date-time" }
+          } } },
+          "installed": { "type": "integer", "description": "The installed version; 0 when the pack is not installed." },
+          "changes": { "type": "array", "description": "What the latest application proposed, with where each changeset stands now.", "items": { "type": "object", "properties": {
+            "slug": { "type": "string" },
+            "flow_id": { "type": "string" },
+            "action": { "type": "string", "enum": ["proposed", "unchanged"] },
+            "created_flow": { "type": "boolean" },
+            "draft_id": { "type": "string" },
+            "changeset_id": { "type": "string" },
+            "base_version": { "type": "integer" },
+            "changeset_state": { "type": "string" },
+            "published_version": { "type": "integer" }
+          } } },
+          "history": { "type": "array", "items": { "type": "object", "properties": {
+            "kind": { "type": "string", "enum": ["installed", "upgraded", "rolled_back", "retired"] },
+            "from_version": { "type": "integer" },
+            "to_version": { "type": "integer" },
+            "reason": { "type": "string" },
+            "by": { "type": "string" },
+            "at": { "type": "string", "format": "date-time" }
+          } } },
           "updated_at": { "type": "string", "format": "date-time" }
         }
       },

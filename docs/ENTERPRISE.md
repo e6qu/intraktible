@@ -70,16 +70,16 @@ engine, and its data and connector layers are thinner than commercial decisionin
 | Recovery | `backup` and `restore` of the log as NDJSON with replay verification; rebuild projections at any sequence. | Runbook in [DEPLOY](https://github.com/e6qu/intraktible/blob/main/docs/DEPLOY.md) and [DR](https://github.com/e6qu/intraktible/blob/main/docs/DR.md). |
 | Monitoring | Threshold monitors, distribution drift (PSI, KL), windowed SLOs with error budgets, webhook alerts with recorded delivery, OpenTelemetry tracing, `/healthz`, `/readyz`, `/capacity`. | — |
 | Outbound delivery | Named channels with pause, resume, and retire. A retained artifact is sent as a durable delivery: exact bytes with their SHA-256, retried with backoff, recovered after a lost worker, dead-lettered at the channel's attempt bound, redriven on request. "Delivered" is recorded only from a receipt the provider signed (Ed25519) with the key registered on the channel. | HTTP endpoints only; no built-in email, SMS, or postal sender. Outbound requests are not signed. Only adverse-action notices are sent this way today. |
+| Solution packs | Versioned bundles of flows: first-party packs embedded in the binary, and published packs signed with Ed25519 and registered only when the signature verifies against a publisher key the operator configured. Install, upgrade, and rollback import each flow as a draft and open a changeset for independent review; nothing is published by the installer. The plan shows the proposed differences and any workspace edits it would replace. | Flows only — no policies, case types, models, or connectors. Publisher keys are per deployment, not per workspace. No registry. |
 | Batch | A synchronous batch endpoint (up to 500 rows) and durable population jobs with leases, pause, resume, and partial failure. | — |
 | API contract | OpenAPI 3.1 served by the binary; Go and TypeScript SDKs; a CLI. | The TypeScript SDK is a source file, not a published package. |
 
 ## Recorded, not enforced
 
-These surfaces exist in the API and UI but currently record lifecycle events without the behaviour.
-They must not be counted as controls. Each is scheduled to be made real or removed
+This surface exists in the API and UI but currently records lifecycle events without the behaviour.
+It must not be counted as a control. It is scheduled to be made real or removed
 (PLAN §8b.9a).
 
-- **Solution packs** — installing a pack creates nothing; the signature is not verified.
 - **Tenant suspension and quotas** — only the workspace count is enforced.
 
 ## Not built

@@ -75,7 +75,7 @@ func main() {
 	case "providers":
 		err = providersCmd(os.Args[2:])
 	case "packs":
-		err = packsCmd(os.Args[2:])
+		err = packsCmd(os.Args[2:], os.Stdout)
 	case "extension":
 		err = extensionCmd(os.Args[2:], os.Stdout)
 	default:

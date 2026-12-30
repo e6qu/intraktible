@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { defineConfig, devices } from '@playwright/test';
+import { PACK_PUBLISHER_KEYS } from './e2e/pack-publisher';
 
 function configuredPort(value: string | undefined, name: string, fallback: number): number {
   const port = Number.parseInt(value ?? String(fallback), 10);
@@ -79,6 +80,8 @@ export default defineConfig({
         // Exercise the real per-subject vault in the entity-detail journey. The
         // data spec records an `email` event field, then holds/releases/erases it.
         INTRAKTIBLE_ERASURE_PII_FIELDS: 'email',
+        // The one publisher whose signed packs this backend registers.
+        INTRAKTIBLE_PACK_PUBLISHER_KEYS: PACK_PUBLISHER_KEYS,
         INTRAKTIBLE_LOGIN_RATE_LIMIT_RPS: '1000',
         INTRAKTIBLE_LOGIN_RATE_LIMIT_BURST: '2000'
       },

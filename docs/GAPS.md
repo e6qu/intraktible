@@ -8,19 +8,23 @@ before relying on any claim elsewhere.
 
 ## Surfaces that record but do not act
 
-Two surfaces exist in the API and UI and currently record lifecycle events without the behaviour
-the events describe. Treat them as absent.
+One surface exists in the API and UI and currently records lifecycle events without the behaviour
+the events describe. Treat it as absent.
 
 | Surface | What it suggests | What happens |
 | --- | --- | --- |
-| **Solution packs** (`/v1/packs`) | Installing a pack adds its flows, policies, and case types to the workspace. | Install records an event and creates nothing. Any non-empty string is accepted as a signature. |
 | **Tenant suspension and quotas** (`/v1/tenancy`) | Suspending a tenant or revoking a member removes access; quotas limit usage. | Access is unchanged. Only the workspace count is enforced; decision, artifact, and spend quotas, residency, and plan are stored and never read. |
 
-These are being made real or removed; the plan and its exit evidence are in
+It is being made real or removed; the plan and its exit evidence are in
 [PLAN.md](https://github.com/e6qu/intraktible/blob/main/PLAN.md) §8b.9a, and the individual defects
 are in [BUGS.md](https://github.com/e6qu/intraktible/blob/main/BUGS.md).
 
-Two further limits of the same kind:
+Three further limits of the same kind:
+
+- **Solution packs carry flows only.** A pack installs flows through governed authoring. It
+  cannot carry a policy, a case type, a model, a connector, or an agent, so a flow that names one
+  of those still needs it set up in the workspace; the first-party packs say which. There is no
+  pack registry: a published pack is a signed file its publisher hands you.
 
 - **The demo's AI is simulated.** Live AI calls in the hosted demo are answered by an in-browser
   simulator, and the seeded historical runs are scripted. Both are recorded under the provider

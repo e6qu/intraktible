@@ -782,22 +782,58 @@ A connector no provider binds serves the sandbox only. A definition a provider b
 not reachable by its own name. To implement a source the built-in types do not cover,
 write an extension ([docs/EXTENSIONS.md](EXTENSIONS.md)).
 
-### Record a solution pack's lifecycle
+### Install a solution pack
 
-Spans: **Solution packs** (`/packs`), CLI (`intraktible packs`).
+Spans: **Solution packs** (`/packs`), **Flow builder** (`/engine`), CLI (`intraktible packs`).
 
-> **Installing a pack does not install anything.** The manifest lists artifacts, but
-> install, upgrade, and rollback record events and create no flow, policy, model, or
-> case type. The signature field is not verified. To move real flows between
-> workspaces, use _Move a flow between workspaces (flow as code)_.
+A pack is a versioned bundle of flows. A **first-party** pack ships inside the server. A
+**published** pack is a file its publisher signed.
 
-1. Define a pack: name, title, description, signature, and a list of artifacts.
-   Outcome: a versioned manifest.
-2. Record an install. Dependencies are checked — a required pack must be recorded as
-   installed at its pinned version, a required provider recorded as deployed in
-   production. Outcome: an install record.
-3. Record an upgrade along the declared path, a rollback, or a retirement. Outcome:
-   an audited lifecycle record.
+1. Open Solution packs and click **Install** on a first-party pack (the reference pack is
+   _Credit policy starter_). Outcome: each flow in the pack is imported as a draft and a
+   changeset is opened and submitted for review. Nothing is published, so nothing decides yet.
+2. Someone other than the installer opens the flow, approves the changeset, and publishes it.
+   Outcome: the flow is live; the pack's card shows it as published.
+3. Call the flow. Outcome: a decision from the pack's logic. From here the flow is an ordinary
+   flow: edit it, experiment on it, deploy it.
+
+A flow whose published version already matches the pack gets no proposal.
+
+#### Publish and register a signed pack
+
+1. The publisher creates a key pair once: `intraktible packs keygen --publisher acme --out
+   acme.key`. Outcome: a private key file, and a line `acme=<public key>`.
+2. The operator of each deployment that should accept the publisher's packs adds that line to
+   `INTRAKTIBLE_PACK_PUBLISHER_KEYS` and restarts. No API adds a key.
+3. The publisher writes a manifest and signs it: `intraktible packs sign --publisher acme --key
+   acme.key --manifest pack.json > pack.signed.json`.
+
+   ```json
+   {
+     "format_version": "intraktible.pack/v1",
+     "name": "scoring",
+     "version": 2,
+     "title": "Scoring",
+     "description": "Scores an application.",
+     "artifacts": [{ "kind": "flow", "id": "score-a", "content": { "…": "the flow's exported source" } }],
+     "dependencies": [{ "name": "base-data", "version": 1 }],
+     "upgrade_from": [1]
+   }
+   ```
+
+   `content` is a flow's canonical source — what the builder's Export → JSON produces. The
+   version is the publisher's; a version's content can never change.
+4. In a workspace, paste the signed document under **Register a published pack** (or
+   `intraktible packs define --file pack.signed.json`). Outcome: the version is registered. A
+   document whose signature does not verify against the configured key is refused with `422`
+   and registers nothing; a key withdrawn later stops the version being installed.
+5. Click **Install**, **Upgrade to**, or **Roll back to** on a version. Outcome: a plan — per
+   flow, the differences the proposal would make to the published flow, and any edits made in
+   the workspace since the installed version of the pack shipped it, which the proposal would
+   replace. Confirm to open the changesets.
+6. **Retire** a pack to stop tracking it. Its flows, their versions, and their open changesets
+   are left as they are. A pack another installed pack depends on cannot be retired or moved to
+   another version.
 
 ---
 

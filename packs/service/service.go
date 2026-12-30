@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Package service exposes the solution-pack lifecycle over HTTP: define,
-// install, upgrade, roll back, and retire signed, versioned, dependency-pinned
-// pack manifests.
+// Package service is the solution-packs HTTP shell.
 package service
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
+	"strconv"
 
+	"github.com/e6qu/intraktible/decision-engine/authoring"
 	"github.com/e6qu/intraktible/packs/command"
 	"github.com/e6qu/intraktible/packs/domain"
 	"github.com/e6qu/intraktible/packs/projection"
@@ -18,46 +20,87 @@ import (
 	"github.com/e6qu/intraktible/platform/store"
 )
 
+// FirstParty lists the packs the binary ships.
+type FirstParty interface {
+	All() []domain.Manifest
+}
+
 // Service is the solution-packs HTTP shell.
 type Service struct {
-	cmd   *command.Handler
-	store store.Store
+	cmd        *command.Handler
+	firstParty FirstParty
+	store      store.Store
 }
 
 // New constructs a packs Service.
-func New(cmd *command.Handler, st store.Store) *Service {
-	return &Service{cmd: cmd, store: st}
+func New(cmd *command.Handler, firstParty FirstParty, st store.Store) *Service {
+	if cmd == nil || firstParty == nil || st == nil {
+		panic("packs: service requires a command handler, a first-party catalog, and a store")
+	}
+	return &Service{cmd: cmd, firstParty: firstParty, store: st}
 }
 
-// Routes registers the solution-pack lifecycle endpoints.
+// Routes registers the solution-pack endpoints.
 func (s *Service) Routes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /v1/packs", s.define)
-	mux.HandleFunc("GET /v1/packs", s.list)
-	mux.HandleFunc("GET /v1/packs/{name}", s.get)
-	mux.HandleFunc("POST /v1/packs/{name}/install", s.install)
-	mux.HandleFunc("POST /v1/packs/{name}/upgrade", s.upgrade)
-	mux.HandleFunc("POST /v1/packs/{name}/rollback", s.rollback)
+	httpx.Register(mux, []httpx.Route{
+		{Method: "GET", Pattern: "/v1/pack-catalog", Handler: s.catalog},
+		{Method: "GET", Pattern: "/v1/pack-publishers", Handler: s.publishers},
+		{Method: "GET", Pattern: "/v1/packs", Handler: s.list},
+		{Method: "POST", Pattern: "/v1/packs", Handler: s.defineSigned},
+		{Method: "GET", Pattern: "/v1/packs/{name}", Handler: s.get},
+		{Method: "POST", Pattern: "/v1/packs/{name}/register", Handler: s.registerFirstParty},
+		{Method: "GET", Pattern: "/v1/packs/{name}/versions/{version}/plan", Handler: s.plan},
+	})
+	mux.HandleFunc("POST /v1/packs/{name}/install", s.applier(s.cmd.Install))
+	mux.HandleFunc("POST /v1/packs/{name}/upgrade", s.applier(s.cmd.Upgrade))
+	mux.HandleFunc("POST /v1/packs/{name}/rollback", s.applier(s.cmd.Rollback))
 	mux.HandleFunc("POST /v1/packs/{name}/retire", s.retire)
 }
 
-func (s *Service) define(w http.ResponseWriter, r *http.Request) {
-	var request domain.Manifest
-	id, ok := httpx.Caller(w, r)
-	if !ok {
+func (s *Service) catalog(w http.ResponseWriter, r *http.Request) {
+	if _, ok := httpx.Caller(w, r); !ok {
 		return
 	}
-	if err := httpx.DecodeJSON(r, &request); err != nil {
-		httpx.Error(w, http.StatusBadRequest, err)
+	manifests := s.firstParty.All()
+	entries := make([]projection.CatalogEntry, 0, len(manifests))
+	for _, manifest := range manifests {
+		flows, err := projection.Summarize(manifest)
+		if err != nil {
+			httpx.Error(w, http.StatusInternalServerError, err)
+			return
+		}
+		entries = append(entries, projection.CatalogEntry{
+			Name: manifest.Name, Version: manifest.Version, Title: manifest.Title,
+			Description: manifest.Description, Flows: flows,
+		})
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"packs": entries})
+}
+
+func (s *Service) publishers(w http.ResponseWriter, r *http.Request) {
+	if _, ok := httpx.Caller(w, r); !ok {
 		return
 	}
-	version, envelope, err := s.cmd.Define(r.Context(), id, request.Name, request)
-	if err != nil {
-		httpx.Error(w, http.StatusBadRequest, err)
-		return
+	httpx.JSON(w, http.StatusOK, map[string]any{"publishers": s.cmd.Trusted()})
+}
+
+func (s *Service) status(r *http.Request, id identity.Identity, view projection.PackView) (projection.PackStatus, error) {
+	out := projection.PackStatus{PackView: view, Changes: make([]projection.ChangeStatus, 0, len(view.Changes))}
+	for _, change := range view.Changes {
+		entry := projection.ChangeStatus{Change: change}
+		if change.ChangeSetID != "" {
+			changeSet, found, err := authoring.ReadChangeSet(r.Context(), s.store, id, change.ChangeSetID)
+			if err != nil {
+				return projection.PackStatus{}, err
+			}
+			if !found {
+				return projection.PackStatus{}, fmt.Errorf("packs: pack %q names changeset %q, which authoring does not have", view.Name, change.ChangeSetID)
+			}
+			entry.ChangeSetState, entry.PublishedVersion = changeSet.State, changeSet.PublishedVersion
+		}
+		out.Changes = append(out.Changes, entry)
 	}
-	httpx.JSON(w, http.StatusAccepted, map[string]any{
-		"event_id": envelope.ID, "seq": envelope.Seq, "version": version,
-	})
+	return out, nil
 }
 
 func (s *Service) list(w http.ResponseWriter, r *http.Request) {
@@ -65,8 +108,21 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	items, err := listPacks(r.Context(), s.store, id)
-	httpx.WriteList(w, "packs", items, err)
+	views, err := projection.List(r.Context(), s.store, id)
+	if err != nil {
+		httpx.Error(w, http.StatusInternalServerError, err)
+		return
+	}
+	items := make([]projection.PackStatus, 0, len(views))
+	for _, view := range views {
+		item, err := s.status(r, id, view)
+		if err != nil {
+			httpx.Error(w, http.StatusInternalServerError, err)
+			return
+		}
+		items = append(items, item)
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"packs": items})
 }
 
 func (s *Service) get(w http.ResponseWriter, r *http.Request) {
@@ -74,33 +130,109 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	view, found, err := readPack(r.Context(), s.store, id, r.PathValue("name"))
-	httpx.WriteOne(w, view, found, err, "packs: pack not found")
+	view, found, err := projection.Read(r.Context(), s.store, id, r.PathValue("name"))
+	if err != nil {
+		httpx.Error(w, http.StatusInternalServerError, err)
+		return
+	}
+	if !found {
+		httpx.Error(w, http.StatusNotFound, errors.New("packs: pack not found"))
+		return
+	}
+	item, err := s.status(r, id, view)
+	httpx.WriteOne(w, item, true, err, "packs: pack not found")
+}
+
+// defineSigned registers a published pack version. A document that does not
+// trace to a trusted publisher key is refused with 422 and records nothing.
+func (s *Service) defineSigned(w http.ResponseWriter, r *http.Request) {
+	id, ok := httpx.Caller(w, r)
+	if !ok {
+		return
+	}
+	var signed domain.Signed
+	if err := httpx.DecodeJSON(r, &signed); err != nil {
+		httpx.Error(w, http.StatusBadRequest, err)
+		return
+	}
+	manifest, envelope, err := s.cmd.DefineSigned(r.Context(), id, signed)
+	if errors.Is(err, domain.ErrUntrusted) {
+		httpx.Error(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, map[string]any{
+		"name": manifest.Name, "version": manifest.Version, "seq": envelope.Seq,
+	})
+}
+
+func (s *Service) registerFirstParty(w http.ResponseWriter, r *http.Request) {
+	id, ok := httpx.Caller(w, r)
+	if !ok {
+		return
+	}
+	name := r.PathValue("name")
+	version, envelope, err := s.cmd.DefineBuiltin(r.Context(), id, name)
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"name": name, "version": version, "seq": envelope.Seq})
+}
+
+func (s *Service) plan(w http.ResponseWriter, r *http.Request) {
+	id, ok := httpx.Caller(w, r)
+	if !ok {
+		return
+	}
+	version, err := strconv.Atoi(r.PathValue("version"))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, fmt.Errorf("packs: version %q is not a number", r.PathValue("version")))
+		return
+	}
+	plan, err := s.cmd.Plan(r.Context(), id, r.PathValue("name"), version)
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, plan)
 }
 
 type versionRequest struct {
 	Version int `json:"version"`
 }
 
-func (s *Service) install(w http.ResponseWriter, r *http.Request) {
-	var request versionRequest
-	httpx.Emit(w, r, &request, func(id identity.Identity) (eventlog.Envelope, error) {
-		return s.cmd.Install(r.Context(), id, r.PathValue("name"), request.Version)
-	})
-}
-
-func (s *Service) upgrade(w http.ResponseWriter, r *http.Request) {
-	var request versionRequest
-	httpx.Emit(w, r, &request, func(id identity.Identity) (eventlog.Envelope, error) {
-		return s.cmd.Upgrade(r.Context(), id, r.PathValue("name"), request.Version)
-	})
-}
-
-func (s *Service) rollback(w http.ResponseWriter, r *http.Request) {
-	var request versionRequest
-	httpx.Emit(w, r, &request, func(id identity.Identity) (eventlog.Envelope, error) {
-		return s.cmd.Rollback(r.Context(), id, r.PathValue("name"), request.Version)
-	})
+// applier serves one of install, upgrade, and rollback: each applies a
+// version and answers with the authoring objects that produced.
+func (s *Service) applier(
+	apply func(ctx context.Context, id identity.Identity, name string, version int) (command.Applied, error),
+) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, ok := httpx.Caller(w, r)
+		if !ok {
+			return
+		}
+		var request versionRequest
+		if err := httpx.DecodeJSON(r, &request); err != nil {
+			httpx.Error(w, http.StatusBadRequest, err)
+			return
+		}
+		applied, err := apply(r.Context(), id, r.PathValue("name"), request.Version)
+		if errors.Is(err, domain.ErrUntrusted) {
+			httpx.Error(w, http.StatusUnprocessableEntity, err)
+			return
+		}
+		if err != nil {
+			httpx.Error(w, http.StatusBadRequest, err)
+			return
+		}
+		httpx.JSON(w, http.StatusOK, map[string]any{
+			"event_id": applied.Event.ID, "seq": applied.Event.Seq, "changes": applied.Changes,
+		})
+	}
 }
 
 type retireRequest struct {
@@ -112,25 +244,4 @@ func (s *Service) retire(w http.ResponseWriter, r *http.Request) {
 	httpx.Emit(w, r, &request, func(id identity.Identity) (eventlog.Envelope, error) {
 		return s.cmd.Retire(r.Context(), id, r.PathValue("name"), request.Reason)
 	})
-}
-
-func listPacks(
-	ctx context.Context,
-	st store.Store,
-	id identity.Identity,
-) ([]projection.PackView, error) {
-	return store.QueryDocs(ctx, st, projection.CollectionPacks, store.Key(id.Org, id.Workspace, ""),
-		nil,
-		func(a, b projection.PackView) bool { return a.Name < b.Name })
-}
-
-func readPack(
-	ctx context.Context,
-	st store.Store,
-	id identity.Identity,
-	name string,
-) (projection.PackView, bool, error) {
-	return store.GetDoc[projection.PackView](
-		ctx, st, projection.CollectionPacks, store.Key(id.Org, id.Workspace, name),
-	)
 }

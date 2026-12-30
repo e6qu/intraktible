@@ -2,6 +2,14 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import {
+  listPackCatalog,
+  listPackPublishers,
+  listPacks,
+  registerFirstPartyPack,
+  definePack,
+  planPack,
+  applyPack,
+  retirePack,
   subscribeWebhook,
   pauseWebhook,
   resumeWebhook,
@@ -922,6 +930,57 @@ describe('context layer', () => {
     expect(JSON.parse(String(issued.mock.calls[0][1]?.body))).toMatchObject({
       method: 'channel',
       channel: 'mail-house'
+    });
+  });
+
+  it('reads the pack catalog, the trusted publishers, and the workspace packs', async () => {
+    const catalog = fetcherReturning(200, { packs: [{ name: 'credit-policy-starter' }] });
+    expect((await listPackCatalog('k', catalog))[0].name).toBe('credit-policy-starter');
+    expect(catalog.mock.calls[0][0]).toBe('/v1/pack-catalog');
+    const publishers = fetcherReturning(200, { publishers: [{ publisher: 'acme' }] });
+    expect((await listPackPublishers('k', publishers))[0].publisher).toBe('acme');
+    expect(publishers.mock.calls[0][0]).toBe('/v1/pack-publishers');
+    expect(await listPackCatalog('k', fetcherReturning(200, {}))).toEqual([]);
+    expect(await listPackPublishers('k', fetcherReturning(200, {}))).toEqual([]);
+    expect(await listPacks('k', fetcherReturning(200, {}))).toEqual([]);
+    await expect(listPacks('k', fetcherReturning(403, { error: 'x' }))).rejects.toThrow();
+  });
+
+  it('registers a pack by name or by its signed document', async () => {
+    const byName = fetcherReturning(200, { name: 'kyb onboarding', version: 1 });
+    expect((await registerFirstPartyPack('k', 'kyb onboarding', byName)).version).toBe(1);
+    expect(byName.mock.calls[0][0]).toBe('/v1/packs/kyb%20onboarding/register');
+    expect(byName.mock.calls[0][1]?.body).toBeUndefined();
+
+    const signed = { manifest: { name: 'scoring' }, publisher: 'acme', signature: 'c2ln' };
+    const bySignature = fetcherReturning(201, { name: 'scoring', version: 2 });
+    expect((await definePack('k', signed, bySignature)).version).toBe(2);
+    expect(bySignature.mock.calls[0][0]).toBe('/v1/packs');
+    // The document goes to the server as it was signed; the server verifies it.
+    expect(JSON.parse(String(bySignature.mock.calls[0][1]?.body))).toEqual(signed);
+    await expect(
+      definePack('k', signed, fetcherReturning(422, { error: 'signature does not verify' }))
+    ).rejects.toThrow('signature does not verify');
+  });
+
+  it('plans a pack version, applies it, and retires the pack', async () => {
+    const planned = fetcherReturning(200, { name: 'scoring', version: 2, flows: [], dropped: [] });
+    expect((await planPack('k', 'scoring', 2, planned)).version).toBe(2);
+    expect(planned.mock.calls[0][0]).toBe('/v1/packs/scoring/versions/2/plan');
+    expect(planned.mock.calls[0][1]?.method).toBe('GET');
+
+    for (const action of ['install', 'upgrade', 'rollback'] as const) {
+      const applied = fetcherReturning(200, { event_id: 'e', seq: 3, changes: [{ slug: 'a' }] });
+      expect((await applyPack('k', 'scoring', action, 2, applied)).changes[0].slug).toBe('a');
+      expect(applied.mock.calls[0][0]).toBe(`/v1/packs/scoring/${action}`);
+      expect(JSON.parse(String(applied.mock.calls[0][1]?.body))).toEqual({ version: 2 });
+    }
+
+    const retired = fetcherReturning(202, { event_id: 'e', seq: 9 });
+    await retirePack('k', 'scoring', 'no longer tracked', retired);
+    expect(retired.mock.calls[0][0]).toBe('/v1/packs/scoring/retire');
+    expect(JSON.parse(String(retired.mock.calls[0][1]?.body))).toEqual({
+      reason: 'no longer tracked'
     });
   });
 

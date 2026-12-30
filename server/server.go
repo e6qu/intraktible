@@ -70,7 +70,9 @@ import (
 	modelingprojection "github.com/e6qu/intraktible/modeling/projection"
 	modelingservice "github.com/e6qu/intraktible/modeling/service"
 	"github.com/e6qu/intraktible/mrm"
+	packscatalog "github.com/e6qu/intraktible/packs/catalog"
 	packscmd "github.com/e6qu/intraktible/packs/command"
+	packsdomain "github.com/e6qu/intraktible/packs/domain"
 	packsprojection "github.com/e6qu/intraktible/packs/projection"
 	packsservice "github.com/e6qu/intraktible/packs/service"
 	"github.com/e6qu/intraktible/platform/ai"
@@ -487,6 +489,22 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 		engineSvc.Routes(api)
 		authoringHandler := authoring.NewHandler(log, st, engineCmd).WithNow(now)
 		authoring.New(authoringHandler, st).Routes(api)
+
+		// Solution packs install through governed authoring: applying a pack
+		// imports its flows as drafts and opens changesets. A published pack is
+		// accepted only when signed by a key the operator lists in
+		// INTRAKTIBLE_PACK_PUBLISHER_KEYS; the first-party packs ship in the binary.
+		packTrust, err := packsdomain.ParseTrustStore(os.Getenv("INTRAKTIBLE_PACK_PUBLISHER_KEYS"))
+		if err != nil {
+			return nil, fmt.Errorf("INTRAKTIBLE_PACK_PUBLISHER_KEYS: %w", err)
+		}
+		firstPartyPacks, err := packscatalog.Load()
+		if err != nil {
+			return nil, err
+		}
+		packsservice.New(
+			packscmd.NewHandler(log, authoringHandler, packTrust, firstPartyPacks).WithNow(now), firstPartyPacks, st,
+		).Routes(api)
 		authoringScheduler = authoring.NewScheduler(authoringHandler, st).WithNow(now).WithLeader(schedulerLeader)
 		experiments.New(experimentHandler, st, engineCmd).Routes(api)
 		experimentScheduler = experiments.NewScheduler(experimentHandler, st).WithNow(now).WithLeader(schedulerLeader)
@@ -694,10 +712,6 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 	// connector definition per environment and declares the contract its fetches
 	// run under; its lifecycle decides whether the gateway serves a fetch.
 	providersservice.New(providerCommands, st, fetchGateway).Routes(api)
-
-	// Solution packs: signed, versioned, dependency-pinned pack manifests with an
-	// install/upgrade/rollback/retire lifecycle into the workspace.
-	packsservice.New(packscmd.NewHandler(log).WithNow(now), st).Routes(api)
 
 	// Bootstrap the default organization as a governed tenancy entity on first boot
 	// (idempotent), so the platform org exists in the tenancy read model before any
@@ -1300,13 +1314,13 @@ func Projectors(modules string) []projection.Projector {
 	// Privacy masking config and the audit index are platform capabilities, projected
 	// regardless of which modules are enabled (so masking and the audit trail work in
 	// every profile). The audit projector re-indexes every event for tenant-scoped reads.
-	ps := []projection.Projector{privacy.Projector{}, comments.Projector{}, consent.Projector{}, sharing.Projector{}, jurisdiction.Projector{}, notifications.Projector{}, audit.Projector{}, tenancyprojection.Projector{}, providersprojection.Projector{}, packsprojection.Projector{},
+	ps := []projection.Projector{privacy.Projector{}, comments.Projector{}, consent.Projector{}, sharing.Projector{}, jurisdiction.Projector{}, notifications.Projector{}, audit.Projector{}, tenancyprojection.Projector{}, providersprojection.Projector{},
 		fairlending.ConfigProjector{}, fairlending.SettingsProjector{}, fairlending.IssuanceProjector{}, reconsideration.Projector{}, reconsideration.ContestProjector{}, modelingprojection.Projector{}}
 	if enabled(modules, "hello") {
 		ps = append(ps, stats.Projector{})
 	}
 	if enabled(modules, "decision-engine") {
-		ps = append(ps, flows.Projector{}, authoring.Projector{}, history.Projector{}, analytics.Projector{}, policy.Projector{}, preapproval.Projector{}, monitor.Projector{}, notify.Projector{}, notify.DeliveryProjector{}, assertions.Projector{}, shadow.Projector{}, schedule.Projector{}, grants.Projector{}, enginemodels.Projector{}, enginemodels.DriftProjector{}, experiments.Projector{}, outcomes.Projector{}, population.Projector{})
+		ps = append(ps, packsprojection.Projector{}, flows.Projector{}, authoring.Projector{}, history.Projector{}, analytics.Projector{}, policy.Projector{}, preapproval.Projector{}, monitor.Projector{}, notify.Projector{}, notify.DeliveryProjector{}, assertions.Projector{}, shadow.Projector{}, schedule.Projector{}, grants.Projector{}, enginemodels.Projector{}, enginemodels.DriftProjector{}, experiments.Projector{}, outcomes.Projector{}, population.Projector{})
 	}
 	if enabled(modules, "case-manager") {
 		ps = append(ps, cases.Projector{})
