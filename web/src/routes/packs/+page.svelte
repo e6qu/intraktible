@@ -23,13 +23,13 @@
     planPack,
     applyPack,
     retirePack,
-    ApiError,
     type PackCatalogEntry,
     type PackChange,
     type PackDifference,
     type PackPlan,
     type PackPublisher,
-    type PackStatus
+    type PackStatus,
+    isRoleForbidden
   } from '#lib/api';
 
   const key = '';
@@ -70,7 +70,7 @@
       publishers = p;
       packs = all;
     } catch (e) {
-      if (e instanceof ApiError && e.status === 403) forbidden = true;
+      if (isRoleForbidden(e)) forbidden = true;
       else error = msg(e);
     } finally {
       loading = false;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { test, expect, type APIRequestContext } from '@playwright/test';
+import { actorKey, type ActorRole } from './actor';
 
 const KEY = 'dev-sandbox-key';
 
@@ -18,13 +19,8 @@ async function defineStatic(request: APIRequestContext, name: string, data: unkn
 }
 
 // apiKey mints a key for another actor, so the four-eyes rule has two people.
-async function apiKey(request: APIRequestContext, actor: string, role: string): Promise<string> {
-  const res = await request.post('/v1/api-keys', {
-    headers: { 'X-Api-Key': KEY },
-    data: { name: actor, actor, role, scope: '*' }
-  });
-  expect(res.ok()).toBeTruthy();
-  return ((await res.json()) as { secret: string }).secret;
+function apiKey(request: APIRequestContext, actor: string, role: ActorRole): Promise<string> {
+  return actorKey(request, actor, role);
 }
 
 async function install(request: APIRequestContext, key: string, name: string) {

@@ -23,7 +23,8 @@
     type FairLendingReport,
     type FairLendingParams,
     type AdverseActionSettings,
-    type AdverseActionItem
+    type AdverseActionItem,
+    isRoleForbidden
   } from '#lib/api';
   import { toast } from '#lib/toast';
   import { appHref } from '#lib/paths';
@@ -69,7 +70,7 @@
       // failure falls through to the handler below rather than posing as "none".
       pending = await whenPermitted(listAdverseActions(key), []);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 403) forbidden = true;
+      if (isRoleForbidden(e)) forbidden = true;
       else error = e instanceof Error ? e.message : String(e);
     } finally {
       loading = false;
@@ -152,7 +153,7 @@
     try {
       report = await getFairLendingReport(key, params());
     } catch (e) {
-      if (e instanceof ApiError && e.status === 403) forbidden = true;
+      if (isRoleForbidden(e)) forbidden = true;
       else error = e instanceof Error ? e.message : String(e);
     } finally {
       running = false;

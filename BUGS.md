@@ -13,12 +13,7 @@ Format: `ID | severity | component | description | tranche`.
 
 Found by the 2026-12-30 code audit of `main` at `d558775`.
 
-- `F-8 | HIGH | tenancy + auth | Suspending or deleting an organization or workspace, or revoking a membership, changes no key's or session's access. | E11`
-- `F-9 | MED | tenancy | Only the workspace-count quota is enforced. Decision, artifact, and spend quotas, residency region, plan, retention days, and feature flags are stored and never read. | E11`
-- `F-11 | MED | modeling | External artifact registration verifies the signature against a public key from the same request, never fetches the bytes it hashes, and accepts caller-declared vulnerability counts. | E11`
 - `F-14 | MED | agents, models, flows | Three concepts are modelled twice with different rigor: AI nodes call the ungoverned agent registry while governed releases serve only case assists; hand-authored and synchronously trained models bypass the lineage path; deployment-level percentage challengers coexist with governed experiments. | E12`
-- `F-15 | MED | auth | API-key scope has no staging value. (The connector half — no environment dimension — is closed by E10.) | E11`
-- `F-21 | MED | case-manager | A case evidence link is not checked against the record it names: any subject id is accepted for a decision, entity, agent run, connector, case, or alert, and satisfies a required evidence requirement. Found 2026-12-30 while closing F-7. | E11`
 
 Not code, and not closable by a PR:
 
@@ -49,6 +44,19 @@ benchmark (phase 8); connector retry and circuit breaking (phase 9);
 tenant-stream indexes and paged history (phase 10); legal hold, retention,
 consent, GLBA opt-out, reconsideration, contest, and compliance registers
 (phase 11).
+
+Closed by E11 (branch `e11-tenancy-governs-access`, not yet merged): **F-8** (organization,
+workspace, and membership status are checked on every authenticated request and by every
+background loop; a refusal is a typed 403; a key is minted only for a member and acts with the
+lower of its role and the membership's; SCIM deprovisioning ends memberships), **F-9** (decision
+and artifact quotas are metered and refuse with 429; residency region, plan, spend, retention
+days, and feature flags are removed), **F-11** (external artifacts register only under an
+operator-listed publisher key, their bytes are fetched and hashed by the platform at every
+promotion, and scanner results are labelled an unverified declaration), the rest of **F-15** (the
+`staging` key scope), and **F-21** (an evidence link's subject must exist in the caller's
+workspace). Found and fixed with them: the web client rendered any 403 as "admins only", so a
+suspended tenant looked like a role restriction; and the demo minted a key for every cast member
+at boot, which a suspended membership would have turned into a demo that cannot start.
 
 Closed by E10 (branch `e10-ecosystem-made-real`, not yet merged): **F-3** (a pack is a
 bundle of canonical flow sources, first party or signed with Ed25519 by a publisher the

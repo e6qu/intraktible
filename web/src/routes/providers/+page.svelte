@@ -22,12 +22,12 @@
     listProviderHealth,
     listConnectors,
     listConnectorCatalog,
-    ApiError,
     PROVIDER_ENVIRONMENTS,
     type Connector,
     type ProviderEnvironment,
     type ProviderView,
-    type ProviderHealth
+    type ProviderHealth,
+    isRoleForbidden
   } from '#lib/api';
 
   const key = '';
@@ -74,7 +74,7 @@
       connectorTypes = [...new Set(catalog.map((t) => t.type))].sort();
       if (!connectorType && connectorTypes.length > 0) connectorType = connectorTypes[0];
     } catch (e) {
-      if (e instanceof ApiError && e.status === 403) forbidden = true;
+      if (isRoleForbidden(e)) forbidden = true;
       else error = msg(e);
     } finally {
       loading = false;

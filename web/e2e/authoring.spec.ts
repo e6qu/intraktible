@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { test, expect, type APIRequestContext, type Browser, type Page } from '@playwright/test';
-
-const ADMIN_KEY = 'dev-sandbox-key';
+import { actorKey } from './actor';
 
 const graph = {
   nodes: [
@@ -16,12 +15,7 @@ async function createKey(
   actor: string,
   role: 'editor' | 'approver'
 ): Promise<string> {
-  const response = await request.post('/v1/api-keys', {
-    headers: { 'X-Api-Key': ADMIN_KEY },
-    data: { name: actor, actor, role, scope: '*' }
-  });
-  expect(response.ok()).toBeTruthy();
-  return (await response.json()).secret as string;
+  return actorKey(request, actor, role);
 }
 
 async function signedPage(browser: Browser, baseURL: string, apiKey: string): Promise<Page> {

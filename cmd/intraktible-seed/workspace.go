@@ -148,12 +148,16 @@ func keySpecs() []keySpec {
 	}
 }
 
-// keyActions mints every managed key; the returned secrets let the seeder act as
-// each identity for the rest of the timeline.
+// keyActions grants each identity its membership of the demo workspace and
+// mints its managed key; the returned secrets let the seeder act as each
+// identity for the rest of the timeline. The membership comes first because a
+// key is issued only to a member, for no more than the membership grants.
 func (s *seeder) keyActions(cfg *timeCursor) []action {
 	var acts []action
 	for _, k := range keySpecs() {
 		acts = append(acts, action{at: cfg.step(3 * time.Minute), name: "api key " + k.actor, run: func() {
+			s.call(k.by, http.MethodPost, "/v1/orgs/demo/workspaces/main/memberships",
+				map[string]any{"actor": k.actor, "role": k.role}, nil)
 			body := map[string]any{"name": k.name, "actor": k.actor, "scope": k.scope, "role": k.role}
 			if k.expiry > 0 {
 				body["expires_at"] = s.clk.Now().Add(k.expiry).Format(time.RFC3339)
@@ -170,6 +174,39 @@ func (s *seeder) keyActions(cfg *timeCursor) []action {
 		}})
 	}
 	return acts
+}
+
+// tenancyConfigActions set the demo organization's quotas and open a second
+// workspace, so the tenant administration surface shows a tenant that is
+// actually governed: limits generous enough that the seeded traffic and a
+// visitor's own decisions stay under them, and a workspace with its own
+// members and a tighter limit of its own.
+func (s *seeder) tenancyConfigActions(cfg *timeCursor) []action {
+	return []action{
+		{at: cfg.step(3 * time.Minute), name: "organization quotas", run: func() {
+			s.call(actorDev, http.MethodPost, "/v1/platform/orgs/demo/configure", map[string]any{
+				"config": map[string]any{
+					"max_workspaces": 5, "max_decisions_per_month": 20000, "max_artifacts": 50,
+				},
+			}, nil)
+		}},
+		{at: cfg.step(3 * time.Minute), name: "collections workspace", run: func() {
+			s.call(actorAva, http.MethodPost, "/v1/orgs/demo/workspaces", map[string]any{
+				"key": "collections", "display": "Collections",
+				"config": map[string]any{"max_decisions_per_month": 2500, "max_artifacts": 10},
+			}, nil)
+			for _, member := range []struct{ actor, role string }{
+				{actorMarcus, "admin"}, {actorDiego, "operator"},
+			} {
+				s.call(actorAva, http.MethodPost, "/v1/orgs/demo/workspaces/collections/memberships",
+					map[string]any{"actor": member.actor, "role": member.role}, nil)
+			}
+		}},
+		{at: cfg.step(3 * time.Minute), name: "contractor membership", run: func() {
+			s.call(actorAva, http.MethodPost, "/v1/orgs/demo/workspaces/main/memberships",
+				map[string]any{"actor": actorContractor, "role": "viewer"}, nil)
+		}},
+	}
 }
 
 type versionSpec struct {

@@ -154,6 +154,7 @@ func buildSeed() ([]eventlog.Envelope, demoOperationalState) {
 	cfg := &timeCursor{t: cfgStart}
 	var acts []action
 	acts = append(acts, s.keyActions(cfg)...)
+	acts = append(acts, s.tenancyConfigActions(cfg)...)
 	acts = append(acts, s.modelingConfigActions(cfg)...)
 	acts = append(acts, s.contextConfigActions(cfg)...)
 	acts = append(acts, s.agentConfigActions(cfg)...)

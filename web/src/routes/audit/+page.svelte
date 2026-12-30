@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import KeyHolderMembership from '#lib/KeyHolderMembership.svelte';
   import { goto, afterNavigate } from '$app/navigation';
   import { page } from '$app/state';
   import Icon from '#lib/Icon.svelte';
@@ -23,12 +24,14 @@
     createApiKey,
     rotateApiKey,
     revokeApiKey,
-    ApiError,
+    ROLES,
+    SCOPES,
     type AuditEntry,
     type AuditFilter,
     type ManagedApiKey,
     type Role,
-    type Scope
+    type Scope,
+    isRoleForbidden
   } from '#lib/api';
 
   // API calls authenticate via the session cookie (empty key → no X-Api-Key).
@@ -145,7 +148,7 @@
       if (seq !== loadSeq) return;
       // The audit trail is admin-only; a real 403 gets the "restricted" state (keyed on
       // the status, not a message-substring match), anything else is an error.
-      if (e instanceof ApiError && e.status === 403) {
+      if (isRoleForbidden(e)) {
         forbidden = true;
       } else {
         error = msg(e);
@@ -402,15 +405,10 @@
         <input bind:value={kName} aria-label="token name" placeholder="name (e.g. CI bot)" />
         <input bind:value={kActor} aria-label="token actor" placeholder="actor (e.g. ci@acme)" />
         <select bind:value={kRole} aria-label="token role">
-          <option value="viewer">viewer</option>
-          <option value="operator">operator</option>
-          <option value="editor">editor</option>
-          <option value="approver">approver</option>
-          <option value="admin">admin</option>
+          {#each ROLES as r (r)}<option value={r}>{r}</option>{/each}
         </select>
         <select bind:value={kScope} aria-label="token scope">
-          <option value="sandbox">sandbox</option>
-          <option value="production">production</option>
+          {#each SCOPES as s (s)}<option value={s}>{s === '*' ? '* (any env)' : s}</option>{/each}
         </select>
         <input
           type="datetime-local"
@@ -422,6 +420,7 @@
           {kCreating ? 'Creating…' : 'Create token'}
         </button>
       </div>
+      <KeyHolderMembership actor={kActor} role={kRole} />
       {#if keysError}
         <p class="err" data-testid="keys-error">
           API tokens unavailable: {keysError}

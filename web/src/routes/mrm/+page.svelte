@@ -7,7 +7,7 @@
   import Hint from '#lib/Hint.svelte';
   import { coverageTone } from '#lib/badge';
   import { pct } from '#lib/dashboard';
-  import { getMrmReport, mrmReportText, ApiError, type MrmReport } from '#lib/api';
+  import { getMrmReport, mrmReportText, type MrmReport, isRoleForbidden } from '#lib/api';
   import { appHref } from '#lib/paths';
   import { toast } from '#lib/toast';
 
@@ -26,7 +26,7 @@
     } catch (e) {
       // The model-risk report is admin-only; a real 403 gets the "restricted" state
       // (keyed on the status, not a message-substring match), anything else is an error.
-      if (e instanceof ApiError && e.status === 403) {
+      if (isRoleForbidden(e)) {
         forbidden = true;
       } else {
         error = e instanceof Error ? e.message : String(e);

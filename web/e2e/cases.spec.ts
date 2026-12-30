@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { test, expect } from '@playwright/test';
+import { actorKey } from './actor';
 
 const KEY = 'dev-sandbox-key';
 
@@ -125,12 +126,7 @@ test('routes, evidences, dispositions, and independently disputes a governed cas
       })
     ).ok()
   ).toBeTruthy();
-  const qaKeyResponse = await request.post('/v1/api-keys', {
-    headers,
-    data: { name: qaActor, actor: qaActor, role: 'operator', scope: '*' }
-  });
-  expect(qaKeyResponse.ok()).toBeTruthy();
-  const { secret: qaKey } = (await qaKeyResponse.json()) as { secret: string };
+  const qaKey = await actorKey(request, qaActor, 'operator');
 
   const created = await request.post('/v1/cases', {
     headers,

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { test, expect } from '@playwright/test';
+import { actorKey } from './actor';
 
 const KEY = 'dev-sandbox-key';
 
@@ -54,17 +55,7 @@ test('a policy mention opens the exact policy discussion', async ({ page, reques
 
   // Use a distinct author so @dev produces a real personal notification for the
   // browser's dev identity rather than being discarded as a self-mention.
-  const authorResponse = await request.post('/v1/api-keys', {
-    headers,
-    data: {
-      name: `mention-author-${suffix}`,
-      actor: `author-${suffix}`,
-      role: 'editor',
-      scope: '*'
-    }
-  });
-  expect(authorResponse.ok()).toBeTruthy();
-  const { secret } = await authorResponse.json();
+  const secret = await actorKey(request, `author-${suffix}`, 'editor', `mention-author-${suffix}`);
   const body = `@dev please review policy ${suffix}`;
   const commentResponse = await request.post(`/v1/comments/policy/${policy_id}`, {
     headers: { 'X-Api-Key': secret },
@@ -101,12 +92,7 @@ test('a model mention opens the exact model discussion', async ({ page, request 
     }
   });
   expect(modelResponse.ok()).toBeTruthy();
-  const authorResponse = await request.post('/v1/api-keys', {
-    headers,
-    data: { name: `model-author-${suffix}`, actor: `author-${suffix}`, role: 'editor', scope: '*' }
-  });
-  expect(authorResponse.ok()).toBeTruthy();
-  const { secret } = await authorResponse.json();
+  const secret = await actorKey(request, `author-${suffix}`, 'editor', `model-author-${suffix}`);
   const body = `@dev please review model ${suffix}`;
   const commentResponse = await request.post(`/v1/comments/model/${model}`, {
     headers: { 'X-Api-Key': secret },

@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { test, expect, type APIRequestContext, type TestInfo } from '@playwright/test';
+import { actorKey } from './actor';
 import { PACK_PUBLISHER, PACK_PUBLISHER_KEY_FILE, UNTRUSTED_KEY_FILE } from './pack-publisher';
 
 const KEY = 'dev-sandbox-key';
@@ -79,17 +80,9 @@ async function decide(request: APIRequestContext, slug: string) {
 // approveAndPublish acts as a second person: the installer cannot review
 // their own proposal.
 async function approveAndPublish(request: APIRequestContext, changeSetID: string) {
-  const created = await request.post('/v1/api-keys', {
-    headers: { 'X-Api-Key': KEY },
-    data: {
-      name: `pack-checker-${changeSetID}`,
-      actor: `pack-checker-${changeSetID}`,
-      role: 'approver',
-      scope: '*'
-    }
-  });
-  expect(created.ok()).toBeTruthy();
-  const checker = { 'X-Api-Key': (await created.json()).secret as string };
+  const checker = {
+    'X-Api-Key': await actorKey(request, `pack-checker-${changeSetID}`, 'approver')
+  };
 
   const own = await request.post(`/v1/authoring/changesets/${changeSetID}/review`, {
     headers: { 'X-Api-Key': KEY },

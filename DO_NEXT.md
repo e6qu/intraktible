@@ -16,7 +16,13 @@ The defects below were read from `main` at `d558775` on 2026-12-30; E9 (PR #193,
 since closed its share. The build-or-cut choices were delegated by the owner and are recorded as
 decided in PLAN §8b.9a — do not reopen them.
 
-**In flight:** branch `e10-ecosystem-made-real`, cut from `8ed0804`. No PR yet; E10 is one PR.
+**In flight:** E10 is PR #194 (branch `e10-ecosystem-made-real`, cut from `8ed0804`), waiting on
+CI and the owner's merge. E11 is built on `e11-tenancy-governs-access`, stacked on E10's head and
+pushed without a PR (one open PR at a time).
+
+**When #194 merges:** add its line to `WHAT_WE_DID.md`, delete the E10 entries below, mark PLAN
+§8b.9a E10 delivered with the PR and commit, `git fetch`, rebase `e11-tenancy-governs-access` onto
+`origin/main`, re-run the gates, and open the E11 PR with the flags listed under E11 below.
 
 ### Carried over
 
@@ -64,22 +70,51 @@ decided in PLAN §8b.9a — do not reopen them.
 
 ### E11 — tenancy that governs access
 
-17. **[F-8] Tenant lifecycle changes no access.** Nothing outside `tenancy/` reads tenancy state.
-    `apiKeys.Create` is used only when an organization is created
-    (`tenancy/service/service.go:113`).
-18. **[F-9] Unenforced fields.** Only `max_workspaces` is enforced
-    (`tenancy/command/command.go:463`). Decided: remove residency, plan, spend, feature flags, and
-    retention days; build meters for the decision and artifact quotas.
-19. **[F-11] No trust anchor for external artifacts.** `modeling/domain/registry.go:149` verifies
-    Ed25519 against the public key in the same request, never fetches the bytes it hashes, and
-    takes vulnerability counts from the caller.
-20. **[F-15] API-key scope has no `staging`** (`platform/auth/auth.go:55`).
-21. **[F-21] A case evidence link is not checked against the record it names.**
-    `case-manager/command/operations.go:145` (`LinkEvidence`) accepts any `subject_id` for a
-    decision, entity, agent run, connector, case, or alert, and a required evidence requirement
-    is then satisfied by it. Fix: resolve the subject in the caller's tenant before appending
-    (the case handler has no store today; decide how a `--modules=case-manager` process
-    resolves another module's records — the shared log is the only thing guaranteed).
+Done on branch `e11-tenancy-governs-access`, not merged. How it is built is in PLAN §8b.9a E11.
+
+17. **[F-8] Tenancy governs access.** `tenancy/access.Directory` is the authority;
+    `httpx.TenantGate` refuses on every authenticated route and `platform/tenantgate` gates every
+    background loop. Evidence: `server/tenancy_test.go`, `server/signon_test.go`,
+    `web/e2e/tenancy.spec.ts`, `web/e2e-demo/tenancy.spec.ts`.
+18. **[F-9] Quotas are metered or gone.** `tenancy/usage` counts decisions per UTC month and
+    artifacts; the unenforced fields are removed and a request carrying one is a 400. Evidence:
+    `TestAnExhaustedQuotaRefusesObservablyAndReplaysTheSame`.
+19. **[F-11] External artifacts have a trust anchor.** `INTRAKTIBLE_ARTIFACT_TRUSTED_PUBLISHERS`;
+    bytes fetched and hashed at every promotion. Evidence: `server/artifact_trust_test.go`,
+    `modeling/service/artifact_content_test.go`.
+20. **[F-15] `staging` key scope** exists (`platform/auth`).
+21. **[F-21] A case evidence link names a record that exists.** `LinkEvidence` resolves the
+    subject in the caller's tenant streams of the log. Evidence: `server/case_evidence_test.go`,
+    `case-manager/command/evidence_subject_test.go`.
+
+**Flags for the E11 PR body** (changes a reviewer could take for accidents):
+
+- Tenancy: the removed configuration fields are now a 400; organization and workspace keys are
+  never reused; `main` is deleted last and an organization only after all its workspaces;
+  organization administration requires an admin of its `main` workspace.
+- Access: effective role is the lower of credential and membership; API-key creation requires an
+  entitled member (409) and accepts `workspace`; boot adopts existing tenants, providers, and
+  keys, and a pre-upgrade SSO session is refused `membership_missing` until re-login; OIDC and
+  SAML provider names share one namespace; `scim.NewService` requires a memberships sink and
+  `httpx.RoleAugmenter` returns an error, which fails the sign-on.
+- SCIM: deactivate, reactivate, and delete act on memberships across the organization and bypass
+  the last-admin rule; a directory-revoked membership is not re-granted by sign-on.
+- Background work: loops skip refused tenants; agent-run workers start after projections are
+  current; the server refuses to boot an ungated loop. Suspension, revocation, and quota counters
+  have a projection-lag window; long-lived streams are checked at connect only.
+- Quotas: 429 `quota_exhausted`, including for an idempotent retry of training against an
+  exhausted quota.
+- Artifacts: no publishers listed means none registers, and a malformed list stops the boot;
+  `storage_ref` is `https` only (the `artifact`, `s3`, `gs`, and `azure` schemes are refused);
+  `verify` is a real fetch; scan results are labelled unverified.
+- Case evidence: `subject_type` must equal `kind`; an `alert` is a monitor that alerted (model
+  drift alerts are not linkable); an entity subject is `type/id`; case folds read tenant streams.
+- Web: a 403 carrying a tenancy code is no longer rendered as "admins only" but as an
+  access-refused screen; both key forms show whether the actor is an entitled member and can grant
+  the membership in place; the demo marks a cast member the visitor suspended as "no access"
+  instead of failing to boot.
+- Tests: every browser test that mints a second actor's key grants the membership first; a flaky
+  `TestFeatureVersioningAndCache` was fixed on the way.
 
 ### E12 — one of each
 
@@ -113,8 +148,7 @@ decided in PLAN §8b.9a — do not reopen them.
 - **Store keys are tenant-prefixed and projections isolate tenants** (earlier review). The packs,
   providers, and comms command folds were the exception and now read through `ReadTenantStream`;
   `platform/eventlog/command_scope_test.go` fails for any command function that reads the log
-  across tenants without filtering. The case-manager folds use `Read(ctx, 0)` and filter on org
-  and workspace — correct, if slow.
+  across tenants without filtering. The case-manager folds read tenant streams too (E11).
 - **The web stack is current as of 2026-12-30:** SvelteKit 3, Svelte 5 declaration tags, ESLint
   10, Vitest 5, `@xyflow/svelte` 2, Node 26 in CI and the build image. All web gates and the
   native, embedded, and wasm-demo Playwright suites passed after the migration.

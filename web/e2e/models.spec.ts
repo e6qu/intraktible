@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { test, expect } from '@playwright/test';
+import { actorKey } from './actor';
 
 const KEY = 'dev-sandbox-key';
 
@@ -108,12 +109,7 @@ test('a failed model drift summary is visibly unavailable', async ({ page, reque
 
 test('a different actor approves a model with recorded reasoning', async ({ page, request }) => {
   const suffix = Math.random().toString(36).slice(2, 8);
-  const keyResponse = await request.post('/v1/api-keys', {
-    headers: { 'X-Api-Key': KEY },
-    data: { name: `model-maker-${suffix}`, actor: `maker-${suffix}`, role: 'editor', scope: '*' }
-  });
-  expect(keyResponse.ok()).toBeTruthy();
-  const { secret } = await keyResponse.json();
+  const secret = await actorKey(request, `maker-${suffix}`, 'editor', `model-maker-${suffix}`);
   const makerHeaders = { 'X-Api-Key': secret };
   const name = `approved-${suffix}`;
   const defined = await request.post('/v1/models', {

@@ -16,13 +16,20 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { refreshUser } from '#lib/session';
+  import { toast } from '#lib/toast';
 
   const demo = import.meta.env.VITE_DEMO;
   // The rendered docs live as a sibling of the demo under the Pages base
   // (/<repo>/demo/ → /<repo>/docs/), so a visitor can read how the engine works.
   const docsHref = import.meta.env.BASE_URL.replace(/demo\/?$/, 'docs/') + 'execution.html';
 
-  type DemoUser = { actor: string; name: string; role: string; title: string };
+  type DemoUser = {
+    actor: string;
+    name: string;
+    role: string;
+    title: string;
+    unavailable?: string;
+  };
   type DemoControl = {
     users: DemoUser[];
     current(): string;
@@ -45,11 +52,20 @@
     }
   });
 
-  async function switchUser(actor: string): Promise<void> {
+  async function switchUser(select: HTMLSelectElement): Promise<void> {
     const c = control();
     if (!c) return;
+    const actor = select.value;
     // A real login as the chosen user's minted key (the session cookie swaps).
-    await c.setUser(actor);
+    // It is refused when the visitor suspended or revoked that user's membership
+    // since boot: say so, and stay signed in as the current user.
+    try {
+      await c.setUser(actor);
+    } catch (e) {
+      toast.error(`${actor} cannot sign in: ${e instanceof Error ? e.message : String(e)}`);
+      select.value = c.current();
+      return;
+    }
     currentActor = actor;
     // Re-pull /v1/me so the app's $user store (and role-gated nav) updates live.
     await refreshUser();
@@ -79,10 +95,12 @@
         <select
           aria-label="Demo user (switch acting identity)"
           value={currentActor}
-          onchange={(e) => switchUser(e.currentTarget.value)}
+          onchange={(e) => switchUser(e.currentTarget)}
         >
           {#each users as u (u.actor)}
-            <option value={u.actor}>{u.name} · {u.role}</option>
+            <option value={u.actor} disabled={!!u.unavailable} title={u.unavailable}>
+              {u.name} · {u.unavailable ? 'no access' : u.role}
+            </option>
           {/each}
         </select>
       </label>

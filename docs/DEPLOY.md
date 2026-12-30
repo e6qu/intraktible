@@ -236,6 +236,14 @@ A durable-store install seeds no key. Get the first admin credential one of two 
 - **SSO** — configure OIDC/SAML (`INTRAKTIBLE_OIDC_PROVIDERS` / `INTRAKTIBLE_SAML_PROVIDERS`)
   and SCIM (`INTRAKTIBLE_SCIM_*`); users sign in with their IdP identity and roles.
 
+A key is minted only for a **member** of the workspace, for no more than the membership's role:
+grant the membership first (`POST /v1/orgs/{org}/workspaces/{workspace}/memberships`, the Tenancy
+page, or `intraktible tenancy grant-membership`). The bootstrap key is the deployment's operator
+and needs no membership. On the first boot after an upgrade, the existing organizations,
+workspaces, SSO and SCIM tenants, and stored keys are adopted into the tenancy records, so keys
+keep working; an SSO session opened before the upgrade is refused with `membership_missing` until
+the person signs in again.
+
 > **Four-eyes in production requires verified identities.** The maker-checker gate
 > compares actor strings, and an API key's actor is operator-set free text — so a
 > single admin who can mint keys could satisfy four-eyes alone. In a regulated

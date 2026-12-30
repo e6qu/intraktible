@@ -19,9 +19,10 @@ engine, and its data and connector layers are thinner than commercial decisionin
 | RBAC | Five server-enforced roles (viewer, operator, editor, approver, admin) on every route. | — |
 | Per-flow grants | Opt-in grants restrict deploy, rollback, schedule, and promote per flow and environment. | Change-control actions only; reads are role-gated. |
 | API keys | Hashed managed keys with scope, role, expiry, revocation, and rotation with a grace window; lifecycle in the audit trail. | — |
-| OIDC and SAML SSO | Verified ID tokens and signed assertions, state and nonce checks, group-to-role mapping, front- and back-channel logout. | Each provider maps to one organization and workspace in configuration. |
-| SCIM 2.0 | Users and Groups; a deactivated user is refused a session; group membership can raise a role. | Provisions one configured tenant. |
-| Tenant administration | Organizations, workspaces, and memberships are recorded with lifecycle events. | **Not enforced:** suspending or deleting a tenant, or revoking a membership, does not change access. See [PLAN.md](https://github.com/e6qu/intraktible/blob/main/PLAN.md) §8b.8. |
+| OIDC and SAML SSO | Verified ID tokens and signed assertions, state and nonce checks, group-to-role mapping, front- and back-channel logout. A sign-on binding routes a provider's verified email domain to a workspace with a default role, without redeploying. | Without a binding, a provider's users land in the one organization and workspace it is configured with. |
+| SCIM 2.0 | Users and Groups; group membership can raise a role. Deactivating, reactivating, or deleting a user suspends, resumes, or revokes that person's memberships across the organization, so their sessions and API keys stop with them. | One SCIM endpoint provisions one configured organization. A membership the directory revoked is re-granted by an administrator, not by the next sign-on. |
+| Tenant administration | Organizations, workspaces, and memberships with suspend, resume, and delete. Status is checked on every authenticated request and by every background job; a refusal is a typed 403. A credential acts with the lower of its own role and its membership's, and a key is minted only for a member. | Access state is a projection: a change takes effect when applied, normally milliseconds after it is acknowledged. A long-lived stream is checked at connect. |
+| Quotas | Workspaces per organization, decisions per UTC month, and model artifacts, per workspace and per organization. At its limit a quota refuses the work with 429 and records the first refusal; usage is readable per organization and workspace. | No spend quota. A quota can be overshot by requests admitted in the same projection window. |
 
 ### Change control
 
@@ -48,7 +49,7 @@ engine, and its data and connector layers are thinner than commercial decisionin
 | Encryption at rest | AES-256-GCM over event payloads and projection documents, with key rotation and no migration pass. | The key is operator-supplied. Event metadata and store keys stay plaintext. |
 | Data-source governance | A provider binds one connector definition per environment and declares a contract (schema, timeout, retries, circuit threshold, idempotency header, cost). A fetch is served only by a version that passed its conformance test there, was approved by someone other than its author, and is deployed; pause and retire refuse fetches with a typed error. Every fetch is recorded and counted in health. | A connector no provider binds serves the sandbox only. Cost is the declared per-fetch figure, not a bill. |
 | Connector credentials | Sealed before they are recorded; AWS KMS or GCP Cloud KMS can hold the key. | KMS covers connector credentials only, not the at-rest key. |
-| Model risk | An SR 11-7 style inventory of flows, models, and agents with validation evidence, monitoring, and open issues. | Externally registered model artifacts have no trust anchor yet (PLAN §8b.9a, E11). |
+| Model risk | An SR 11-7 style inventory of flows, models, and agents with validation evidence, monitoring, and open issues. An externally trained artifact registers only under an operator-listed publisher key, and its bytes are fetched and hashed by the platform at every promotion. | Vulnerability-scan results are the caller's declaration, shown as unverified. |
 
 ### Testing and safety
 
@@ -74,21 +75,14 @@ engine, and its data and connector layers are thinner than commercial decisionin
 | Batch | A synchronous batch endpoint (up to 500 rows) and durable population jobs with leases, pause, resume, and partial failure. | — |
 | API contract | OpenAPI 3.1 served by the binary; Go and TypeScript SDKs; a CLI. | The TypeScript SDK is a source file, not a published package. |
 
-## Recorded, not enforced
-
-This surface exists in the API and UI but currently records lifecycle events without the behaviour.
-It must not be counted as a control. It is scheduled to be made real or removed
-(PLAN §8b.9a).
-
-- **Tenant suspension and quotas** — only the workspace count is enforced.
-
 ## Not built
 
 - Data residency and region pinning; multi-region operation.
 - Streaming ingestion (bulk ingestion is bounded batches).
 - Maintained integrations with commercial data providers. The connectors are generic adapters and
   templates; none has been run against a live bureau or vendor.
-- Per-tenant identity providers and network policy.
+- Per-tenant network policy, and identity providers added at runtime (providers are deployment
+  configuration; a sign-on binding routes an existing provider's domain to a tenant).
 
 ## Not code
 

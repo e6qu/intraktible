@@ -24,11 +24,11 @@ binary · a pluggable append-only **event log** (file WAL, SQLite, Postgres, NAT
 projections (memory, SQLite, Postgres) · a modular monolith that also splits into services ·
 OIDC/SAML SSO, SCIM, RBAC · a pluggable AI provider.
 
-**Honest status.** The core above is implemented and tested. One newer surface is **not** what
-its name suggests: tenant suspension and quotas currently record lifecycle events without
-enforcing anything. It is being made
-real or removed — see [PLAN.md](PLAN.md) §8b.8–§8b.9a and [BUGS.md](BUGS.md). Where intraktible is
-thin compared with commercial platforms is in [docs/GAPS.md](docs/GAPS.md).
+**Honest status.** Everything above is implemented and tested, including the tenancy control
+plane: organization, workspace, and membership status govern every request and every background
+job, and quotas refuse the work they meter. What is still open is in [BUGS.md](BUGS.md) and
+[PLAN.md](PLAN.md) §8b.9a (three concepts are modelled twice and are being converged). Where
+intraktible is thin compared with commercial platforms is in [docs/GAPS.md](docs/GAPS.md).
 
 Start at **[AGENTS.md](AGENTS.md)** to contribute; **[PLAN.md](PLAN.md)** has the architecture and
 roadmap; a runnable walkthrough is in **[docs/EXAMPLE.md](docs/EXAMPLE.md)**.

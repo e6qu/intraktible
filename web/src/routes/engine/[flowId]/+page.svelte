@@ -109,7 +109,8 @@
     type MonitorMetric,
     type Environment,
     ApiError,
-    DraftConflictError
+    DraftConflictError,
+    isRoleForbidden
   } from '#lib/api';
   import { toast } from '#lib/toast';
   import { appHref } from '#lib/paths';
@@ -2249,7 +2250,7 @@
     } catch (e) {
       if (flowId !== requested) return;
       grants = [];
-      if (e instanceof ApiError && e.status === 403) grantsForbidden = true;
+      if (isRoleForbidden(e)) grantsForbidden = true;
       else grantsError = msg(e);
     }
   }

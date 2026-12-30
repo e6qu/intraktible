@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { test, expect, type APIRequestContext, type Dialog } from '@playwright/test';
+import { actorKey } from './actor';
 
 const KEY = 'dev-sandbox-key';
 
@@ -12,12 +13,7 @@ async function createGovernanceKey(
   actor: string,
   role: 'editor' | 'approver'
 ): Promise<string> {
-  const response = await request.post('/v1/api-keys', {
-    headers: { 'X-Api-Key': KEY },
-    data: { name: actor, actor, role, scope: '*' }
-  });
-  expect(response.ok()).toBeTruthy();
-  return (await response.json()).secret as string;
+  return actorKey(request, actor, role);
 }
 
 // The UI authenticates via the session cookie; sign the page context in first.

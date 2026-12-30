@@ -14,9 +14,22 @@ test('creates, reveals, rotates, and revokes an API key', async ({ page }) => {
 
   const name = 'k-' + Math.random().toString(36).slice(2, 8);
   await page.getByLabel('key name').fill(name);
-  await page.getByLabel('key actor').fill('svc-ci');
+  const actor = 'svc-' + Math.random().toString(36).slice(2, 8);
+  await page.getByLabel('key actor').fill(actor);
   await page.getByLabel('key role').selectOption('operator');
-  await page.getByLabel('key scope').selectOption('sandbox');
+  await page.getByLabel('key scope').selectOption('staging');
+
+  // A key is only minted for a member of the workspace: the form says the actor
+  // is not one, the backend refuses the key, and granting the membership in
+  // place is what lets it through.
+  const holder = page.getByTestId('key-holder-membership');
+  await expect(holder).toContainText('has no membership');
+  await page.getByRole('button', { name: 'Create key' }).click();
+  await expect(page.locator('p.err')).toContainText('grant the membership');
+  await expect(page.getByTestId('revealed-secret')).toHaveCount(0);
+
+  await holder.getByRole('button', { name: 'Grant operator membership' }).click();
+  await expect(holder).toContainText('is a member of');
   await page.getByRole('button', { name: 'Create key' }).click();
 
   // The secret is revealed exactly once.

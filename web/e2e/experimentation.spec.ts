@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { test, expect, type APIRequestContext } from '@playwright/test';
+import { actorKey } from './actor';
 
 const KEY = 'dev-sandbox-key';
 const unique = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 9)}`;
@@ -150,12 +151,7 @@ test('hands a production experiment launch from maker to independent approver', 
 }) => {
   const suffix = Math.random().toString(36).slice(2, 9);
   const actor = `experiment-maker-${suffix}`;
-  const keyResponse = await request.post('/v1/api-keys', {
-    headers: headers(),
-    data: { name: actor, actor, role: 'editor', scope: '*' }
-  });
-  expect(keyResponse.ok()).toBeTruthy();
-  const { secret: makerKey } = (await keyResponse.json()) as { secret: string };
+  const makerKey = await actorKey(request, actor, 'editor');
   const { flowId } = await createVersionedFlow(request, makerKey);
 
   const deploymentRequest = await request.post(`/v1/flows/${flowId}/deployment-requests`, {

@@ -300,11 +300,11 @@ in E6 has no trust anchor.
   bounded bulk ingestion; portable `backup` / `restore` with replay verification; IP allowlist;
   projection-lag backpressure; `/capacity`; cursor pagination; the published consistency model
   (`docs/DR.md`). These were spot-checked, not exhaustively re-verified.
-- **Does not hold:** the tenant administration control plane. It is a provisioning record. Nothing
-  outside `tenancy/` reads tenancy state: suspending or deleting an organization or workspace, or
-  revoking a membership, changes no key's or session's access. "Quota enforcement" is the workspace
-  count only; the decision, artifact, and spend quotas, residency region, plan, retention days, and
-  feature flags are stored and never read. Tranche E11 corrects this.
+- **Did not hold, corrected by E11 (§8b.9a):** the tenant administration control plane was a
+  provisioning record that nothing outside `tenancy/` read. It now governs access: organization,
+  workspace, and membership status are checked on every authenticated request and by every
+  background loop, the decision and artifact quotas are metered, and the fields with no behaviour
+  behind them (residency region, plan, spend, retention days, feature flags) are removed.
 - **Never built, though in the original scope:** identity domains and service accounts per tenant,
   environment placement and residency, per-tenant network policy, tenant export, and measured
   capacity and availability profiles. They are not scheduled.
@@ -505,6 +505,50 @@ artifact is verified against something the caller does not control.
 and its queued work does not run; a revoked member's session and key stop working; a quota
 refusal is observable and replay-stable; an artifact signed by an unknown key is refused; a case
 with required decision evidence cannot be closed on a link to a decision that does not exist.
+
+*Exit evidence met on branch `e11-tenancy-governs-access` (2026-12-31; not yet merged, stacked on
+E10's PR #194).* All in `server/`, over the assembled server:
+`TestASuspendedWorkspaceRefusesItsValidKeyOnEveryRouteClass` and
+`TestASuspendedWorkspacesQueuedWorkDoesNotRunAndSaysSo`;
+`TestARevokedMembersKeyAndSessionStopWorking` and
+`TestDeactivatingAPersonInTheIdentityProviderStopsTheirSessionAndTheirKey`;
+`TestAnExhaustedQuotaRefusesObservablyAndReplaysTheSame`;
+`TestAnArtifactSignedByAnUnknownKeyIsRefused`;
+`TestACaseRequiringADecisionIsNotClosedOnALinkToOneThatDoesNotExist`. In the browser:
+`web/e2e/tenancy.spec.ts` (a membership suspended in the page stops its key; a signed-in member of
+a suspended organization is told why) and `web/e2e-demo/tenancy.spec.ts`.
+
+How it is built, and what was decided in the build:
+
+- **One authority, two gates.** `tenancy/access.Directory` answers every question about a tenant.
+  `httpx.TenantGate` sits between authentication and the role check and refuses with a typed 403
+  (`organization_suspended`, `workspace_deleted`, `membership_revoked`, …). `platform/tenantgate`
+  gives every scheduler sweep, worker, and delivery loop the same answer; the server refuses to
+  boot a loop that is not gated. A long-lived stream is checked when it connects.
+- **Effective role is the lower of the credential's and the membership's.** A key is minted only
+  for an active member, for no more than the membership grants. The deployment's own key (the
+  operator) needs no membership. On first boot the existing dev key, sign-on providers, SCIM
+  tenant, and stored keys are adopted into organizations, workspaces, and memberships.
+- **Sign-on bindings** route a provider's verified email domain to a workspace with a default
+  role, so an organization created at runtime needs no redeploy. **SCIM** deactivation,
+  reactivation, and deletion suspend, resume, and revoke that person's memberships across the
+  organization; a membership the directory revoked is re-granted by an administrator, not by the
+  next sign-on.
+- **Quotas** (`tenancy/usage`): decisions per UTC month and model artifacts, per workspace and per
+  organization, refused at admission with 429 `quota_exhausted`; the first refusal at each limit
+  in a period is one recorded event. An API-key scope `staging` exists.
+- **Artifact trust.** `INTRAKTIBLE_ARTIFACT_TRUSTED_PUBLISHERS` lists the publishers whose
+  signatures are accepted; with none listed, no external artifact registers. The plan said the
+  bytes are fetched at the transition to validated; they are fetched and hashed at **every**
+  promotion (validated and production), because an artifact validated before this change would
+  otherwise reach production on a hash nobody checked. `storage_ref` is `https` only. Scanner
+  results are shown as an unverified declaration.
+- **Case evidence** resolves its subject in the caller's tenant streams of the log, which is the
+  only thing a `--modules=case-manager` process is guaranteed to share. `subject_type` must equal
+  the evidence kind; an `alert` is a monitor that alerted.
+- **Known window.** Access state is a projection: a suspension or revocation takes effect when it
+  is applied, typically within milliseconds of the command's acknowledgement, not atomically with
+  it. A quota can be overshot by the requests admitted inside the same window.
 
 #### E12 — one of each
 
