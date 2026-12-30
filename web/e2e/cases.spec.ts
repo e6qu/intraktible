@@ -151,11 +151,30 @@ test('routes, evidences, dispositions, and independently disputes a governed cas
   await page.getByLabel('set status').selectOption('investigating');
   await page.getByRole('button', { name: 'Set status' }).click();
 
+  // Evidence names a record in the workspace. A decision nobody made is
+  // refused, and says so; a recorded customer is linked.
   await page.getByLabel('evidence subject').fill(`decision-${suffix}`);
-  await page.getByLabel('evidence label').fill('Recorded screening decision');
+  await page.getByLabel('evidence label').fill('A decision that was never made');
+  await page.getByRole('button', { name: 'Link', exact: true }).click();
+  await expect(page.getByText(/names no decision in this workspace/)).toBeVisible();
+  await expect(
+    page.getByTestId('case-evidence').getByText('A decision that was never made')
+  ).toHaveCount(0);
+
+  expect(
+    (
+      await request.post('/v1/context/entities', {
+        headers,
+        data: { entity_type: 'customer', entity_id: suffix, attributes: { segment: 'sme' } }
+      })
+    ).ok()
+  ).toBeTruthy();
+  await page.getByLabel('evidence kind').selectOption('entity');
+  await page.getByLabel('evidence subject').fill(`customer/${suffix}`);
+  await page.getByLabel('evidence label').fill('Recorded customer profile');
   await page.getByRole('button', { name: 'Link', exact: true }).click();
   await expect(
-    page.getByTestId('case-evidence').getByText('Recorded screening decision')
+    page.getByTestId('case-evidence').getByText('Recorded customer profile')
   ).toBeVisible();
 
   await page.getByLabel('attachment name').fill('registry.pdf');

@@ -545,7 +545,7 @@ type routingSnapshot struct {
 }
 
 func (h *Handler) routingConfig(ctx context.Context, id identity.Identity) (routingSnapshot, error) {
-	eventsInLog, err := h.log.Read(ctx, 0)
+	eventsInLog, err := h.log.ReadTenantStream(ctx, id.Org, id.Workspace, events.StreamCases, 0)
 	if err != nil {
 		return routingSnapshot{}, fmt.Errorf("case-manager: read routing config: %w", err)
 	}
@@ -607,7 +607,7 @@ func decodeRecordedConfiguration[T configuration](raw json.RawMessage, seq uint6
 }
 
 func (h *Handler) latestCaseType(ctx context.Context, id identity.Identity, key string) (PublishedCaseType, bool, error) {
-	eventsInLog, err := h.log.Read(ctx, 0)
+	eventsInLog, err := h.log.ReadTenantStream(ctx, id.Org, id.Workspace, events.StreamCases, 0)
 	if err != nil {
 		return PublishedCaseType{}, false, fmt.Errorf("case-manager: read case types: %w", err)
 	}
@@ -640,7 +640,7 @@ func caseTypeVersionClaim(key string, version int) string {
 }
 
 func (h *Handler) routingRevision(ctx context.Context, id identity.Identity) (int, error) {
-	recorded, err := h.log.Read(ctx, 0)
+	recorded, err := h.log.ReadTenantStream(ctx, id.Org, id.Workspace, events.StreamCases, 0)
 	if err != nil {
 		return 0, fmt.Errorf("case-manager: read routing revision: %w", err)
 	}

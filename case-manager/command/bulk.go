@@ -258,7 +258,7 @@ func (h *Handler) mustBulkByKey(ctx context.Context, id identity.Identity, key s
 }
 
 func (h *Handler) bulkByKey(ctx context.Context, id identity.Identity, key string) (BulkResult, bool, error) {
-	recorded, err := h.log.Read(ctx, 0)
+	recorded, err := h.log.ReadTenantStream(ctx, id.Org, id.Workspace, events.StreamCases, 0)
 	if err != nil {
 		return BulkResult{}, false, fmt.Errorf("case-manager: read bulk state: %w", err)
 	}

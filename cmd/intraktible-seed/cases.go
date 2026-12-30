@@ -298,6 +298,30 @@ func (s *seeder) findCaseByDecision(decisionID string) caseView {
 	return caseView{}
 }
 
+// anEscalatedDecision returns the id of a decision that opened a case: a
+// record the demo's evidence link can name, since a link to a decision that
+// does not exist is refused.
+func (s *seeder) anEscalatedDecision() string {
+	var res struct {
+		Cases []caseView `json:"cases"`
+	}
+	s.call(actorAva, http.MethodGet, "/v1/cases", nil, &res)
+	oldest := caseView{}
+	for _, c := range res.Cases {
+		if c.SourceID == "" {
+			continue
+		}
+		if oldest.SourceID == "" || c.CreatedAt.Before(oldest.CreatedAt) ||
+			(c.CreatedAt.Equal(oldest.CreatedAt) && c.CaseID < oldest.CaseID) {
+			oldest = c
+		}
+	}
+	if oldest.SourceID == "" {
+		fatalf("no decision has opened a case to cite as evidence")
+	}
+	return oldest.SourceID
+}
+
 // caseWorkActions schedules each worked case's assignment, notes, and status
 // transitions at believable offsets from its (real) opening time.
 func (s *seeder) caseWorkActions(bySeed map[string]*decideSlot, anchor time.Time) []action {
@@ -391,8 +415,8 @@ func (s *seeder) enterpriseCaseActions(anchor time.Time) []action {
 		{at: anchor.Add(-4 * time.Hour), name: "link governed case evidence", run: func() {
 			s.call(actorDiego, http.MethodPost, "/v1/cases/"+caseID+"/evidence", map[string]any{
 				"evidence_id": "contoso-decision", "requirement": "supporting_record",
-				"kind": "decision", "subject_type": "decision", "subject_id": "contoso-source",
-				"label": "Original AML screening decision",
+				"kind": "decision", "subject_type": "decision", "subject_id": s.anEscalatedDecision(),
+				"label": "Screening decision that referred a comparable applicant",
 			}, nil)
 		}},
 		{at: anchor.Add(-3*time.Hour - 55*time.Minute), name: "reconcile governed case assists", run: func() {

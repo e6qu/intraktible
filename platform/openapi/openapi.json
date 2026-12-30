@@ -2520,10 +2520,12 @@
       "post": {
         "tags": ["Cases"],
         "summary": "Link immutable typed evidence to a case.",
+        "description": "The subject must be a record in the caller's workspace, found in the event log: a link to one that does not exist, or that belongs to another workspace, is refused with 400 and so cannot satisfy an evidence requirement. By kind, subject_id is: decision, the id of a started decision; entity, \"<entity type>/<entity id>\" of a recorded entity; agent_run, the id of an agent run; connector, the id of a recorded connector fetch or a defined connector's name; case, the id of another case; alert, the id of a monitor that has raised an alert.",
         "parameters": [
           { "name": "case_id", "in": "path", "required": true, "schema": { "type": "string" } }
         ],
-        "responses": { "202": { "description": "Evidence link recorded." } }
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CaseEvidenceLink" } } } },
+        "responses": { "202": { "description": "Evidence link recorded." }, "400": { "$ref": "#/components/responses/Error" } }
       }
     },
     "/v1/cases/{case_id}/attachments": {
@@ -7328,6 +7330,19 @@
           { "$ref": "#/components/schemas/TenancySSOBindingCreate" },
           { "type": "object", "properties": { "created_by": { "type": "string" }, "created_at": { "type": "string", "format": "date-time" } } }
         ]
+      },
+      "CaseEvidenceLink": {
+        "type": "object",
+        "required": ["evidence_id", "kind", "subject_type", "subject_id", "label"],
+        "properties": {
+          "evidence_id": { "type": "string", "description": "Caller-chosen id, unique within the case." },
+          "requirement": { "type": "string", "description": "The case type's evidence requirement this link meets, if any. The requirement must accept the kind." },
+          "kind": { "type": "string", "enum": ["decision", "entity", "agent_run", "connector", "case", "alert"] },
+          "subject_type": { "type": "string", "enum": ["decision", "entity", "agent_run", "connector", "case", "alert"], "description": "Must equal kind." },
+          "subject_id": { "type": "string", "description": "The record the link names; it must exist in the caller's workspace." },
+          "label": { "type": "string" },
+          "content_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
       },
       "TenancyMeter": {
         "type": "object",

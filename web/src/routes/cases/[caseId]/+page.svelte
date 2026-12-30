@@ -71,6 +71,16 @@
   let dispositionNote = $state('');
   let evidenceKind = $state('decision');
   let evidenceSubject = $state('');
+  // What a subject id names for each kind; the server refuses a link to a
+  // record that does not exist in this workspace.
+  const evidenceSubjectHint = new Map([
+    ['decision', 'decision id'],
+    ['entity', 'entity type/entity id'],
+    ['agent_run', 'agent run id'],
+    ['connector', 'connector name or fetch id'],
+    ['case', 'case id'],
+    ['alert', 'monitor id']
+  ]);
   let evidenceLabel = $state('');
   let attachmentName = $state('');
   let attachmentSHA = $state('');
@@ -1240,7 +1250,8 @@
         </select>
         <input
           bind:value={evidenceSubject}
-          placeholder="subject id"
+          placeholder={evidenceSubjectHint.get(evidenceKind) ?? 'subject id'}
+          title="The subject must be a record in this workspace; a link to one that does not exist is refused."
           aria-label="evidence subject"
         />
         <input bind:value={evidenceLabel} placeholder="label" aria-label="evidence label" />

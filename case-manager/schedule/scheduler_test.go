@@ -4,6 +4,7 @@ package schedule
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/e6qu/intraktible/case-manager/command"
 	"github.com/e6qu/intraktible/case-manager/domain"
 	"github.com/e6qu/intraktible/case-manager/events"
+	decisionevents "github.com/e6qu/intraktible/decision-engine/events"
 	"github.com/e6qu/intraktible/platform/eventlog"
 	"github.com/e6qu/intraktible/platform/identity"
 	"github.com/e6qu/intraktible/platform/projection"
@@ -165,6 +167,17 @@ func TestReconcileAssistsUsesPinnedPolicyWithoutChangingCaseWork(t *testing.T) {
 		CompanyName: "Acme", CaseType: "edd", Priority: domain.PriorityNormal,
 	})
 	if err != nil {
+		t.Fatal(err)
+	}
+	started, err := json.Marshal(decisionevents.DecisionStarted{DecisionID: "decision-1", FlowID: "flow-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := log.Append(ctx, eventlog.Envelope{
+		Org: id.Org, Workspace: id.Workspace, Actor: id.Actor,
+		Stream: decisionevents.StreamDecisions, Type: decisionevents.TypeDecisionStarted,
+		Time: time.Date(2026, 7, 1, 9, 0, 0, 0, time.UTC), Payload: started,
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := handler.LinkEvidence(ctx, id, events.CaseEvidenceLinked{

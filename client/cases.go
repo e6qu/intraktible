@@ -387,7 +387,8 @@ func (c *Client) DispositionCase(
 	})
 }
 
-// LinkCaseEvidence records an immutable typed relationship to external evidence.
+// LinkCaseEvidence records an immutable typed relationship to a record in the
+// caller's workspace. A link to a record that does not exist is refused.
 func (c *Client) LinkCaseEvidence(ctx context.Context, caseID string, evidence any) error {
 	return c.caseAction(ctx, caseID, "evidence", evidence)
 }
