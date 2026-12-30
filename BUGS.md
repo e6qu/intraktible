@@ -13,8 +13,6 @@ Format: `ID | severity | component | description | tranche`.
 
 Found by the 2026-12-30 code audit of `main` at `d558775`.
 
-- `F-1 | CRITICAL | packs, providers, comms | The command folds filter by stream and name only, never by organization or workspace. Shown for packs: tenant B installs tenant A's pack, and B's first define is numbered after A's. | E9`
-- `F-2 | HIGH | packs | Install, upgrade, and rollback use permanent uniqueness claims, so reinstalling after retire (or re-upgrading after a rollback) fails forever. | E9`
 - `F-3 | HIGH | packs | Install appends an event and creates no artifact. The signature is any non-empty string. The UI submits placeholder artifact content. | E10`
 - `F-4 | HIGH | comms | The delivery endpoint stores caller-authored "delivered" evidence; there is no sender. No tests, SDK, CLI, or UI. | E10`
 - `F-5 | HIGH | providers | Provider state is not read by the connector or decision path, so pause, retire, and not-deployed block nothing. The conformance contract is never enforced; the test passes on any valid JSON and marks every environment tested. | E10`
@@ -29,9 +27,9 @@ Found by the 2026-12-30 code audit of `main` at `d558775`.
 - `F-14 | MED | agents, models, flows | Three concepts are modelled twice with different rigor: AI nodes call the ungoverned agent registry while governed releases serve only case assists; hand-authored and synchronously trained models bypass the lineage path; deployment-level percentage challengers coexist with governed experiments. | E12`
 - `F-15 | MED | connectors + auth | Connectors have no environment, so sandbox and production decisions call the same endpoint with the same credentials. API-key scope has no staging value. | E10, E11`
 - `F-17 | MED | web + httpx | AGPL §13 source offer: docs/LICENSING.md promises a source link in the UI and a /source endpoint. Neither exists in the served application; only the public demo banner links the repository. | E9`
-- `F-18 | MED | ci + web | npm dependency licenses are not gated. README, PLAN, and docs/LICENSING.md claimed a license-checker gate; only go-licenses runs. Add an allowlist check for web dependencies (a new dev tool — announce it first). | E9`
 - `F-19 | LOW | web/scripts/build-docs.mjs | The docs site rewrites every relative .md link to <name>.html, so links to unpublished files (PLAN.md, BUGS.md, STATUS.md, docs/DEPLOY.md, …) are broken on the published site; and a missing source page is skipped with a warning instead of failing the build. Rewrite unpublished targets to the repository URL and fail on a missing page. | E9`
-- `F-16 | MED | ci + images | Six pinned container images have drifted from upstream, so the scheduled image-pins check fails on main daily (since at least 2026-12-26): buildkit buildx-stable-1, golang 1.27.4-bookworm, node 22-bookworm-slim, postgres 16, 17-alpine, and 17.12-alpine. The check is working as designed (docs/CONVENTIONS.md, Container image pins). Bumping the digests is a container-image change — announce it first. | E9`
+
+- `F-20 | LOW | ci + terraform | The terraform CI job runs `terraform init` with `>=` provider constraints and no committed lock file (the module's .gitignore excludes it), so the newest AWS, archive, and random providers are downloaded on every run: unpinned, and outside the 72-hour dependency cooldown. | E9`
 
 Not code, and not closable by a PR:
 
@@ -62,6 +60,13 @@ benchmark (phase 8); connector retry and circuit breaking (phase 9);
 tenant-stream indexes and paged history (phase 10); legal hold, retention,
 consent, GLBA opt-out, reconsideration, contest, and compliance registers
 (phase 11).
+
+Closed on branch `e9-truth-and-isolation` (2026-12-30), not yet merged: **F-1** (the
+packs, providers, and comms command folds read only the caller's tenant; a repository-wide
+test fails for any new tenant-blind fold), **F-2** (pack lifecycle claims are per
+transition), **F-16** (image pins bumped; quarantine raised to 72 hours), **F-18** (npm
+licenses gated by `cmd/npmlicenses`; the entry was wrong to say nothing ran — CI ran
+`npx license-checker` over production packages only, fetched unpinned on every run).
 
 | Date | Round |
 | --- | --- |

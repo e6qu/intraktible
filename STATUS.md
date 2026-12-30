@@ -19,9 +19,10 @@ twice. The corrective program is four serialized tranches, E9–E12, specified i
 `PLAN.md` §8b.9a. The owner delegated the build-or-cut choices; they are
 recorded there as decided.
 
-**State:** documentation only. `PLAN.md`, `DO_NEXT.md`, and every other doc were
-corrected and streamlined on 2026-12-30; that work is uncommitted on `main`. No
-code is fixed. **Next:** E9 on a fresh branch from `origin/main`.
+**State:** E9 in progress on branch `e9-truth-and-isolation` (local; not pushed,
+no PR). Done there: the documentation rewrite, every dependency updated under a
+72-hour cooldown with license gates, and the tenant-isolation and pack-claim
+fixes. **Next:** the remaining E9 items in `DO_NEXT.md`, then one PR.
 
 ## Standing rules (user-issued, non-negotiable)
 
@@ -40,6 +41,10 @@ code is fixed. **Next:** E9 on a fresh branch from `origin/main`.
 5. **Don't fake it, make it real.** A stub becomes a real implementation or an
    explicit loud error. Never a nicer-looking stub.
 6. **No subagents, no workflows.**
+7. **Three-day dependency cooldown.** No dependency is adopted until it has been
+   public for 72 hours, "overridable manually for high / critical security
+   issues" — `make cooldown`, `.dependency-cooldown.json`
+   (`docs/CONVENTIONS.md`). Licenses are fixed as needed in the same change.
 
 ## What is real, and what is not
 
@@ -59,6 +64,8 @@ on every page.
 
 **Not real** (evidence in `DO_NEXT.md`; one-line register in `BUGS.md`):
 
+- (Fixed on the branch: the packs, providers, and comms command folds ignored the
+  tenant.)
 - Solution packs install nothing; the signature is any non-empty string.
 - Communication channels have no sender.
 - The provider lifecycle does not affect the connector it names.
@@ -76,12 +83,13 @@ since contradicts those rounds.
 
 ## Environment facts
 
-- Go 1.27.4 (`go.mod`), Node 20+ for the UI. Web dependencies are not installed
-  in this checkout by default; run `npm ci` in `web/` before any web gate.
-- The scheduled `image-pins` workflow fails daily on `main` because six pinned
-  container images have drifted from upstream (`BUGS.md` F-16). The check is
-  working; the pins need bumping, announced first.
-- The served application carries no AGPL source offer yet, and npm licenses are
-  not gated in CI (`BUGS.md` F-17, F-18).
+- Go 1.27.5 (`go.mod`); Node 22.17 or newer for the UI (CI and the build image
+  use Node 26). Web dependencies are not installed in this checkout by default;
+  run `npm ci` in `web/` before any web gate.
+- `make cooldown` calls the GitHub API; anonymous use is limited to 60 calls an
+  hour, so set `GITHUB_TOKEN` when running it repeatedly.
+- On `main` the scheduled `image-pins` workflow fails daily until this branch
+  merges (it bumps the six drifted pins).
+- The served application carries no AGPL source offer yet (`BUGS.md` F-17).
 - Local Docker for macOS distorts fsync-bound measurements; throughput numbers
   in `docs/PERFORMANCE.md` are from Linux.

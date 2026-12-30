@@ -158,3 +158,64 @@ func TestManifestValidationFailsLoudly(t *testing.T) {
 		t.Fatal("a manifest without a connector must be rejected")
 	}
 }
+
+func TestProvidersAreScopedToTheCallersTenant(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	h, a := setup(t)
+	if _, _, err := h.Install(ctx, a, "bureau", manifest()); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := h.Install(ctx, a, "bureau", manifest()); err != nil {
+		t.Fatal(err)
+	}
+	for _, other := range []identity.Identity{
+		{Org: "other", Workspace: "main", Actor: "installer"},
+		{Org: a.Org, Workspace: "second", Actor: "installer"},
+	} {
+		// No command of another tenant reaches a version it never installed.
+		prod := domain.EnvProduction
+		refused := map[string]struct {
+			run  func() error
+			want string
+		}{
+			"configure": {func() error {
+				_, err := h.Configure(ctx, other, "bureau", 1, domain.Configuration{
+					Environment: prod, Config: map[string]any{"url": "https://bureau.example"},
+				})
+				return err
+			}, "unknown provider"},
+			"test": {func() error {
+				_, err := h.Test(ctx, other, "bureau", 1, domain.TestEvidence{Passed: true, Fixture: "sandbox"})
+				return err
+			}, "unknown provider"},
+			"approve": {func() error { _, err := h.Approve(ctx, other, "bureau", 1, "req-1", "looks fine"); return err }, "unknown provider"},
+			"deploy":  {func() error { _, err := h.Deploy(ctx, other, "bureau", 1, prod); return err }, "unknown provider"},
+			"pause":   {func() error { _, err := h.Pause(ctx, other, "bureau", 1, prod, "not mine"); return err }, "unknown provider"},
+			"resume":  {func() error { _, err := h.Resume(ctx, other, "bureau", 1, prod); return err }, "unknown provider"},
+			"upgrade": {func() error { _, err := h.Upgrade(ctx, other, "bureau", 2, prod); return err }, "no version"},
+			"retire":  {func() error { _, err := h.Retire(ctx, other, "bureau", 1, prod, "not mine"); return err }, "unknown provider"},
+		}
+		for command, c := range refused {
+			if err := c.run(); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("%s/%s: %s reached another tenant's provider: %v", other.Org, other.Workspace, command, err)
+			}
+		}
+		// Its own provider of the same name is numbered from 1.
+		version, _, err := h.Install(ctx, other, "bureau", manifest())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if version != 1 {
+			t.Fatalf("%s/%s first install = version %d, want 1", other.Org, other.Workspace, version)
+		}
+	}
+	// Tenant A's numbering continues from its own two versions.
+	version, _, err := h.Install(ctx, a, "bureau", manifest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if version != 3 {
+		t.Fatalf("tenant A's third install = version %d, want 3", version)
+	}
+}

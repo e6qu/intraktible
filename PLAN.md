@@ -191,7 +191,8 @@ approvals, and safety incidents. Flow AI nodes do not yet use that governed laye
 Go: `expr-lang/expr` (expressions), `starlark-go` (Code node), `pgx`, `modernc.org/sqlite` (no CGO),
 `nats.go`, `crewjam/saml`, `go-jose`, OpenTelemetry, the standard `net/http` mux. Frontend: SvelteKit,
 `@xyflow/svelte`, TypeScript, Vitest, Playwright. Gates: `golangci-lint`, `gosec`, `deadcode`, `dupl`,
-`govulncheck`, `go-licenses` (Go dependencies only — npm licenses are not gated yet). The dependency
+`govulncheck`, `go-licenses` for Go and `cmd/npmlicenses` for npm (`make licenses`), and a 72-hour dependency
+cooldown (`make cooldown`, `docs/CONVENTIONS.md`). The dependency
 table is in
 [`docs/LICENSING.md`](docs/LICENSING.md). A new dependency is announced before it is added.
 
@@ -392,12 +393,22 @@ document, UI label, or seeded record claims behaviour that does not exist.
 - **Documentation and its tooling.** The documents were rewritten on 2026-12-30 to state what the
   code does. Remaining: the docs-site build rewrites links to unpublished files into dead pages and
   skips a missing page instead of failing; the erasure routes are absent from the OpenAPI document.
-- **License gate for the web.** npm dependency licenses are not checked in CI; add an allowlist
-  gate (a new development tool, announced before it is added).
+- **License gate for the web.** Every npm package, development tools included, must declare an
+  allowlisted license (`cmd/npmlicenses`, part of `make licenses`), replacing a CI step that
+  downloaded an unpinned checker and looked at production packages only.
+- **Supply chain.** Every dependency is pinned and adopted only after 72 hours in public
+  (`make cooldown`, `make image-pins`; `docs/CONVENTIONS.md`), with an override that a HIGH or
+  CRITICAL advisory must justify. Terraform providers are the remaining unpinned download.
 
 *Exit evidence:* the cross-tenant suite passes on the file, SQLite, and Postgres logs; the
 regenerated seed passes its labelling assertions in native and real-Wasm journeys; a reviewer
 reading only the docs cannot find a capability the code does not have.
+
+*Progress (branch `e9-truth-and-isolation`, unmerged, 2026-12-30):* tenant isolation, pack claim
+keys, the web license gate, and the supply-chain work are done, and the cross-tenant suite
+(`platform/eventlog/tenant_isolation_test.go`) passes on the memory, file, SQLite, NATS, and
+Postgres logs. Still open: seeded demo AI, source offer, invented numbers, canned UI submissions,
+the docs-site links, the erasure routes in OpenAPI, and the Terraform provider pins.
 
 #### E10 — the ecosystem made real
 

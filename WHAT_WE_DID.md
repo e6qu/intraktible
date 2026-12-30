@@ -66,10 +66,17 @@ and the AWS deployment module) predates this file; `PLAN.md` §8 summarizes it a
 | #189–#191 | 10-11 | `d7ba182` | CI, build, and compose images pulled from mirrors, pinned by digest. |
 | #192 | 11-30 | `d558775` | Go 1.27.4, JOSE, x/net, x/crypto, compress, crewjam/saml 0.6.3 (closes GO-2026-6909), Debian 13 runtime. |
 
-## Documentation (2026-12-30, uncommitted)
+## Branch `e9-truth-and-isolation` (2026-12-30, unmerged)
 
-- Code audit and product study recorded; `PLAN.md` §8b.8 and §8b.9 corrected,
-  §8b.9a added (tranches E9–E12).
-- Every doc streamlined: stale narrative removed from `STATUS.md`, `BUGS.md`,
-  this file, and `PLAN.md`; overclaims corrected in `README.md`, `AGENTS.md`,
-  and `docs/`. The previous full text of each is at `d558775`.
+Replace these with one table row when the pull request merges.
+
+- `736685d` — code audit and product study recorded; `PLAN.md` §8b.8 and §8b.9 corrected,
+  §8b.9a added (tranches E9–E12); every doc streamlined. The previous full text of each is at
+  `d558775`.
+- Dependencies: Go 1.27.5 and every Go module, npm package, GitHub Action, and container image
+  updated; SvelteKit 3, ESLint 10, Vitest 5, `@xyflow/svelte` 2, Node 26; Go tools pinned;
+  72-hour cooldown (`cmd/depcooldown`) with an advisory-checked override; npm license gate
+  (`cmd/npmlicenses`); image quarantine raised to 72 hours; a compressed log segment is no
+  longer decompressed without a bound.
+- E9, first part: the packs, providers, and channel commands fold only the caller's tenant
+  (F-1); pack lifecycle claims are per transition (F-2).

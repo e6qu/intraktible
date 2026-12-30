@@ -12,31 +12,22 @@ Each entry carries the evidence needed to act on it cold; the one-line register 
 
 ## Queue
 
-Everything below was read from `main` at `d558775` on 2026-12-30. Nothing is fixed yet. The
-build-or-cut choices were delegated by the owner and are recorded as decided in PLAN §8b.9a — do not
-reopen them. Start E9 on a fresh branch from a freshly fetched `origin/main`.
+Everything below was read from `main` at `d558775` on 2026-12-30. The build-or-cut choices were
+delegated by the owner and are recorded as decided in PLAN §8b.9a — do not reopen them.
+
+**In flight:** branch `e9-truth-and-isolation`, local only (not pushed, no PR). It carries the
+documentation rewrite, the dependency update with the 72-hour cooldown and license gates, and the
+first E9 fixes (F-1, F-2, F-16, F-18). E9 is **not** delivered: the items below remain. Fetch
+`origin/main` and reconcile before pushing.
 
 ### Before E9
 
-0. **Commit the documentation rewrite of 2026-12-30.** It is uncommitted on `main`. Branch first.
-   Only documentation and `pages/index.html` changed; no hook formats root markdown. Relative
-   links, anchors, and SPDX headers were checked by script.
 1. **Deployed image.** An earlier queue entry asked to publish and deploy the image built from
    PR #192 (merged as `d558775`) and to re-run the Shauth browser, observation, and global-logout
    gate against it. Whether that happened is not recorded here — confirm with the owner.
 
 ### E9 — truth and isolation
 
-2. **[F-1] Tenant-blind command folds — fix first.** `foldPacks`
-   (`packs/command/command.go:47`), `providerDeployed` (`:323`), `foldChannels`
-   (`comms/command/command.go:41`), and `foldVersions` (`providers/command/command.go:52`) filter
-   by stream and name, never `e.Org` / `e.Workspace`. Shown with a throwaway test: tenant B
-   installed tenant A's pack with no error, and B's first define was numbered version 2. Fix: fold
-   through `ReadTenantStream`; scope every claim with `eventlog.AppendClaim`; add a cross-tenant
-   test per package and a shared test that fails for any new tenant-blind fold.
-3. **[F-2] Permanent pack claims.** Install uses `"packs.install\x00"+name+"\x00"+version`, so
-   reinstall after retire fails forever with `unique key conflict` (same throwaway test). Claims
-   must be per lifecycle transition, not per name and version.
 4. **[F-10] Seeded AI recorded as a real vendor.** `cmd/intraktible-seed/provider.go:46` names
    the scripted provider `anthropic`; the shipped seed has 43 `provider: anthropic` records and 82
    `claude-*` model fields with `len/4` token counts. Live demo runs are prefixed `simulated-`
@@ -53,21 +44,21 @@ reopen them. Start E9 on a fresh branch from a freshly fetched `origin/main`.
 7. **[F-17] AGPL source offer.** No `/source` endpoint or UI link exists in the served
    application; only the demo banner links the repository. `/version` already knows the build
    revision.
-8. **[F-18] npm licenses are not gated.** Only `make licenses` (`go-licenses`) runs. Adding a
-   checker is a new dev dependency — announce it first.
 9. **[F-19] Docs site links.** `web/scripts/build-docs.mjs` rewrites every relative `.md` link to
    `<name>.html`, so links to unpublished files break on the published site, and a missing page is
    skipped with a warning. Rewrite unpublished targets to the repository URL; fail on a missing
    page.
-10. **[F-16] Six image pins have drifted.** The scheduled `image-pins` run has failed daily since
-    at least 2026-12-26 with `DRIFT` for `buildkit:buildx-stable-1` (`release.yml`,
-    `scripts/check-container-publication.sh`), `golang:1.27.4-bookworm` and
-    `node:22-bookworm-slim` (`Dockerfile`), `postgres:16` (`ci.yml`), `postgres:17-alpine` (both
-    compose files), and `postgres:17.12-alpine` (`scripts/test-shauth-sso.sh`). The check works as
-    designed; the fix is to bump the digests as `docs/CONVENTIONS.md` describes. That is a
-    container-image change — announce it before making it.
 11. **Erasure routes are missing from OpenAPI.** `/v1/erasure/*` is allowlisted out in
     `platform/openapi/drift_test.go`. Document the routes and drop the allowlist entry.
+
+11a. **[F-20] Terraform providers are unpinned in CI.** `make terraform-check` runs
+    `terraform init` against `>= 5.60` / `>= 2.4` / `>= 3.5` constraints, and
+    `deploy/terraform/aws-ecs-scale-to-zero/.gitignore` excludes `.terraform.lock.hcl`. Commit a
+    lock file for the module and its fixture (a deliberate reversal of that ignore rule — confirm
+    with the owner) and teach `cmd/depcooldown` to read it
+    (`registry.terraform.io/v1/providers/<ns>/<name>/<version>` reports `published_at`).
+11b. **TypeScript 7 is held at 6.0.x.** `typescript-eslint` 8.77 accepts `<6.1.0` only. Move when
+    it supports 7; nothing else in `web/` is behind (`npm outdated` lists only this).
 
 ### E10 — the ecosystem made real
 
@@ -133,8 +124,14 @@ reopen them. Start E9 on a fresh branch from a freshly fetched `origin/main`.
 - **Documented `/v1` endpoints exist** (checked in an earlier round against both the
   `mux.HandleFunc` and the table-style registrations — miss the second and you get false
   positives). Existing is not the same as acting: see the queue.
-- **Store keys are tenant-prefixed and projections isolate tenants** (earlier review). The command
-  folds in item 2 are the exception.
+- **Store keys are tenant-prefixed and projections isolate tenants** (earlier review). The packs,
+  providers, and comms command folds were the exception and now read through `ReadTenantStream`;
+  `platform/eventlog/command_scope_test.go` fails for any command function that reads the log
+  across tenants without filtering. The case-manager folds use `Read(ctx, 0)` and filter on org
+  and workspace — correct, if slow.
+- **The web stack is current as of 2026-12-30:** SvelteKit 3, Svelte 5 declaration tags, ESLint
+  10, Vitest 5, `@xyflow/svelte` 2, Node 26 in CI and the build image. All web gates and the
+  native, embedded, and wasm-demo Playwright suites passed after the migration.
 - **The split profile works across processes.** An entity written on one module's container
   appears in another's audit read through the shared SQLite log.
 - **Append throughput is measured on Linux** (docs/PERFORMANCE.md). Do not re-measure on Docker for

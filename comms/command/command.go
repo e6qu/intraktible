@@ -38,16 +38,14 @@ type channelState struct {
 	retired bool
 }
 
-func (h *Handler) foldChannels(ctx context.Context, name string) (*channelState, error) {
-	envelopes, err := h.log.Read(ctx, 0)
+// foldChannels folds one channel's events in the caller's organization and workspace.
+func (h *Handler) foldChannels(ctx context.Context, id identity.Identity, name string) (*channelState, error) {
+	envelopes, err := h.log.ReadTenantStream(ctx, id.Org, id.Workspace, events.StreamComms, 0)
 	if err != nil {
 		return nil, err
 	}
 	state := &channelState{}
 	for _, e := range envelopes {
-		if e.Stream != events.StreamComms {
-			continue
-		}
 		switch e.Type {
 		case events.TypeChannelCreated:
 			var p events.ChannelCreated
@@ -112,7 +110,7 @@ func (h *Handler) CreateChannel(
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	state, err := h.foldChannels(ctx, channel.Name)
+	state, err := h.foldChannels(ctx, id, channel.Name)
 	if err != nil {
 		return eventlog.Envelope{}, err
 	}
@@ -136,7 +134,7 @@ func (h *Handler) UpdateChannel(
 ) (eventlog.Envelope, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	state, err := h.foldChannels(ctx, name)
+	state, err := h.foldChannels(ctx, id, name)
 	if err != nil {
 		return eventlog.Envelope{}, err
 	}
@@ -158,7 +156,7 @@ func (h *Handler) PauseChannel(
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	state, err := h.foldChannels(ctx, name)
+	state, err := h.foldChannels(ctx, id, name)
 	if err != nil {
 		return eventlog.Envelope{}, err
 	}
@@ -180,7 +178,7 @@ func (h *Handler) ResumeChannel(
 ) (eventlog.Envelope, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	state, err := h.foldChannels(ctx, name)
+	state, err := h.foldChannels(ctx, id, name)
 	if err != nil {
 		return eventlog.Envelope{}, err
 	}
@@ -205,7 +203,7 @@ func (h *Handler) RetireChannel(
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	state, err := h.foldChannels(ctx, name)
+	state, err := h.foldChannels(ctx, id, name)
 	if err != nil {
 		return eventlog.Envelope{}, err
 	}
@@ -225,7 +223,7 @@ func (h *Handler) RecordDelivery(
 ) (eventlog.Envelope, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	state, err := h.foldChannels(ctx, name)
+	state, err := h.foldChannels(ctx, id, name)
 	if err != nil {
 		return eventlog.Envelope{}, err
 	}
