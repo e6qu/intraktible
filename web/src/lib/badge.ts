@@ -63,3 +63,14 @@ const SLA = new Map<string, Tone>([
   ['overdue', 'danger']
 ]);
 export const slaTone = (s: string | undefined): Tone => lookup(SLA, s);
+
+// A durable delivery: accepted is the endpoint's answer (not yet proof of
+// delivery), delivered and failed are the provider's signed receipt.
+const DELIVERY = new Map<string, Tone>([
+  ['pending', 'warn'],
+  ['accepted', 'info'],
+  ['delivered', 'ok'],
+  ['failed', 'danger'],
+  ['dead_lettered', 'danger']
+]);
+export const deliveryTone = (s: string | undefined): Tone => lookup(DELIVERY, s);

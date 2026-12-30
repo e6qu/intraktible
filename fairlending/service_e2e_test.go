@@ -42,6 +42,21 @@ func downloadArtifact(t *testing.T, api *testutil.API, path string) string {
 	return string(body)
 }
 
+// declined records a completed, declined decision for an applicant, the kind
+// an adverse-action notice is issued for.
+func declined(t *testing.T, st store.Store, id identity.Identity, decisionID string, at time.Time) {
+	t.Helper()
+	if err := store.PutDoc(t.Context(), st, history.Collection, store.Key(id.Org, id.Workspace, decisionID), history.Record{
+		Org: id.Org, Workspace: id.Workspace, DecisionID: decisionID, FlowID: "flow-1", Slug: "underwrite",
+		Status: "completed", Disposition: string(policy.Decline), EntityType: "applicant", EntityID: "APP-1",
+		DispositionReason: "Debt-to-income ratio above program limit",
+		ReasonCodes:       []history.ReasonCode{{Code: "DTI", Description: "Debt-to-income ratio above program limit"}},
+		EndedAt:           at,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestIssuedArtifactSurvivesSettingsChangesAndReplay(t *testing.T) {
 	now := time.Date(2026, 7, 29, 9, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return now }
@@ -49,15 +64,7 @@ func TestIssuedArtifactSurvivesSettingsChangesAndReplay(t *testing.T) {
 	id := identity.Identity{Org: "acme", Workspace: "risk", Actor: "operator"}
 	cmd := fairlending.NewHandler(log).WithNow(clock)
 	svc := fairlending.New(cmd, st).WithNow(clock)
-	if err := store.PutDoc(t.Context(), st, history.Collection, store.Key(id.Org, id.Workspace, "dec-1"), history.Record{
-		Org: id.Org, Workspace: id.Workspace, DecisionID: "dec-1", FlowID: "flow-1", Slug: "underwrite",
-		Status: "completed", Disposition: string(policy.Decline), EntityType: "applicant", EntityID: "APP-1",
-		DispositionReason: "Debt-to-income ratio above program limit",
-		ReasonCodes:       []history.ReasonCode{{Code: "DTI", Description: "Debt-to-income ratio above program limit"}},
-		EndedAt:           now,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	declined(t, st, id, "dec-1", now)
 	api := testutil.StartAPI(t, log, st, "operator-key", id, svc.Routes,
 		fairlending.SettingsProjector{}, fairlending.IssuanceProjector{})
 

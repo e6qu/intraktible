@@ -2,6 +2,12 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import {
+  subscribeWebhook,
+  pauseWebhook,
+  resumeWebhook,
+  listDeliveries,
+  redriveDelivery,
+  ADVERSE_ACTION_DELIVERY_KIND,
   getStats,
   sayHello,
   listFlows,
@@ -848,6 +854,75 @@ describe('context layer', () => {
     const [url, init] = fetcher.mock.calls[0];
     expect(url).toBe('/v1/context/connectors');
     expect(JSON.parse(String(init?.body))).toMatchObject({ name: 'b', type: 'http' });
+  });
+
+  it('names a channel, pauses it with a reason, and resumes it', async () => {
+    const created = fetcherReturning(201, { webhook_id: 'w1' });
+    await subscribeWebhook(
+      'k',
+      'https://mail.example/notices',
+      '',
+      { name: 'mail-house', receiptKey: 'a2V5', maxAttempts: 3 },
+      created
+    );
+    expect(JSON.parse(String(created.mock.calls[0][1]?.body))).toEqual({
+      url: 'https://mail.example/notices',
+      name: 'mail-house',
+      receipt_key: 'a2V5',
+      max_attempts: 3
+    });
+
+    const paused = fetcherReturning(200, {});
+    await pauseWebhook('k', 'w 1', 'maintenance', paused);
+    expect(paused.mock.calls[0][0]).toBe('/v1/webhooks/w%201/pause');
+    expect(JSON.parse(String(paused.mock.calls[0][1]?.body))).toEqual({ reason: 'maintenance' });
+
+    const resumed = fetcherReturning(200, {});
+    await resumeWebhook('k', 'w1', resumed);
+    expect(resumed.mock.calls[0][0]).toBe('/v1/webhooks/w1/resume');
+    await expect(
+      pauseWebhook('k', 'w1', '', fetcherReturning(400, { error: 'no' }))
+    ).rejects.toThrow();
+  });
+
+  it('lists deliveries by what they carry and redrives one', async () => {
+    const listed = fetcherReturning(200, {
+      deliveries: [{ delivery_id: 'd1', status: 'accepted' }]
+    });
+    const got = await listDeliveries(
+      'k',
+      { kind: ADVERSE_ACTION_DELIVERY_KIND, ref: 'dec 1', status: 'accepted' },
+      listed
+    );
+    expect(listed.mock.calls[0][0]).toBe(
+      '/v1/deliveries?kind=adverse_action_notice&ref=dec+1&status=accepted'
+    );
+    expect(got[0].delivery_id).toBe('d1');
+    const all = fetcherReturning(200, {});
+    expect(await listDeliveries('k', {}, all)).toEqual([]);
+    expect(all.mock.calls[0][0]).toBe('/v1/deliveries');
+
+    const redriven = fetcherReturning(200, { delivery_id: 'd2' });
+    expect((await redriveDelivery('k', 'd1', redriven)).delivery_id).toBe('d2');
+    expect(redriven.mock.calls[0][0]).toBe('/v1/deliveries/d1/redrive');
+    await expect(
+      redriveDelivery('k', 'd1', fetcherReturning(409, { error: 'x' }))
+    ).rejects.toThrow();
+  });
+
+  it('issues a notice through a channel and returns the delivery', async () => {
+    const issued = fetcherReturning(200, { event_id: 'e', seq: 4, delivery_id: 'd9' });
+    const ack = await issueAdverseAction(
+      'k',
+      'dec-1',
+      { method: 'channel', channel: 'mail-house', based_on_consumer_report: false },
+      issued
+    );
+    expect(ack.delivery_id).toBe('d9');
+    expect(JSON.parse(String(issued.mock.calls[0][1]?.body))).toMatchObject({
+      method: 'channel',
+      channel: 'mail-house'
+    });
   });
 
   it('binds a provider version and runs its conformance test in one environment', async () => {

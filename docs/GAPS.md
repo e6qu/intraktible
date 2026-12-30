@@ -8,13 +8,12 @@ before relying on any claim elsewhere.
 
 ## Surfaces that record but do not act
 
-Three surfaces exist in the API and UI and currently record lifecycle events without the behaviour
+Two surfaces exist in the API and UI and currently record lifecycle events without the behaviour
 the events describe. Treat them as absent.
 
 | Surface | What it suggests | What happens |
 | --- | --- | --- |
 | **Solution packs** (`/v1/packs`) | Installing a pack adds its flows, policies, and case types to the workspace. | Install records an event and creates nothing. Any non-empty string is accepted as a signature. |
-| **Communication channels** (`/v1/comms`) | Messages are sent to applicants and delivery is tracked. | There is no sender. The "delivery" endpoint stores whatever the caller reports. |
 | **Tenant suspension and quotas** (`/v1/tenancy`) | Suspending a tenant or revoking a member removes access; quotas limit usage. | Access is unchanged. Only the workspace count is enforced; decision, artifact, and spend quotas, residency, and plan are stored and never read. |
 
 These are being made real or removed; the plan and its exit evidence are in
@@ -91,7 +90,11 @@ escalates to an operator-configured webhook.
    calibration.
 7. **Drift.** Covariate drift is a mean and variance shift per feature, not a per-feature PSI
    histogram.
-8. **Outbound communication.** Webhooks only. There is no email or SMS delivery.
+8. **Outbound communication.** One transport: an HTTP POST to a channel's endpoint. Alerts are
+   broadcast; a retained artifact (today, an issued adverse-action notice) is a durable delivery
+   with retries, a dead-letter bound, and signed provider receipts. There is no built-in email,
+   SMS, or postal sender: the endpoint is the operator's own mail house or messaging provider, and
+   outbound requests are not signed.
 9. **Scale and regions.** Single region. The Postgres event log serializes appends to preserve one
    total order; measured throughput is in
    [PERFORMANCE](https://github.com/e6qu/intraktible/blob/main/docs/PERFORMANCE.md). No published

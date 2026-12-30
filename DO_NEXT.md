@@ -43,9 +43,12 @@ decided in PLAN §8b.9a — do not reopen them.
     (`packs/domain/domain.go:98`). Decided: build on the governed canonical import
     (`decision-engine/authoring/command.go`, `ImportCanonicalFlow`), with Ed25519 verification
     against operator-configured publisher keys.
-14. **[F-4] Comms has no sender.** `comms/service/service.go:100` stores caller-authored
-    `DeliveryEvidence`. 670 lines, no tests, SDK, CLI, or UI. Decided: delete `comms/` and extend
-    `decision-engine/notify`, which already does recorded webhook delivery.
+14. **[F-4] Comms had no sender — done on the branch, not merged.** `comms/` and `/v1/comms/*`
+    are deleted. `decision-engine/notify` is the one sender: channels (name, pause, resume,
+    retire, receipt key, attempt bound) and a durable delivery outbox (`delivery.go`) used by
+    fair lending's `channel` issue method. Evidence: `decision-engine/notify/delivery_test.go`
+    (lost worker, retry bound, pause/retire, signed receipt, tenant scope),
+    `fairlending/delivery_e2e_test.go`, `web/e2e/deliveries.spec.ts`.
 15. **[F-7] Unread evidence-source field.** `case-manager/domain/enterprise.go:116-149`
     (`EvidenceSource`, `EvidenceRequirement.Source`) is never validated, enforced, projected, or
     shown.

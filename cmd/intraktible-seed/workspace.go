@@ -521,16 +521,22 @@ func monitorSpecs() []monitorSpec {
 }
 
 type webhookSpec struct {
+	name   string
 	url    string
 	note   string
 	events []string
+	// paused, when set, is why the channel is paused after it is created.
+	paused string
 }
 
 func webhookSpecs() []webhookSpec {
 	return []webhookSpec{
-		{"https://hooks.slack.demo/risk-alerts", "Risk team Slack", []string{"monitor"}},
-		{"https://pager.demo/aml-oncall", "AML on-call pager", []string{"monitor", "case.sla_breached"}},
-		{"https://hooks.pagerduty.demo/payout-oncall", "Payout ops PagerDuty (paused during migration)", []string{"case.sla_breached"}},
+		{name: "risk-alerts", url: "https://hooks.slack.demo/risk-alerts", note: "Risk team Slack", events: []string{"monitor"}},
+		{name: "aml-oncall", url: "https://pager.demo/aml-oncall", note: "AML on-call pager", events: []string{"monitor", "case.sla_breached"}},
+		{
+			name: "payout-oncall", url: "https://hooks.pagerduty.demo/payout-oncall", note: "Payout ops PagerDuty",
+			events: []string{"case.sla_breached"}, paused: "PagerDuty service migration in progress",
+		},
 	}
 }
 
@@ -645,8 +651,15 @@ func (s *seeder) governanceConfigActions(cfg *timeCursor) []action {
 	}
 	for _, w := range webhookSpecs() {
 		acts = append(acts, action{at: cfg.step(time.Minute), name: "webhook " + w.note, run: func() {
+			var created struct {
+				WebhookID string `json:"webhook_id"`
+			}
 			s.call(actorAva, http.MethodPost, "/v1/webhooks",
-				map[string]any{"url": w.url, "note": w.note, "events": w.events}, nil)
+				map[string]any{"name": w.name, "url": w.url, "note": w.note, "events": w.events}, &created)
+			if w.paused != "" {
+				s.call(actorAva, http.MethodPost, "/v1/webhooks/"+url.PathEscape(created.WebhookID)+"/pause",
+					map[string]any{"reason": w.paused}, nil)
+			}
 		}})
 	}
 	for slug, cases := range assertionSuites() {

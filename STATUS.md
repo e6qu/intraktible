@@ -21,8 +21,9 @@ recorded there as decided.
 
 **State:** E9 is delivered (PR #193, merged 2026-12-30 as `8ed0804`, CI green).
 E10 is in progress on branch `e10-ecosystem-made-real` (cut from `8ed0804`; no
-PR yet). On the branch, not on `main`: providers govern connectors and the
-extension contract is published. **Next:** the rest of the E10 queue in
+PR yet). On the branch, not on `main`: providers govern connectors, the
+extension contract is published, and `comms/` is replaced by one outbound
+delivery subsystem in `decision-engine/notify`. **Next:** the rest of the E10 queue in
 `DO_NEXT.md`, in order.
 
 ## Standing rules (user-issued, non-negotiable)
@@ -64,10 +65,10 @@ wasm demo, which runs the real backend. The frontend calls the real `/v1` API
 on every page.
 
 **Not real** (evidence in `DO_NEXT.md`; one-line register in `BUGS.md`). On
-`main` the provider lifecycle is also still a ledger; the branch fixes it.
+`main` the provider lifecycle is also still a ledger and `comms/` still has no
+sender; the branch fixes both.
 
 - Solution packs install nothing; the signature is any non-empty string.
-- Communication channels have no sender.
 - Evidence-source boundaries are one unread field.
 - Tenancy suspension, deletion, membership, and all quotas except the workspace
   count change nobody's access.

@@ -14,8 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	commscommand "github.com/e6qu/intraktible/comms/command"
-	commsdomain "github.com/e6qu/intraktible/comms/domain"
+	"github.com/e6qu/intraktible/decision-engine/notify"
 	packscommand "github.com/e6qu/intraktible/packs/command"
 	packsdomain "github.com/e6qu/intraktible/packs/domain"
 	"github.com/e6qu/intraktible/platform/eventlog"
@@ -116,11 +115,8 @@ func TestCommandsAreTenantScopedOnEveryBackend(t *testing.T) {
 				Schema: json.RawMessage(`{"type":"object"}`), TimeoutSeconds: 10, MaxRetries: 2, CostPerFetchUSD: 0.05,
 			},
 		}
-		channel := commsdomain.Channel{
-			Name: "alerts", Kind: commsdomain.ChannelWebhook, Owner: "ops",
-			Config: map[string]any{"url": "https://hooks.example/notify"},
-		}
-		packs, providers, comms := packscommand.NewHandler(log), providerscommand.NewHandler(log, connectorCatalog{}), commscommand.NewHandler(log)
+		channel := notify.Subscription{Name: "alerts", URL: "https://hooks.example/notify"}
+		packs, providers, channels := packscommand.NewHandler(log), providerscommand.NewHandler(log, connectorCatalog{}), notify.NewHandler(log)
 
 		if _, _, err := packs.Define(ctx, owner, "credit", packManifest); err != nil {
 			t.Fatal(err)
@@ -131,7 +127,8 @@ func TestCommandsAreTenantScopedOnEveryBackend(t *testing.T) {
 		if _, _, err := providers.Install(ctx, owner, "bureau", providerManifest); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := comms.CreateChannel(ctx, owner, channel); err != nil {
+		channelID, _, err := channels.Subscribe(ctx, owner, channel)
+		if err != nil {
 			t.Fatal(err)
 		}
 
@@ -141,8 +138,10 @@ func TestCommandsAreTenantScopedOnEveryBackend(t *testing.T) {
 			refused(t, who+" installing the owner's pack", err, "unknown pack")
 			_, err = providers.Bind(ctx, other, "bureau", 1, providersdomain.EnvProduction, "bureau-prod")
 			refused(t, who+" binding the owner's provider", err, "unknown provider")
-			_, err = comms.PauseChannel(ctx, other, "alerts", "not mine")
-			refused(t, who+" pausing the owner's channel", err, "not active")
+			_, err = channels.Pause(ctx, other, channelID, "not mine")
+			refused(t, who+" pausing the owner's channel", err, "not found")
+			_, err = channels.Unsubscribe(ctx, other, channelID)
+			refused(t, who+" retiring the owner's channel", err, "not found")
 
 			// The same names are free, and numbered from 1, in its own workspace.
 			if version, _, err := packs.Define(ctx, other, "credit", packManifest); err != nil || version != 1 {
@@ -151,19 +150,22 @@ func TestCommandsAreTenantScopedOnEveryBackend(t *testing.T) {
 			if version, _, err := providers.Install(ctx, other, "bureau", providerManifest); err != nil || version != 1 {
 				t.Fatalf("%s installing its own provider: version %d, %v", who, version, err)
 			}
-			if _, err := comms.CreateChannel(ctx, other, channel); err != nil {
+			if _, _, err := channels.Subscribe(ctx, other, channel); err != nil {
 				t.Fatalf("%s creating its own channel: %v", who, err)
 			}
 		}
 
 		// The owner's state is exactly what the owner made it.
-		_, err := packs.Install(ctx, owner, "credit", 1)
+		_, err = packs.Install(ctx, owner, "credit", 1)
 		refused(t, "the owner reinstalling an installed pack", err, "already installed")
 		if version, _, err := providers.Install(ctx, owner, "bureau", providerManifest); err != nil || version != 2 {
 			t.Fatalf("the owner's second provider install: version %d, %v", version, err)
 		}
-		if _, err := comms.PauseChannel(ctx, owner, "alerts", "maintenance"); err != nil {
+		if _, err := channels.Pause(ctx, owner, channelID, "maintenance"); err != nil {
 			t.Fatalf("the owner pausing its own channel: %v", err)
+		}
+		if _, _, err := channels.Subscribe(ctx, owner, channel); err == nil {
+			t.Fatal("the owner took its own channel name twice")
 		}
 	})
 }

@@ -341,5 +341,7 @@ test('a Connect node shows what its reference is served from in each environment
   await expect(status).toContainText('served in the sandbox only');
   await inspector.getByLabel('connector').fill(`ghost-${suffix}`);
   await expect(status).toContainText('No provider or connector has this name');
-  await expect(inspector.getByLabel('node config')).toHaveValue(new RegExp(`ghost-${suffix}`));
+  await expect
+    .poll(() => inspector.getByLabel('node config').inputValue())
+    .toContain(`ghost-${suffix}`);
 });

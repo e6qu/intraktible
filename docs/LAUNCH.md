@@ -95,7 +95,7 @@ store always full-rebuilds from the log.
   horizontally scalable worker pool uses `--process-role=worker`, and the
   timed sweeps run in `--process-role=scheduler` replicas, one of which leads at a time. A local
   monolith uses `all`. Workers scan interrupted decisions on
-  `INTRAKTIBLE_DECISION_RECOVERY_INTERVAL` (positive duration, default `5s`) and
+  `INTRAKTIBLE_DECISION_RECOVERY_INTERVAL` (positive duration, default `1s`) and
   own asynchronous agent attempts through durable leases.
 
 ## Quality gate (CI parity)

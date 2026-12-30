@@ -2570,7 +2570,12 @@
     }
   }
   async function removeWebhook(wid: string) {
-    if (!confirm('Remove this webhook? Notifications will stop being delivered to it.')) return;
+    if (
+      !confirm(
+        'Retire this webhook? Nothing is sent to it again, and deliveries waiting on it are dead-lettered.'
+      )
+    )
+      return;
     try {
       await deleteWebhook(key, wid);
       toast.success('Webhook removed');
@@ -3341,7 +3346,10 @@
                 <span class={['mon-state', { firing: m.status.firing }]}>
                   {m.status.firing ? 'firing' : m.status.computable ? 'ok' : 'no data'}
                 </span>
-                <span class="mon-rule"><b>{m.metric}</b> {fmtThreshold(m)}</span>
+                <span class="mon-rule" data-testid="monitor-rule">
+                  <b>{m.metric}</b>
+                  {fmtThreshold(m)}
+                </span>
                 <span class="mon-actual">now: {fmtActual(m)}</span>
                 {#if m.description}<span class="muted">{m.description}</span>{/if}
                 <button
@@ -3463,7 +3471,10 @@
             <ul class="mon-list">
               {#each webhooks as h (h.webhook_id)}
                 <li>
-                  <span class="mon-rule">{h.url}</span>
+                  <span class="mon-rule">{h.name ? `${h.name} · ` : ''}{h.url}</span>
+                  {#if h.stage === 'paused'}
+                    <span class="muted" data-testid="webhook-paused">paused, not notified</span>
+                  {/if}
                   {#if h.note}<span class="muted">{h.note}</span>{/if}
                   <span class="mon-actual">
                     {h.delivery_count} sent{h.delivery_count > 0
@@ -3490,6 +3501,10 @@
               No webhooks. Add one, then <b>Check &amp; notify</b> pushes firing monitors to it.
             </p>
           {/if}
+          <p class="muted">
+            Pause or resume a webhook, and follow durable deliveries, on the
+            <a href={appHref('/deliveries')}>Deliveries</a> page.
+          </p>
         </details>
       </section>
     {/if}

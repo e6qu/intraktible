@@ -69,6 +69,7 @@ engine, and its data and connector layers are thinner than commercial decisionin
 | Topology | API replicas, durable workers, leader-elected scheduler replicas; Helm chart and an AWS ECS Terraform module. | Single region. |
 | Recovery | `backup` and `restore` of the log as NDJSON with replay verification; rebuild projections at any sequence. | Runbook in [DEPLOY](https://github.com/e6qu/intraktible/blob/main/docs/DEPLOY.md) and [DR](https://github.com/e6qu/intraktible/blob/main/docs/DR.md). |
 | Monitoring | Threshold monitors, distribution drift (PSI, KL), windowed SLOs with error budgets, webhook alerts with recorded delivery, OpenTelemetry tracing, `/healthz`, `/readyz`, `/capacity`. | — |
+| Outbound delivery | Named channels with pause, resume, and retire. A retained artifact is sent as a durable delivery: exact bytes with their SHA-256, retried with backoff, recovered after a lost worker, dead-lettered at the channel's attempt bound, redriven on request. "Delivered" is recorded only from a receipt the provider signed (Ed25519) with the key registered on the channel. | HTTP endpoints only; no built-in email, SMS, or postal sender. Outbound requests are not signed. Only adverse-action notices are sent this way today. |
 | Batch | A synchronous batch endpoint (up to 500 rows) and durable population jobs with leases, pause, resume, and partial failure. | — |
 | API contract | OpenAPI 3.1 served by the binary; Go and TypeScript SDKs; a CLI. | The TypeScript SDK is a source file, not a published package. |
 
@@ -79,7 +80,6 @@ They must not be counted as controls. Each is scheduled to be made real or remov
 (PLAN §8b.9a).
 
 - **Solution packs** — installing a pack creates nothing; the signature is not verified.
-- **Communication channels** — there is no sender.
 - **Tenant suspension and quotas** — only the workspace count is enforced.
 
 ## Not built

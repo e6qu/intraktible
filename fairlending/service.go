@@ -3,6 +3,7 @@
 package fairlending
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/e6qu/intraktible/decision-engine/history"
+	"github.com/e6qu/intraktible/decision-engine/notify"
 	"github.com/e6qu/intraktible/decision-engine/policy"
 	"github.com/e6qu/intraktible/platform/httpx"
 	"github.com/e6qu/intraktible/platform/store"
@@ -20,14 +22,22 @@ import (
 // adverse-action notice generation. Reads are folded from existing read models; the
 // two configs are the only write side.
 type Service struct {
-	cmd   *Handler
-	store store.Store
-	now   func() time.Time
+	cmd        *Handler
+	store      store.Store
+	dispatcher *notify.Dispatcher
+	now        func() time.Time
 }
 
 // New wires the fair-lending write side and read models to HTTP.
 func New(cmd *Handler, st store.Store) *Service {
 	return &Service{cmd: cmd, store: st, now: func() time.Time { return time.Now().UTC() }}
+}
+
+// WithDispatcher lets a notice be issued through a delivery channel. Without
+// one, that method is refused.
+func (s *Service) WithDispatcher(dispatcher *notify.Dispatcher) *Service {
+	s.dispatcher = dispatcher
+	return s
 }
 
 // WithNow overrides the rendering clock. Production uses the UTC wall clock; tests
@@ -293,14 +303,23 @@ func (s *Service) issuedAdverseAction(w http.ResponseWriter, r *http.Request) {
 }
 
 type issueRequest struct {
-	Method                DeliveryMethod `json:"method"`
-	BasedOnConsumerReport bool           `json:"based_on_consumer_report"`
+	Method DeliveryMethod `json:"method"`
+	// Channel names the delivery channel, for the "channel" method.
+	Channel               string `json:"channel,omitempty"`
+	BasedOnConsumerReport bool   `json:"based_on_consumer_report"`
 }
 
-// issueAdverseAction records that the adverse-action notice for a declined decision
-// was served. It renders the notice exactly as the download does — so the recorded
-// content hash is of the served document — and refuses (400) if the decision is not
-// a decline, the creditor/CRA is unconfigured, or the notice carries no reasons.
+// issueAdverseAction issues the adverse-action notice for a declined decision.
+// It renders the notice exactly as the download does — so the recorded content
+// hash is of the served document — and refuses (400) if the decision is not a
+// decline, the creditor/CRA is unconfigured, or the notice carries no reasons.
+//
+// With the "channel" method the platform sends the issued bytes itself: a
+// durable delivery is opened before the issuance is recorded and its first
+// attempt is made after, so a crash between the two leaves either a delivery
+// with nothing to send, which dead-letters, or an issued notice the delivery
+// sweep sends. With any other method the issuance records the issuer's own
+// statement of how the notice was served.
 func (s *Service) issueAdverseAction(w http.ResponseWriter, r *http.Request) {
 	id, ok := httpx.Caller(w, r)
 	if !ok {
@@ -332,19 +351,52 @@ func (s *Service) issueAdverseAction(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, err)
 		return
 	}
-	e, err := s.cmd.Issue(r.Context(), id, IssueCmd{
+	cmd := IssueCmd{
 		DecisionID:            decisionID,
 		Subject:               subjectOf(rec),
 		Method:                req.Method,
+		Channel:               strings.TrimSpace(req.Channel),
 		BasedOnConsumerReport: req.BasedOnConsumerReport,
 		PrincipalReasons:      principalReasons(rec),
 		Artifact:              notice,
-	})
+	}
+	if err := cmd.Validate(); err != nil {
+		httpx.Error(w, http.StatusBadRequest, err)
+		return
+	}
+	artifact := notify.Artifact{ContentType: NoticeContentType, Body: []byte(notice)}
+	deliveryID := ""
+	if cmd.Method == DeliveryChannel {
+		if s.dispatcher == nil {
+			httpx.Error(w, http.StatusBadRequest, fmt.Errorf("this deployment has no delivery subsystem, so a notice cannot be issued through a channel"))
+			return
+		}
+		deliveryID, err = s.dispatcher.Request(r.Context(), id, notify.SendCmd{
+			Channel: cmd.Channel, Kind: DeliveryKindNotice, Ref: decisionID, Subject: cmd.Subject, Artifact: artifact,
+		})
+		if errors.Is(err, notify.ErrChannelUnavailable) {
+			httpx.Error(w, http.StatusConflict, err)
+			return
+		}
+		if err != nil {
+			httpx.Error(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+	e, err := s.cmd.Issue(r.Context(), id, cmd)
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"event_id": e.ID, "seq": e.Seq})
+	resp := map[string]any{"event_id": e.ID, "seq": e.Seq}
+	if deliveryID != "" {
+		if err := s.dispatcher.Attempt(r.Context(), id, deliveryID, &artifact); err != nil {
+			httpx.Error(w, http.StatusInternalServerError, err)
+			return
+		}
+		resp["delivery_id"] = deliveryID
+	}
+	httpx.JSON(w, http.StatusOK, resp)
 }
 
 // adverseActionItem is one row of the work queue: a declined decision and whether its

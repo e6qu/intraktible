@@ -1024,12 +1024,20 @@ export async function getDrift(
   return (await res.json()) as DriftReport;
 }
 
+// A Webhook is a delivery channel: an endpoint alerts are broadcast to and, when
+// it has a name, durable deliveries are addressed to. A paused channel is sent
+// nothing until it is resumed; a retired one is not listed.
 export interface Webhook {
   webhook_id: string;
+  name?: string; // how a durable delivery addresses the channel
   url: string;
   note?: string;
   template?: string; // Go text/template rendered against the alert payload (empty = raw JSON)
   events?: string[]; // routing filter on the delivery reason (empty = all)
+  receipt_key?: string; // base64 Ed25519 key that signs the provider's receipts
+  max_attempts: number;
+  stage: 'active' | 'paused';
+  paused_reason?: string;
   active: boolean;
   delivery_count: number;
   last_status?: number;
@@ -1054,7 +1062,13 @@ export async function subscribeWebhook(
   key: string,
   url: string,
   note: string,
-  opts: { template?: string; events?: string[] } = {},
+  opts: {
+    template?: string;
+    events?: string[];
+    name?: string;
+    receiptKey?: string;
+    maxAttempts?: number;
+  } = {},
   fetcher: typeof fetch = recordingFetch
 ): Promise<{ webhook_id: string }> {
   const res = await fetcher('/v1/webhooks', {
@@ -1062,9 +1076,12 @@ export async function subscribeWebhook(
     headers: jsonHeaders(key),
     body: JSON.stringify({
       url,
+      name: opts.name || undefined,
       note: note || undefined,
       template: opts.template || undefined,
-      events: opts.events && opts.events.length > 0 ? opts.events : undefined
+      events: opts.events && opts.events.length > 0 ? opts.events : undefined,
+      receipt_key: opts.receiptKey || undefined,
+      max_attempts: opts.maxAttempts || undefined
     })
   });
   if (!res.ok) {
@@ -1085,6 +1102,117 @@ export async function deleteWebhook(
   if (!res.ok) {
     return errorOrStatus(res, 'DELETE /v1/webhooks');
   }
+}
+
+// pauseWebhook holds a channel: alerts skip it and its deliveries wait.
+export async function pauseWebhook(
+  key: string,
+  webhookId: string,
+  reason: string,
+  fetcher: typeof fetch = recordingFetch
+): Promise<void> {
+  const res = await fetcher(`/v1/webhooks/${encodeURIComponent(webhookId)}/pause`, {
+    method: 'POST',
+    headers: jsonHeaders(key),
+    body: JSON.stringify({ reason })
+  });
+  if (!res.ok) {
+    return errorOrStatus(res, 'pause channel');
+  }
+}
+
+export async function resumeWebhook(
+  key: string,
+  webhookId: string,
+  fetcher: typeof fetch = recordingFetch
+): Promise<void> {
+  const res = await fetcher(`/v1/webhooks/${encodeURIComponent(webhookId)}/resume`, {
+    method: 'POST',
+    headers: authHeaders(key)
+  });
+  if (!res.ok) {
+    return errorOrStatus(res, 'resume channel');
+  }
+}
+
+// DeliveryStatus: accepted means the channel's endpoint answered 2xx; delivered
+// and failed are said only by a receipt the provider signed.
+export type DeliveryStatus = 'pending' | 'accepted' | 'delivered' | 'failed' | 'dead_lettered';
+
+export interface DeliveryAttempt {
+  attempt: number;
+  started_at: string;
+  finished_at?: string;
+  outcome?: 'accepted' | 'retryable' | 'permanent';
+  status?: number;
+  error?: string;
+}
+
+export interface DeliveryReceipt {
+  status: 'delivered' | 'failed';
+  provider_reference: string;
+  occurred_at: string;
+  recorded_at: string;
+  recorded_by: string;
+}
+
+// Delivery is one durable delivery of a retained artifact to a channel.
+export interface Delivery {
+  delivery_id: string;
+  webhook_id: string;
+  channel: string;
+  kind: string;
+  ref: string;
+  subject?: string;
+  content_type: string;
+  content_hash: string;
+  hash_algo: string;
+  max_attempts: number;
+  status: DeliveryStatus;
+  attempts: DeliveryAttempt[];
+  dead_letter_reason?: string;
+  receipts?: DeliveryReceipt[];
+  redrive_of?: string;
+  redriven_by?: string;
+  requested_at: string;
+  requested_by: string;
+  updated_at: string;
+}
+
+export async function listDeliveries(
+  key: string,
+  filter: { kind?: string; ref?: string; status?: DeliveryStatus } = {},
+  fetcher: typeof fetch = recordingFetch
+): Promise<Delivery[]> {
+  const q = new URLSearchParams();
+  if (filter.kind) q.set('kind', filter.kind);
+  if (filter.ref) q.set('ref', filter.ref);
+  if (filter.status) q.set('status', filter.status);
+  const query = q.toString();
+  const res = await fetcher(`/v1/deliveries${query ? `?${query}` : ''}`, {
+    headers: authHeaders(key)
+  });
+  if (!res.ok) {
+    return errorOrStatus(res, 'GET /v1/deliveries');
+  }
+  return ((await res.json()) as { deliveries: Delivery[] }).deliveries ?? [];
+}
+
+// redriveDelivery opens a new delivery of the same artifact in place of one
+// that was dead-lettered or that its provider reported failed.
+export async function redriveDelivery(
+  key: string,
+  deliveryId: string,
+  fetcher: typeof fetch = recordingFetch
+): Promise<{ delivery_id: string }> {
+  const res = await fetcher(`/v1/deliveries/${encodeURIComponent(deliveryId)}/redrive`, {
+    method: 'POST',
+    headers: authHeaders(key)
+  });
+  if (!res.ok) {
+    return errorOrStatus(res, 'redrive delivery');
+  }
+  return (await res.json()) as { delivery_id: string };
 }
 
 export interface PolicyRule {
@@ -5888,6 +6016,7 @@ export interface AdverseActionIssuance {
   decision_id: string;
   subject?: string;
   method: string;
+  channel?: string; // the delivery channel, when the method is "channel"
   based_on_consumer_report: boolean;
   principal_reasons: string[];
   content_hash: string;
@@ -5896,6 +6025,10 @@ export interface AdverseActionIssuance {
   issued_at: string;
   issued_by: string;
 }
+
+// ADVERSE_ACTION_DELIVERY_KIND is the delivery kind of an issued notice; its
+// reference is the decision id.
+export const ADVERSE_ACTION_DELIVERY_KIND = 'adverse_action_notice';
 // AdverseActionItem is one row of the pending/issued work queue.
 export interface AdverseActionItem {
   decision_id: string;
@@ -5983,14 +6116,17 @@ export async function getAdverseAction(
   }
   return (await res.json()) as { notice: string; issuance?: AdverseActionIssuance };
 }
-// issueAdverseAction records that the notice for a declined decision was served, by a
-// delivery method, optionally marking it as based on a consumer report (FCRA).
+// issueAdverseAction issues the notice for a declined decision, optionally marking
+// it as based on a consumer report (FCRA). With the "channel" method the platform
+// sends the issued bytes to the named delivery channel and the answer names the
+// delivery; with any other method it records the issuer's statement of how the
+// notice was served.
 export async function issueAdverseAction(
   key: string,
   decisionId: string,
-  body: { method: string; based_on_consumer_report: boolean },
+  body: { method: string; channel?: string; based_on_consumer_report: boolean },
   fetcher: typeof fetch = recordingFetch
-): Promise<EventAck> {
+): Promise<EventAck & { delivery_id?: string }> {
   const res = await fetcher(
     `/v1/decisions/${encodeURIComponent(decisionId)}/adverse-action/issue`,
     { method: 'POST', headers: jsonHeaders(key), body: JSON.stringify(body) }
@@ -5998,7 +6134,7 @@ export async function issueAdverseAction(
   if (!res.ok) {
     return errorOrStatus(res, 'issue adverse-action notice');
   }
-  return (await res.json()) as EventAck;
+  return (await res.json()) as EventAck & { delivery_id?: string };
 }
 // listAdverseActions returns the declined decisions and their notice status — the work
 // queue. status 'pending' returns declines not yet served; 'issued' those served.

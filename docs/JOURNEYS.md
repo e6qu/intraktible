@@ -155,7 +155,8 @@ Spans: **Decision trace** (`/decisions/[decisionId]`) → **Flow builder** analy
 ### Screen fair-lending impact and serve an adverse-action notice
 
 Spans: **Fair lending** (`/fairlending`) → **Decision trace**
-(`/decisions/[decisionId]`) → **Compliance** (`/compliance`).
+(`/decisions/[decisionId]`) → **Compliance** (`/compliance`) → **Deliveries**
+(`/deliveries`).
 
 1. On Fair lending, choose the protected-class attribute explicitly and run the
    four-fifths screen for a flow. Optionally select an exact experiment, cohort, and
@@ -171,13 +172,28 @@ Spans: **Fair lending** (`/fairlending`) → **Decision trace**
    will appear in its notice.
 4. Open Compliance and work the **Adverse-action queue**, ordered with the age of the
    decline so the 30-day clock is visible. Follow a row to the decision, preview or
-   download the rendered notice, choose the delivery method, and **Record as issued**.
-   Outcome: an immutable issuance record captures who served it, when, how, the
+   download the rendered notice, and choose how it is served:
+   - **send through a channel** and **Issue and send** — the platform sends the issued
+     bytes to a named delivery channel (your mail house or messaging provider). The
+     notice section then shows the delivery: `pending` while attempts fail and are
+     retried, `accepted` once the endpoint answers, `delivered` only when the provider's
+     signed receipt verifies, and `dead-lettered` with the reason when the attempt bound
+     is reached. A dead-lettered or failed delivery can be **redriven** once.
+   - **served by mail / email / in app / hand delivered** and **Record as issued** —
+     records your statement that the notice was served outside the platform. The
+     platform sends nothing and says so.
+
+   Outcome: an immutable issuance record captures who issued it, when, how, the
    principal reasons, whether a consumer report was involved, and the exact rendered
    Markdown plus its hash; the decision leaves the pending queue. **Download issued
    artifact** always returns those retained bytes, while **Download current preview**
    deliberately re-renders current settings. A settings/template change or full
-   projection replay cannot alter the issued document.
+   projection replay cannot alter the issued document, and a delivery never sends
+   bytes other than the ones it was opened for.
+5. On **Deliveries**, add and operate the channels: a name, an endpoint, the provider's
+   receipt key, and an attempt bound. **Pause** a channel to hold its deliveries during
+   maintenance and **Resume** it; **Retire** is final. Each delivery lists every attempt
+   with the endpoint's answer, and any verified receipt.
 
 ### Contest an automated decline and record human reconsideration
 
@@ -366,7 +382,8 @@ Spans: **Models** (`/models`), referenced from a flow's **predict** node.
 
 ### Watch a flow with monitors and get alerted
 
-Spans: **Flow builder** Monitors tab → **Notifications** (the bell) / webhooks.
+Spans: **Flow builder** Monitors tab → **Notifications** (the bell) / webhooks →
+**Deliveries** (`/deliveries`).
 
 1. On the flow's Monitors tab, add a rule over the flow's live metrics — failure
    rate, refer rate, automation rate, latency, volume, or distribution drift against
@@ -374,7 +391,8 @@ Spans: **Flow builder** Monitors tab → **Notifications** (the bell) / webhooks
    `ok`/`firing` at read time.
 2. Subscribe a **webhook** (or rely on the in-app bell). Run a **check**. Outcome:
    monitors that crossed their threshold on the ok→firing edge deliver to active
-   webhooks and the notifications inbox; each delivery is recorded.
+   webhooks and the notifications inbox; each delivery is recorded. A webhook paused
+   on the Deliveries page is skipped until it is resumed.
 3. Investigate from the alert: the flow's metrics strip, heatmap, and recent
    decisions show what moved. Fix the flow or its policy, republish, and watch the
    monitor return to `ok`.

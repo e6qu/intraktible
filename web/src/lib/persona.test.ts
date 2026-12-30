@@ -52,6 +52,7 @@ describe('persona config', () => {
       'agents',
       'data',
       'providers',
+      'deliveries',
       'packs',
       'observability',
       'audit'

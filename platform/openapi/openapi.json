@@ -1831,28 +1831,6 @@
     "/v1/platform/orgs/{org}/delete": {
       "post": { "tags": ["Tenancy"], "summary": "Delete an organization (platform principal only; blocked while active workspaces exist)", "parameters": [{ "$ref": "#/components/parameters/OrgKey" }], "requestBody": { "$ref": "#/components/requestBodies/Reason" }, "responses": { "202": { "description": "Organization deleted.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
     },
-    "/v1/comms/channels": {
-      "get": { "tags": ["Comms"], "summary": "List communication channels", "responses": { "200": { "description": "Channels." }, "401": { "$ref": "#/components/responses/Error" } } },
-      "post": { "tags": ["Comms"], "summary": "Create a communication channel (webhook/email/SMS/in-app)", "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CommsChannel" } } } }, "responses": { "202": { "description": "Channel created.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
-    },
-    "/v1/comms/channels/{name}": {
-      "get": { "tags": ["Comms"], "summary": "Read one communication channel", "parameters": [{ "$ref": "#/components/parameters/CommsChannelName" }], "responses": { "200": { "description": "Channel." }, "404": { "$ref": "#/components/responses/Error" } } }
-    },
-    "/v1/comms/channels/{name}/update": {
-      "post": { "tags": ["Comms"], "summary": "Update channel config", "parameters": [{ "$ref": "#/components/parameters/CommsChannelName" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "properties": { "config": { "type": "object" } } } } } }, "responses": { "202": { "description": "Updated.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
-    },
-    "/v1/comms/channels/{name}/pause": {
-      "post": { "tags": ["Comms"], "summary": "Pause a channel", "parameters": [{ "$ref": "#/components/parameters/CommsChannelName" }], "requestBody": { "$ref": "#/components/requestBodies/Reason" }, "responses": { "202": { "description": "Paused.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
-    },
-    "/v1/comms/channels/{name}/resume": {
-      "post": { "tags": ["Comms"], "summary": "Resume a paused channel", "parameters": [{ "$ref": "#/components/parameters/CommsChannelName" }], "responses": { "202": { "description": "Resumed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
-    },
-    "/v1/comms/channels/{name}/retire": {
-      "post": { "tags": ["Comms"], "summary": "Retire a channel", "parameters": [{ "$ref": "#/components/parameters/CommsChannelName" }], "requestBody": { "$ref": "#/components/requestBodies/Reason" }, "responses": { "202": { "description": "Retired.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
-    },
-    "/v1/comms/channels/{name}/deliver": {
-      "post": { "tags": ["Comms"], "summary": "Record a delivery attempt on a channel", "parameters": [{ "$ref": "#/components/parameters/CommsChannelName" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "properties": { "evidence": { "type": "object", "properties": { "outcome": { "type": "string", "enum": ["delivered", "retryable", "failed"] }, "details": { "type": "string" }, "attempt": { "type": "integer" } } } } } } } }, "responses": { "202": { "description": "Delivery recorded.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
-    },
     "/v1/packs": {
       "get": { "tags": ["Packs"], "summary": "List solution packs and their install state", "responses": { "200": { "description": "Packs.", "content": { "application/json": { "schema": { "type": "object", "properties": { "packs": { "type": "array", "items": { "$ref": "#/components/schemas/PackView" } } } } } } }, "401": { "$ref": "#/components/responses/Error" } } },
       "post": { "tags": ["Packs"], "summary": "Define a new immutable solution-pack manifest version", "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PackManifest" } } } }, "responses": { "202": { "description": "Version defined.", "content": { "application/json": { "schema": { "type": "object", "properties": { "event_id": { "type": "string" }, "seq": { "type": "integer" }, "version": { "type": "integer" } } } } } }, "400": { "$ref": "#/components/responses/Error" } } }
@@ -2736,18 +2714,19 @@
     },
     "/v1/webhooks": {
       "get": {
-        "summary": "List notification webhooks.",
+        "summary": "List delivery channels that are not retired.",
         "tags": [
           "Notifications"
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "The channels, newest first.",
+            "content": { "application/json": { "schema": { "type": "object", "properties": { "webhooks": { "type": "array", "items": { "$ref": "#/components/schemas/WebhookView" } } } } } }
           }
         }
       },
       "post": {
-        "summary": "Register a notification webhook.",
+        "summary": "Register a delivery channel (a webhook endpoint).",
         "tags": [
           "Notifications"
         ],
@@ -2762,9 +2741,11 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "OK"
-          }
+          "201": {
+            "description": "The channel was registered.",
+            "content": { "application/json": { "schema": { "type": "object", "properties": { "webhook_id": { "type": "string" }, "event_id": { "type": "string" }, "seq": { "type": "integer" } } } } }
+          },
+          "400": { "$ref": "#/components/responses/Error" }
         }
       }
     },
@@ -4422,7 +4403,7 @@
     "/v1/decisions/{decision_id}/adverse-action/issue": {
       "post": {
         "tags": ["MRM"],
-        "summary": "Record that a declined decision's adverse-action notice was served",
+        "summary": "Issue a declined decision's adverse-action notice",
         "description": "Renders the notice, stores its exact immutable Markdown artifact plus a SHA-256 content hash, and records the issuance — the durable ECOA/Reg B proof that the applicant was served (who, when, by what method, citing which reasons). The issued artifact remains reproducible after settings/template changes and replay. based_on_consumer_report adds the FCRA §615(a) disclosures and requires the CRA to be configured. Operator only.",
         "parameters": [
           { "name": "decision_id", "in": "path", "required": true, "schema": { "type": "string" } }
@@ -4430,15 +4411,17 @@
         "requestBody": {
           "required": true,
           "content": { "application/json": { "schema": { "type": "object", "properties": {
-            "method": { "type": "string", "enum": ["mail", "email", "in_app", "hand_delivered"] },
+            "method": { "type": "string", "enum": ["channel", "mail", "email", "in_app", "hand_delivered"], "description": "channel: the platform sends the issued bytes to the named delivery channel as a durable delivery. The others record the issuer's own statement of how the notice was served outside the platform." },
+            "channel": { "type": "string", "description": "The delivery channel's name. Required with the channel method and refused with any other." },
             "based_on_consumer_report": { "type": "boolean" }
           }, "required": ["method"] } } }
         },
         "responses": {
-          "200": { "description": "The issuance was recorded.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } },
+          "200": { "description": "The issuance was recorded. With the channel method, delivery_id names the durable delivery, whose first attempt has been made.", "content": { "application/json": { "schema": { "type": "object", "properties": { "event_id": { "type": "string" }, "seq": { "type": "integer" }, "delivery_id": { "type": "string" } } } } } },
           "400": { "$ref": "#/components/responses/Error" },
           "401": { "$ref": "#/components/responses/Error" },
-          "404": { "$ref": "#/components/responses/Error" }
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" }
         }
       }
     },
@@ -4628,17 +4611,113 @@
     "/v1/webhooks/{webhook_id}": {
       "delete": {
         "tags": ["Notifications"],
-        "summary": "Delete a notification webhook",
+        "summary": "Retire a delivery channel",
+        "description": "Final. Nothing is sent to the channel again, its name is not reused, and deliveries still waiting on it are dead-lettered.",
         "parameters": [
           { "name": "webhook_id", "in": "path", "required": true, "schema": { "type": "string" } }
         ],
         "responses": {
           "200": {
-            "description": "The webhook was removed.",
+            "description": "The channel was retired.",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } }
           },
           "400": { "$ref": "#/components/responses/Error" },
           "401": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/webhooks/{webhook_id}/pause": {
+      "post": {
+        "tags": ["Notifications"],
+        "summary": "Pause a delivery channel",
+        "description": "Alerts skip a paused channel and durable deliveries addressed to it wait until it is resumed.",
+        "parameters": [
+          { "name": "webhook_id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": { "$ref": "#/components/requestBodies/Reason" },
+        "responses": {
+          "200": { "description": "The channel was paused.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/webhooks/{webhook_id}/resume": {
+      "post": {
+        "tags": ["Notifications"],
+        "summary": "Resume a paused delivery channel",
+        "parameters": [
+          { "name": "webhook_id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "The channel was resumed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/deliveries": {
+      "get": {
+        "tags": ["Notifications"],
+        "summary": "List durable deliveries",
+        "description": "A delivery carries one retained artifact, such as an issued adverse-action notice, to one channel. It is opened by the platform feature that retains the artifact; no endpoint accepts a delivery or its outcome from a caller.",
+        "parameters": [
+          { "name": "kind", "in": "query", "schema": { "type": "string" }, "description": "Only deliveries of this kind, for example adverse_action_notice." },
+          { "name": "ref", "in": "query", "schema": { "type": "string" }, "description": "Only deliveries of the artifact with this reference, for example a decision id." },
+          { "name": "status", "in": "query", "schema": { "$ref": "#/components/schemas/DeliveryStatus" } }
+        ],
+        "responses": {
+          "200": { "description": "The deliveries, newest first.", "content": { "application/json": { "schema": { "type": "object", "properties": { "deliveries": { "type": "array", "items": { "$ref": "#/components/schemas/DeliveryView" } } } } } } },
+          "401": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/deliveries/{delivery_id}": {
+      "get": {
+        "tags": ["Notifications"],
+        "summary": "Read one durable delivery with its attempts and receipts",
+        "parameters": [
+          { "name": "delivery_id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "The delivery.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeliveryView" } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/deliveries/{delivery_id}/receipt": {
+      "post": {
+        "tags": ["Notifications"],
+        "summary": "Record a provider's signed receipt for a delivery",
+        "description": "The only way a delivery becomes delivered. The signature is Ed25519, by the key registered as the channel's receipt_key, over the lines intraktible-delivery-receipt-v1, the delivery id, the delivery's content hash, the status, the provider reference, and occurred_at in RFC 3339 UTC, joined by newlines. A receipt that does not verify records nothing.",
+        "parameters": [
+          { "name": "delivery_id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeliveryReceipt" } } } },
+        "responses": {
+          "200": { "description": "The receipt verified and was recorded.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "422": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/deliveries/{delivery_id}/redrive": {
+      "post": {
+        "tags": ["Notifications"],
+        "summary": "Open a new delivery in place of a dead-lettered or failed one",
+        "description": "Sends the same retained artifact to the same channel as a new delivery and makes its first attempt. A delivery is redriven once.",
+        "parameters": [
+          { "name": "delivery_id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "The new delivery.", "content": { "application/json": { "schema": { "type": "object", "properties": { "delivery_id": { "type": "string" } } } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" }
         }
       }
     },
@@ -5416,13 +5495,6 @@
         "name": "outcome_id",
         "in": "path",
         "required": true,
-        "schema": { "type": "string" }
-      },
-      "CommsChannelName": {
-        "name": "name",
-        "in": "path",
-        "required": true,
-        "description": "Channel name.",
         "schema": { "type": "string" }
       },
       "PackName": {
@@ -7586,26 +7658,6 @@
           }
         }
       },
-      "CommsChannel": {
-        "type": "object",
-        "required": ["name", "kind"],
-        "properties": {
-          "name": { "type": "string" },
-          "kind": { "type": "string", "enum": ["webhook", "email", "sms", "in_app"] },
-          "config": { "type": "object" },
-          "owner": { "type": "string" }
-        }
-      },
-      "CommsChannelView": {
-        "type": "object",
-        "properties": {
-          "name": { "type": "string" },
-          "kind": { "type": "string" },
-          "config": { "type": "object" },
-          "status": { "type": "string" },
-          "updated_at": { "type": "string", "format": "date-time" }
-        }
-      },
       "PackManifest": {
         "type": "object",
         "required": ["name", "title", "description", "signature", "artifacts"],
@@ -8154,12 +8206,92 @@
           "url": {
             "type": "string"
           },
+          "name": { "type": "string", "description": "How a durable delivery addresses the channel: lowercase letters, digits and hyphens. Unique in the workspace for good. A channel without a name receives alerts only." },
+          "note": { "type": "string" },
+          "template": { "type": "string", "description": "Go text/template rendered against an alert payload. Empty sends the raw JSON." },
           "events": {
             "type": "array",
             "items": {
               "type": "string"
             }
-          }
+          },
+          "receipt_key": { "type": "string", "description": "Base64 Ed25519 public key of the provider behind the endpoint. A delivery to this channel is marked delivered only by a receipt this key signed." },
+          "max_attempts": { "type": "integer", "minimum": 1, "maximum": 12, "description": "Attempts of one durable delivery before it is dead-lettered. Default 6." }
+        }
+      },
+      "WebhookView": {
+        "type": "object",
+        "properties": {
+          "webhook_id": { "type": "string" },
+          "name": { "type": "string" },
+          "url": { "type": "string" },
+          "note": { "type": "string" },
+          "template": { "type": "string" },
+          "events": { "type": "array", "items": { "type": "string" } },
+          "receipt_key": { "type": "string" },
+          "max_attempts": { "type": "integer" },
+          "stage": { "type": "string", "enum": ["active", "paused"] },
+          "paused_reason": { "type": "string" },
+          "active": { "type": "boolean" },
+          "delivery_count": { "type": "integer" },
+          "last_status": { "type": "integer" },
+          "last_ok": { "type": "boolean" },
+          "last_error": { "type": "string" },
+          "last_delivery_at": { "type": "string", "format": "date-time" },
+          "created_at": { "type": "string", "format": "date-time" },
+          "created_by": { "type": "string" }
+        }
+      },
+      "DeliveryStatus": {
+        "type": "string",
+        "enum": ["pending", "accepted", "delivered", "failed", "dead_lettered"],
+        "description": "accepted: the channel's endpoint answered 2xx. delivered and failed: said by a receipt the provider signed. dead_lettered: no further attempt will be made."
+      },
+      "DeliveryReceipt": {
+        "type": "object",
+        "required": ["status", "provider_reference", "occurred_at", "signature"],
+        "properties": {
+          "status": { "type": "string", "enum": ["delivered", "failed"] },
+          "provider_reference": { "type": "string" },
+          "occurred_at": { "type": "string", "format": "date-time" },
+          "signature": { "type": "string", "description": "Base64 Ed25519 signature." }
+        }
+      },
+      "DeliveryView": {
+        "type": "object",
+        "properties": {
+          "delivery_id": { "type": "string" },
+          "webhook_id": { "type": "string" },
+          "channel": { "type": "string" },
+          "kind": { "type": "string" },
+          "ref": { "type": "string" },
+          "subject": { "type": "string" },
+          "content_type": { "type": "string" },
+          "content_hash": { "type": "string" },
+          "hash_algo": { "type": "string" },
+          "max_attempts": { "type": "integer" },
+          "status": { "$ref": "#/components/schemas/DeliveryStatus" },
+          "attempts": { "type": "array", "items": { "type": "object", "properties": {
+            "attempt": { "type": "integer" },
+            "started_at": { "type": "string", "format": "date-time" },
+            "finished_at": { "type": "string", "format": "date-time" },
+            "outcome": { "type": "string", "enum": ["accepted", "retryable", "permanent"] },
+            "status": { "type": "integer" },
+            "error": { "type": "string" }
+          } } },
+          "dead_letter_reason": { "type": "string" },
+          "receipts": { "type": "array", "items": { "type": "object", "properties": {
+            "status": { "type": "string", "enum": ["delivered", "failed"] },
+            "provider_reference": { "type": "string" },
+            "occurred_at": { "type": "string", "format": "date-time" },
+            "recorded_at": { "type": "string", "format": "date-time" },
+            "recorded_by": { "type": "string" }
+          } } },
+          "redrive_of": { "type": "string" },
+          "redriven_by": { "type": "string" },
+          "requested_at": { "type": "string", "format": "date-time" },
+          "requested_by": { "type": "string" },
+          "updated_at": { "type": "string", "format": "date-time" }
         }
       },
       "PrivacyConfig": {

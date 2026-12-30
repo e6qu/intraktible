@@ -30,8 +30,8 @@ Manager over a shared `platform/`, plus a credit-lending compliance vertical.
 - **Real and tested:** the event-sourced core, decision execution, governed authoring and delivery,
   experiments and outcomes, case operations, context data and connectors, the modeling pipeline, the
   agent runtime, SSO/SCIM/RBAC, encryption and erasure, the scheduler, backup and restore.
-- **Not real:** the provider lifecycle, solution packs, communication channels, and the tenancy
-  control plane record lifecycle events without the behaviour. [PLAN.md](PLAN.md) §8b.8–§8b.9 state
+- **Not real:** solution packs and the tenancy control plane record lifecycle events without the
+  behaviour. [PLAN.md](PLAN.md) §8b.8–§8b.9 state
   exactly what exists; §8b.9a (tranches E9–E12) is the corrective program and the current work.
 
 Do not treat a document's claim as evidence. A previous round marked a tranche delivered when its
