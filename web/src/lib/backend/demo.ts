@@ -11,6 +11,11 @@
 // full-page error — there is no degraded or mocked mode to fall back to.
 
 import { asset } from '$app/paths';
+
+// asset() is typed to the files present in static/ when the types are generated.
+// The demo's assets are build outputs (`make wasm`, `make demo-seed`) and are not
+// in a fresh checkout, where that type is empty, so they are named by string.
+const demoAsset = asset as (file: string) => string;
 import { bootEmbeddedBackend, bridgeFetch, clearEmbeddedDelta, hasEmbeddedDelta } from './bridge';
 import { installEmbeddedStreams } from './streams';
 import { createApiKey, login, type Role, type Scope } from '#lib/api';
@@ -76,10 +81,10 @@ export async function startEmbeddedDemo(): Promise<void> {
 
     ui.status('Downloading the decision engine…');
     const assets = {
-      wasmURL: asset('intraktible.wasm'),
-      wasmExecURL: asset('wasm_exec.js'),
-      seedURL: asset('demo-seed.json'),
-      stateURL: asset('demo-state.json')
+      wasmURL: demoAsset('intraktible.wasm'),
+      wasmExecURL: demoAsset('wasm_exec.js'),
+      seedURL: demoAsset('demo-seed.json'),
+      stateURL: demoAsset('demo-state.json')
     };
     try {
       await bootEmbeddedBackend(assets, ui.progress);
@@ -134,7 +139,7 @@ export async function startEmbeddedDemo(): Promise<void> {
 
 // loadRoster fetches the demo cast (a static asset, not an API route).
 async function loadRoster(): Promise<DemoUser[]> {
-  const res = await fetch(asset('demo-users.json'));
+  const res = await fetch(demoAsset('demo-users.json'));
   if (!res.ok) throw new Error(`demo roster: HTTP ${res.status}`);
   const roster = (await res.json()) as DemoUser[];
   if (!Array.isArray(roster) || roster.length === 0) throw new Error('demo roster is empty');
