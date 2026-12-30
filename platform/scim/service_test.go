@@ -5,9 +5,11 @@ package scim_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,7 +22,7 @@ import (
 // omitted active = true), not a locked-out one.
 func TestSCIMCreateDefaultsActiveWhenOmitted(t *testing.T) {
 	mux := http.NewServeMux()
-	scim.NewService(scim.NewStore(store.NewMemory()), "scim-token", "demo", "main").Routes(mux)
+	scim.NewService(scim.NewStore(store.NewMemory()), "scim-token", "demo", "main", &access{}).Routes(mux)
 	rec := bearerDo(mux, http.MethodPost, "/scim/v2/Users", `{"userName":"omit@acme.com"}`)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create -> %d", rec.Code)
@@ -37,7 +39,7 @@ func TestSCIMCreateDefaultsActiveWhenOmitted(t *testing.T) {
 // the cap is rejected (400) rather than read whole into memory.
 func TestSCIMRejectsOversizedBody(t *testing.T) {
 	mux := http.NewServeMux()
-	scim.NewService(scim.NewStore(store.NewMemory()), "scim-token", "demo", "main").Routes(mux)
+	scim.NewService(scim.NewStore(store.NewMemory()), "scim-token", "demo", "main", &access{}).Routes(mux)
 	// A >1 MiB body: a valid JSON prefix the LimitReader truncates mid-string, so it
 	// fails to parse instead of being fully buffered.
 	huge := `{"userName":"` + strings.Repeat("a", 2<<20) + `"}`
@@ -53,7 +55,7 @@ func TestSCIMProvisionAndDeprovision(t *testing.T) {
 	st := store.NewMemory()
 	users := scim.NewStore(st)
 	mux := http.NewServeMux()
-	scim.NewService(users, "scim-token", "demo", "main").Routes(mux)
+	scim.NewService(users, "scim-token", "demo", "main", &access{}).Routes(mux)
 
 	do := func(method, path, body string) *httptest.ResponseRecorder {
 		return bearerDo(mux, method, path, body)
@@ -143,7 +145,7 @@ func TestSCIMGroupsDriveMembership(t *testing.T) {
 	st := store.NewMemory()
 	users := scim.NewStore(st)
 	mux := http.NewServeMux()
-	scim.NewService(users, "scim-token", "demo", "main").Routes(mux)
+	scim.NewService(users, "scim-token", "demo", "main", &access{}).Routes(mux)
 	ctx := context.Background()
 
 	// Provision a user, then a group that includes them.
@@ -194,7 +196,7 @@ func TestSCIMGroupsDriveMembership(t *testing.T) {
 
 func TestSCIMRequiresBearerToken(t *testing.T) {
 	mux := http.NewServeMux()
-	scim.NewService(scim.NewStore(store.NewMemory()), "scim-token", "demo", "main").Routes(mux)
+	scim.NewService(scim.NewStore(store.NewMemory()), "scim-token", "demo", "main", &access{}).Routes(mux)
 
 	req := httptest.NewRequest(http.MethodGet, "/scim/v2/Users", http.NoBody)
 	req.Header.Set("Authorization", "Bearer wrong")
@@ -234,4 +236,113 @@ func TestSCIMExternalIDIdempotentCreate(t *testing.T) {
 	if len(all) != 1 {
 		t.Fatalf("expected exactly one user after rename re-create, got %d", len(all))
 	}
+}
+
+// access records what provisioning changes did to a person's memberships, and
+// can be made to fail.
+type access struct {
+	calls []string
+	fail  error
+}
+
+func (a *access) record(what, org, userName string) error {
+	if a.fail != nil {
+		return a.fail
+	}
+	a.calls = append(a.calls, what+" "+org+" "+userName)
+	return nil
+}
+
+func (a *access) Deactivated(_ context.Context, org, userName string) error {
+	return a.record("deactivated", org, userName)
+}
+
+func (a *access) Reactivated(_ context.Context, org, userName string) error {
+	return a.record("reactivated", org, userName)
+}
+
+func (a *access) Removed(_ context.Context, org, userName string) error {
+	return a.record("removed", org, userName)
+}
+
+func (a *access) take() []string {
+	calls := a.calls
+	a.calls = nil
+	return calls
+}
+
+func TestProvisioningChangesReachMembershipsBeforeTheyAreRecorded(t *testing.T) {
+	users := scim.NewStore(store.NewMemory())
+	memberships := &access{}
+	mux := http.NewServeMux()
+	scim.NewService(users, "scim-token", "demo", "main", memberships).Routes(mux)
+	tenant := identity.Identity{Org: "demo", Workspace: "main"}
+	want := func(what string, calls ...string) {
+		t.Helper()
+		if got := memberships.take(); !slices.Equal(got, calls) {
+			t.Fatalf("%s: memberships saw %v, want %v", what, got, calls)
+		}
+	}
+	created := func(body string) scim.User {
+		t.Helper()
+		rec := bearerDo(mux, http.MethodPost, "/scim/v2/Users", body)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("create -> %d %s", rec.Code, rec.Body.String())
+		}
+		var u scim.User
+		if err := json.Unmarshal(rec.Body.Bytes(), &u); err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	const activeFalse = `{"Operations":[{"op":"replace","path":"active","value":false}]}`
+	const activeTrue = `{"Operations":[{"op":"replace","path":"active","value":true}]}`
+
+	ada := created(`{"userName":"ada@acme.com","externalId":"x-1"}`)
+	want("an active user", "reactivated demo ada@acme.com")
+
+	// A failure to act on the memberships fails the request and leaves the
+	// user as the directory last knew them, for the IdP to retry.
+	memberships.fail = errors.New("event log unavailable")
+	if rec := bearerDo(mux, http.MethodPatch, "/scim/v2/Users/"+ada.ID, activeFalse); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("deactivate while memberships cannot be changed -> %d", rec.Code)
+	}
+	if !users.Allowed(context.Background(), tenant, "ada@acme.com") {
+		t.Fatal("the user was recorded deactivated although their memberships were not suspended")
+	}
+	if rec := bearerDo(mux, http.MethodDelete, "/scim/v2/Users/"+ada.ID, ""); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("delete while memberships cannot be changed -> %d", rec.Code)
+	}
+	if _, found, _ := users.Get(context.Background(), tenant, ada.ID); !found {
+		t.Fatal("the user was deleted although their memberships were not revoked")
+	}
+	memberships.fail = nil
+
+	if rec := bearerDo(mux, http.MethodPatch, "/scim/v2/Users/"+ada.ID, activeFalse); rec.Code != http.StatusOK {
+		t.Fatalf("deactivate -> %d", rec.Code)
+	}
+	want("deactivation", "deactivated demo ada@acme.com")
+	if rec := bearerDo(mux, http.MethodPatch, "/scim/v2/Users/"+ada.ID, activeTrue); rec.Code != http.StatusOK {
+		t.Fatalf("reactivate -> %d", rec.Code)
+	}
+	want("reactivation", "reactivated demo ada@acme.com")
+	if rec := bearerDo(mux, http.MethodPatch, "/scim/v2/Users/nobody", activeFalse); rec.Code != http.StatusNotFound {
+		t.Fatalf("deactivate an unknown user -> %d", rec.Code)
+	}
+	want("an unknown user")
+
+	// The IdP re-sends the user under the same externalId with a new name: the
+	// old name is an actor that no longer exists.
+	created(`{"userName":"ada.lovelace@acme.com","externalId":"x-1","active":false}`)
+	want("a rename sent inactive", "removed demo ada@acme.com", "deactivated demo ada.lovelace@acme.com")
+
+	if rec := bearerDo(mux, http.MethodDelete, "/scim/v2/Users/"+ada.ID, ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete -> %d", rec.Code)
+	}
+	want("deletion", "removed demo ada.lovelace@acme.com")
+	// Deleting again is the outcome already reached.
+	if rec := bearerDo(mux, http.MethodDelete, "/scim/v2/Users/"+ada.ID, ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete again -> %d", rec.Code)
+	}
+	want("a second deletion")
 }

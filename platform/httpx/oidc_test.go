@@ -348,11 +348,15 @@ func TestOIDCCallbackAugmentsRole(t *testing.T) {
 	sessions := auth.NewSessions()
 	h := httpx.NewOIDCHandler(sessions, a)
 	// Augmenter elevates the verified user (as SCIM group→role would).
-	h.SetRoleAugmenter(func(_ context.Context, _, _, _ string, base auth.Role) auth.Role {
-		if auth.RoleEditor.Rank() > base.Rank() {
-			return auth.RoleEditor
+	sourceDown := false
+	h.SetRoleAugmenter(func(_ context.Context, _, _, _ string, base auth.Role) (auth.Role, error) {
+		if sourceDown {
+			return "", errors.New("group directory unavailable")
 		}
-		return base
+		if auth.RoleEditor.Rank() > base.Rank() {
+			return auth.RoleEditor, nil
+		}
+		return base, nil
 	})
 	mux := http.NewServeMux()
 	h.Routes(mux)
@@ -373,6 +377,20 @@ func TestOIDCCallbackAugmentsRole(t *testing.T) {
 	_, role, _, _, ok := sessions.Resolve(session)
 	if !ok || role != auth.RoleEditor {
 		t.Fatalf("augmented session role = %q ok=%v, want editor", role, ok)
+	}
+
+	// A sign-on whose role source cannot be read is refused: it is not given a
+	// session with the lower role the token alone would have earned.
+	sourceDown = true
+	failed := httptest.NewRecorder()
+	mux.ServeHTTP(failed, req)
+	if failed.Code != http.StatusInternalServerError {
+		t.Fatalf("sign-on with an unreadable role source -> %d", failed.Code)
+	}
+	for _, c := range failed.Result().Cookies() {
+		if c.Name == "session" && c.Value != "" {
+			t.Fatal("a session was issued although the user's role could not be resolved")
+		}
 	}
 }
 

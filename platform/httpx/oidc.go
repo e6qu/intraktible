@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"html/template"
 	"io"
 	"net/http"
@@ -29,7 +30,9 @@ type LoginGate func(ctx context.Context, org, workspace, email string) bool
 // RoleAugmenter may raise a verified user's role from an external source (e.g.
 // SCIM group membership) — it takes the role derived from the IdP token and
 // returns the effective role. A nil augmenter leaves the token-derived role.
-type RoleAugmenter func(ctx context.Context, org, workspace, email string, base auth.Role) auth.Role
+// An augmenter that cannot read its source fails the sign-on: a session with
+// a role that silently lacks what the source grants is not what was asked for.
+type RoleAugmenter func(ctx context.Context, org, workspace, email string, base auth.Role) (auth.Role, error)
 
 // SignOn is the tenancy control plane's part in a verified sign-on. A handler
 // without one issues sessions for the tenant its provider is configured with
@@ -261,7 +264,11 @@ func (h ssoHooks) finishLogin(w http.ResponseWriter, r *http.Request, login Sign
 		return false
 	}
 	if h.roleAugment != nil {
-		role = h.roleAugment(r.Context(), id.Org, id.Workspace, id.Actor, role)
+		var err error
+		if role, err = h.roleAugment(r.Context(), id.Org, id.Workspace, id.Actor, role); err != nil {
+			Error(w, http.StatusInternalServerError, fmt.Errorf("sso: resolve the user's role: %w", err))
+			return false
+		}
 	}
 	if h.signOn != nil {
 		if err := h.signOn.Admit(r.Context(), login.Provider, id, role); err != nil {

@@ -3,6 +3,7 @@
 package scim
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"io"
@@ -34,20 +35,40 @@ func scimPage[T any](all []T, q url.Values) (page []T, startIndex, itemsPerPage,
 	return all[lo:hi], startIndex, hi - lo, total
 }
 
+// Memberships is what a user's provisioning state does to their access. A
+// user is a person in the organization's identity provider; userName is the
+// actor their memberships and credentials carry.
+type Memberships interface {
+	// Deactivated is called before a user is recorded inactive.
+	Deactivated(ctx context.Context, org, userName string) error
+	// Reactivated is called before a user is recorded active again.
+	Reactivated(ctx context.Context, org, userName string) error
+	// Removed is called before a user's record is deleted.
+	Removed(ctx context.Context, org, userName string) error
+}
+
 // Service is the SCIM 2.0 Users HTTP surface. It authenticates the IdP with a
 // static bearer token and provisions into one configured tenant (org,
-// workspace) — the tenant whose OIDC SSO it backs.
+// workspace) — the tenant whose OIDC SSO it backs. A user's deactivation,
+// reactivation and removal are carried into their memberships in that
+// organization before they are recorded here, so a failure leaves the IdP
+// with an error to retry and never a user recorded as handled who was not.
 type Service struct {
-	store     *Store
-	token     string
-	org       string
-	workspace string
+	store       *Store
+	token       string
+	org         string
+	workspace   string
+	memberships Memberships
 }
 
 // NewService builds the SCIM service. token is the bearer credential the IdP
-// presents; org/workspace is the tenant users are provisioned into.
-func NewService(s *Store, token, org, workspace string) *Service {
-	return &Service{store: s, token: token, org: org, workspace: workspace}
+// presents; org/workspace is the tenant users are provisioned into;
+// memberships carries provisioning changes into access.
+func NewService(s *Store, token, org, workspace string, memberships Memberships) *Service {
+	if memberships == nil {
+		panic("scim: a service needs the memberships its provisioning changes act on")
+	}
+	return &Service{store: s, token: token, org: org, workspace: workspace, memberships: memberships}
 }
 
 // tenant is the fixed (org, workspace) this SCIM surface provisions into, as the
@@ -134,6 +155,10 @@ func (svc *Service) create(w http.ResponseWriter, r *http.Request) {
 		u.Active = true
 	}
 	u.Org, u.Workspace, u.ID = svc.org, svc.workspace, ""
+	if err := svc.provisioned(r.Context(), u); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	created, err := svc.store.Create(r.Context(), u)
 	if err != nil {
 		// A duplicate userName is the SCIM 409 case IdPs expect.
@@ -145,6 +170,33 @@ func (svc *Service) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	write(w, http.StatusCreated, created)
+}
+
+// provisioned carries a user the IdP is creating, or re-sending under an
+// externalId it has sent before, into their memberships. A user sent inactive
+// has no access from the start; one sent active gets back what an earlier
+// deactivation suspended. A re-send under another userName is a rename: the
+// name is the actor, so the old name's memberships end.
+func (svc *Service) provisioned(ctx context.Context, u User) error {
+	name := strings.TrimSpace(u.UserName)
+	if name == "" {
+		return nil // refused by the store, with the reason
+	}
+	if u.ExternalID != "" {
+		prior, known, err := svc.store.byExternalID(ctx, svc.tenant(), u.ExternalID)
+		if err != nil {
+			return err
+		}
+		if known && !strings.EqualFold(prior.UserName, name) {
+			if err := svc.memberships.Removed(ctx, svc.org, prior.UserName); err != nil {
+				return err
+			}
+		}
+	}
+	if !u.Active {
+		return svc.memberships.Deactivated(ctx, svc.org, name)
+	}
+	return svc.memberships.Reactivated(ctx, svc.org, name)
 }
 
 func (svc *Service) list(w http.ResponseWriter, r *http.Request) {
@@ -213,15 +265,44 @@ func (svc *Service) patch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "patch must set active")
 		return
 	}
-	u, err := svc.store.SetActive(r.Context(), svc.tenant(), r.PathValue("id"), active)
+	existing, ok, err := svc.store.Get(r.Context(), svc.tenant(), r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !ok {
+		writeError(w, http.StatusNotFound, "user not found")
+		return
+	}
+	effect := svc.memberships.Reactivated
+	if !active {
+		effect = svc.memberships.Deactivated
+	}
+	if err := effect(r.Context(), svc.org, existing.UserName); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	u, err := svc.store.SetActive(r.Context(), svc.tenant(), existing.ID, active)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	write(w, http.StatusOK, u)
 }
 
 func (svc *Service) remove(w http.ResponseWriter, r *http.Request) {
+	existing, ok, err := svc.store.Get(r.Context(), svc.tenant(), r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	// Deleting a user that is already gone is the outcome the IdP asked for.
+	if ok {
+		if err := svc.memberships.Removed(r.Context(), svc.org, existing.UserName); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
 	if err := svc.store.Delete(r.Context(), svc.tenant(), r.PathValue("id")); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

@@ -318,13 +318,34 @@ func oidcProviderNames(as []*auth.OIDCAuthenticator) []string {
 	return oidcNames(as)
 }
 
-// scimRoleAugmenter raises a verified user's role to the highest role mapped
-// from their SCIM group memberships (never below the token-derived base).
-func scimRoleAugmenter(users *scim.Store, groupRoles map[string]auth.Role) httpx.RoleAugmenter {
-	return func(ctx context.Context, org, workspace, email string, base auth.Role) auth.Role {
-		names, err := users.GroupsForUser(ctx, identity.Identity{Org: org, Workspace: workspace}, email)
+// scimDirectory answers what the SCIM directory says about a person signing
+// in to a tenant. The directory belongs to one organization: it governs a
+// person in any of that organization's workspaces, wherever a sign-on binding
+// places them, and says nothing about another organization's people.
+type scimDirectory struct {
+	users  *scim.Store
+	tenant identity.Identity
+}
+
+// allowed reports whether the directory lets the person in: false only for a
+// person of its organization that it records as deactivated.
+func (d scimDirectory) allowed(ctx context.Context, org, email string) bool {
+	if org != d.tenant.Org {
+		return true
+	}
+	return d.users.Allowed(ctx, d.tenant, email)
+}
+
+// roleAugmenter raises a verified user's role to the highest role mapped
+// from their SCIM groups (never lowering the IdP-token-derived base role).
+func (d scimDirectory) roleAugmenter(groupRoles map[string]auth.Role) httpx.RoleAugmenter {
+	return func(ctx context.Context, org, _, email string, base auth.Role) (auth.Role, error) {
+		if org != d.tenant.Org {
+			return base, nil
+		}
+		names, err := d.users.GroupsForUser(ctx, d.tenant, email)
 		if err != nil {
-			return base
+			return "", fmt.Errorf("read SCIM groups of %q: %w", email, err)
 		}
 		role := base
 		for _, name := range names {
@@ -332,7 +353,7 @@ func scimRoleAugmenter(users *scim.Store, groupRoles map[string]auth.Role) httpx
 				role = r
 			}
 		}
-		return role
+		return role, nil
 	}
 }
 

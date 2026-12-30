@@ -31,9 +31,11 @@ type workspaceState struct {
 type memberKey struct{ org, workspace, actor string }
 
 type memberState struct {
-	status      domain.MembershipStatus
-	role        domain.MembershipRole
-	source      string
+	status domain.MembershipStatus
+	role   domain.MembershipRole
+	source string
+	// suspendedBy is who suspended a suspended membership.
+	suspendedBy string
 	transitions int
 }
 
@@ -176,13 +178,17 @@ func (s *state) apply(e eventlog.Envelope) error {
 		if err := decode(e, &p); err != nil {
 			return err
 		}
-		s.member(p.OrgKey, p.Workspace, p.Actor, func(m *memberState) { m.status = domain.MembershipSuspended })
+		s.member(p.OrgKey, p.Workspace, p.Actor, func(m *memberState) {
+			m.status, m.suspendedBy = domain.MembershipSuspended, p.SuspendedBy
+		})
 	case events.TypeMembershipResumed:
 		var p events.MembershipResumed
 		if err := decode(e, &p); err != nil {
 			return err
 		}
-		s.member(p.OrgKey, p.Workspace, p.Actor, func(m *memberState) { m.status = domain.MembershipActive })
+		s.member(p.OrgKey, p.Workspace, p.Actor, func(m *memberState) {
+			m.status, m.suspendedBy = domain.MembershipActive, ""
+		})
 	case events.TypeMembershipRoleChanged:
 		var p events.MembershipRoleChanged
 		if err := decode(e, &p); err != nil {

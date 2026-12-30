@@ -416,3 +416,88 @@ func TestConcurrentCommandsFromTheSameStateCollide(t *testing.T) {
 		t.Fatalf("%d creations won and the log holds %d events; want exactly one of each", won, log.Head())
 	}
 }
+
+func TestTheIdentityProvidersFeedSuspendsResumesAndRevokesAPersonsMemberships(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	h, log, id := setup(t)
+	must(t)(h.CreateOrganization(ctx, id, "acme", "Acme", domain.OrganizationConfig{}, "alice"))
+	must(t)(h.CreateWorkspace(ctx, id, "acme", "west", "West", domain.WorkspaceConfig{}))
+	must(t)(h.CreateOrganization(ctx, id, "globex", "Globex", domain.OrganizationConfig{}, "alice"))
+	must(t)(h.GrantMembership(ctx, id, "acme", "main", "bob", domain.MembershipEditor))
+	must(t)(h.GrantMembership(ctx, id, "acme", "west", "bob", domain.MembershipViewer))
+	must(t)(h.GrantMembership(ctx, id, "globex", "main", "bob", domain.MembershipViewer))
+	status := func(org, workspace, actor string) domain.MembershipStatus {
+		t.Helper()
+		return member(t, h, org, workspace, actor).status
+	}
+
+	// A person with no membership is nothing to act on.
+	if seq, err := h.DeactivateActor(ctx, "acme", "nobody", "left"); err != nil || seq != 0 {
+		t.Fatalf("deactivate a stranger = %d, %v", seq, err)
+	}
+
+	// An administrator had already suspended bob in west.
+	must(t)(h.SuspendMembership(ctx, id, "acme", "west", "bob", "audit"))
+	seq, err := h.DeactivateActor(ctx, "acme", "bob", "left")
+	if err != nil || seq == 0 {
+		t.Fatalf("deactivate = %d, %v", seq, err)
+	}
+	if status("acme", "main", "bob") != domain.MembershipSuspended ||
+		member(t, h, "acme", "main", "bob").suspendedBy != domain.DirectoryActor {
+		t.Fatalf("bob in main = %+v", member(t, h, "acme", "main", "bob"))
+	}
+	// Another organization's membership of the same person is not this feed's.
+	if status("globex", "main", "bob") != domain.MembershipActive {
+		t.Fatal("deactivation in one organization suspended a membership in another")
+	}
+	// Deactivating again records nothing.
+	head := log.Head()
+	if seq, err := h.DeactivateActor(ctx, "acme", "bob", "left"); err != nil || seq != 0 || log.Head() != head {
+		t.Fatalf("repeat deactivation recorded something: %d, %v", seq, err)
+	}
+
+	// Reactivation gives back what the feed took, and not what the
+	// administrator suspended.
+	if _, err := h.ReactivateActor(ctx, "acme", "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if status("acme", "main", "bob") != domain.MembershipActive ||
+		status("acme", "west", "bob") != domain.MembershipSuspended {
+		t.Fatalf("after reactivation: main %s, west %s", status("acme", "main", "bob"), status("acme", "west", "bob"))
+	}
+
+	// The feed is not held to the last-administrator rule: a person the
+	// identity provider deactivated loses access even as the only admin.
+	_, err = h.SuspendMembership(ctx, id, "acme", "main", "alice", "leave")
+	refuses(t, err, "last active admin")
+	if _, err := h.DeactivateActor(ctx, "acme", "alice", "left"); err != nil {
+		t.Fatal(err)
+	}
+	if status("acme", "main", "alice") != domain.MembershipSuspended {
+		t.Fatal("the last administrator kept access after the identity provider deactivated them")
+	}
+
+	// Removal revokes every membership that is left, suspended or not.
+	if _, err := h.RemoveActor(ctx, "acme", "bob", "deleted"); err != nil {
+		t.Fatal(err)
+	}
+	if status("acme", "main", "bob") != domain.MembershipRemoved ||
+		status("acme", "west", "bob") != domain.MembershipRemoved ||
+		status("globex", "main", "bob") != domain.MembershipActive {
+		t.Fatal("removal did not revoke exactly the organization's memberships")
+	}
+	// A revoked membership is not resumed.
+	if seq, err := h.ReactivateActor(ctx, "acme", "bob"); err != nil || seq != 0 {
+		t.Fatalf("reactivating a removed person = %d, %v", seq, err)
+	}
+	for _, refused := range []func() (uint64, error){
+		func() (uint64, error) { return h.DeactivateActor(ctx, "acme", "bob", "") },
+		func() (uint64, error) { return h.RemoveActor(ctx, "acme", "bob", "") },
+		func() (uint64, error) { return h.ReactivateActor(ctx, "", "bob") },
+	} {
+		if _, err := refused(); err == nil {
+			t.Fatal("an incomplete provisioning command was accepted")
+		}
+	}
+}

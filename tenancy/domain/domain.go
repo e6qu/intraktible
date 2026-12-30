@@ -126,6 +126,10 @@ const SourceManual = "manual"
 // SSOSource names the membership source for one sign-on provider.
 func SSOSource(provider string) string { return "sso:" + provider }
 
+// DirectoryActor is the actor recorded when the identity provider's
+// provisioning feed, not a person, suspends, resumes or revokes a membership.
+const DirectoryActor = "scim"
+
 // ValidateOrganization checks a new organization's key and display name.
 func ValidateOrganization(key, display string, cfg OrganizationConfig) error {
 	if !isValidKey(key) {

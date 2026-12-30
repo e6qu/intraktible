@@ -1083,29 +1083,32 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 	root.HandleFunc("POST /v1/logout", httpx.LogoutHandler(sessions))
 	// SCIM user provisioning (the SSO companion): an IdP creates/deactivates users
 	// here, and sign-on consults it so a deactivated user is refused.
-	var scimStore *scim.Store
-	if token := os.Getenv("INTRAKTIBLE_SCIM_TOKEN"); token != "" {
-		scimStore = scim.NewStore(st)
-		scim.NewService(scimStore, token, scimOrg, scimWorkspace).Routes(root)
-		slog.Info("scim: user provisioning enabled", "org", scimOrg, "workspace", scimWorkspace)
-	}
 	// The SCIM gate + role augmenter are shared by both SSO protocols.
 	var ssoGate httpx.LoginGate
 	var ssoAugment httpx.RoleAugmenter
-	if scimStore != nil {
-		// Adapt the SCIM Store's identity-typed deprovisioning gate to the login
-		// hook's (org, workspace, email) shape at the composition root.
-		ssoGate = func(ctx context.Context, org, workspace, email string) bool {
-			return scimStore.Allowed(ctx, identity.Identity{Org: org, Workspace: workspace}, email)
+	if token := os.Getenv("INTRAKTIBLE_SCIM_TOKEN"); token != "" {
+		directory := scimDirectory{
+			users: scim.NewStore(st), tenant: identity.Identity{Org: scimOrg, Workspace: scimWorkspace},
+		}
+		// Deactivating, reactivating or deleting a user suspends, resumes or
+		// revokes their memberships in the organization, so their API keys stop
+		// with their sessions and the outcome is in the log.
+		scim.NewService(
+			directory.users, token, scimOrg, scimWorkspace,
+			tenancyaccess.NewProvisioning(tenancyHandler, settle),
+		).Routes(root)
+		slog.Info("scim: user provisioning enabled", "org", scimOrg, "workspace", scimWorkspace)
+		ssoGate = func(ctx context.Context, org, _, email string) bool {
+			return directory.allowed(ctx, org, email)
 		}
 		if groupRoles := parseGroupRoles(os.Getenv("INTRAKTIBLE_SCIM_GROUP_ROLES")); len(groupRoles) > 0 {
-			ssoAugment = scimRoleAugmenter(scimStore, groupRoles)
+			ssoAugment = directory.roleAugmenter(groupRoles)
 		}
 		// Re-run the deprovisioning gate on every Resolve of an SSO session, so a
 		// SCIM-deactivated user loses access within the request cycle instead of
 		// keeping a valid session until the 24h TTL expires.
 		sessions.SetValidator(func(id identity.Identity) bool {
-			return scimStore.Allowed(context.Background(), id, id.Actor)
+			return directory.allowed(context.Background(), id.Org, id.Actor)
 		})
 	}
 	// A verified sign-on is placed in a tenant by the control plane's bindings
