@@ -47,7 +47,7 @@ func TestTenancyProjectionBootstrapOnPostgres(t *testing.T) {
 	handler := command.NewHandler(log)
 	if _, err := handler.CreateOrganization(
 		ctx, bootstrap, "acme", "Acme Corp",
-		domain.OrganizationConfig{Plan: "enterprise", MaxWorkspaces: 5}, "alice",
+		domain.OrganizationConfig{MaxWorkspaces: 5}, "alice",
 	); err != nil {
 		t.Fatal(err)
 	}

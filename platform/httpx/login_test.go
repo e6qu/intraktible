@@ -42,7 +42,7 @@ func TestLoginLogoutFlow(t *testing.T) {
 	id := identity.Identity{Org: "demo", Workspace: "main", Actor: "dev"}
 	keyring.Add("good-key", auth.APIKey{ID: "k", Identity: id, Scope: auth.Sandbox})
 
-	login := httpx.LoginHandler(keyring, sessions)
+	login := httpx.LoginHandler(keyring, sessions, admitted)
 
 	// A bad key is rejected.
 	bad := httptest.NewRecorder()

@@ -12,6 +12,7 @@ import (
 	"github.com/e6qu/intraktible/platform/metrics"
 	platformscheduler "github.com/e6qu/intraktible/platform/scheduler"
 	"github.com/e6qu/intraktible/platform/store"
+	"github.com/e6qu/intraktible/platform/tenantgate"
 )
 
 const schedulerActor = "agent-governance-scheduler"
@@ -21,10 +22,11 @@ const schedulerActor = "agent-governance-scheduler"
 // acting, so a stale projection can at worst cause a refused retry, never bypass
 // a gate.
 type Scheduler struct {
-	store  store.Store
-	cmd    *Handler
-	now    func() time.Time
-	leader *platformscheduler.Leader
+	store   store.Store
+	cmd     *Handler
+	now     func() time.Time
+	leader  *platformscheduler.Leader
+	tenants *tenantgate.Checker
 }
 
 func NewScheduler(st store.Store, cmd *Handler) *Scheduler {
@@ -44,6 +46,15 @@ func (s *Scheduler) WithLeader(ldr *platformscheduler.Leader) *Scheduler {
 	return s
 }
 
+// WithTenants makes the sweep skip tenants the control plane refuses.
+func (s *Scheduler) WithTenants(gate tenantgate.Gate) *Scheduler {
+	s.tenants = tenantgate.NewChecker(gate, "agent_governance")
+	return s
+}
+
+// Gated reports whether the sweep consults the tenancy control plane.
+func (s *Scheduler) Gated() bool { return s.tenants.Wired() }
+
 type TickSummary struct {
 	Activated            int `json:"activated"`
 	Expired              int `json:"expired"`
@@ -58,6 +69,10 @@ func (s *Scheduler) Tick(ctx context.Context) (TickSummary, error) {
 	if err != nil {
 		return TickSummary{}, fmt.Errorf("agent governance scheduler: list deployments: %w", err)
 	}
+	if deployments, err = tenantgate.Filter(ctx, s.tenants, deployments,
+		func(v DeploymentView) (string, string) { return v.Org, v.Workspace }); err != nil {
+		return TickSummary{}, err
+	}
 	now := s.now()
 	var summary TickSummary
 	toolApprovals, err := ListAllToolApprovals(ctx, s.store)
@@ -65,6 +80,10 @@ func (s *Scheduler) Tick(ctx context.Context) (TickSummary, error) {
 		return summary, fmt.Errorf(
 			"agent governance scheduler: list tool approvals: %w", err,
 		)
+	}
+	if toolApprovals, err = tenantgate.Filter(ctx, s.tenants, toolApprovals,
+		func(v ToolApprovalView) (string, string) { return v.Org, v.Workspace }); err != nil {
+		return summary, err
 	}
 	for _, approval := range toolApprovals {
 		if now.Before(approval.ExpiresAt) {
@@ -81,6 +100,10 @@ func (s *Scheduler) Tick(ctx context.Context) (TickSummary, error) {
 	releases, err := ListAllReleases(ctx, s.store)
 	if err != nil {
 		return summary, fmt.Errorf("agent governance scheduler: list releases: %w", err)
+	}
+	if releases, err = tenantgate.Filter(ctx, s.tenants, releases,
+		func(v ReleaseView) (string, string) { return v.Org, v.Workspace }); err != nil {
+		return summary, err
 	}
 	for _, release := range releases {
 		if release.Status != ReleaseReviewRequested || release.Review == nil ||

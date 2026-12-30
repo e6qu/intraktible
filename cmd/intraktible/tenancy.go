@@ -36,7 +36,8 @@ func tenancyCmd(args []string) error {
 			"tenancy: command required (orgs|create-org|get-org|configure-org|suspend-org|" +
 				"resume-org|delete-org|workspaces|create-workspace|get-workspace|configure-workspace|" +
 				"suspend-workspace|resume-workspace|delete-workspace|memberships|grant-membership|" +
-				"revoke-membership)",
+				"revoke-membership|suspend-membership|resume-membership|set-membership-role|" +
+				"sso-bindings|bind-sso|unbind-sso)",
 		)
 	}
 	switch args[0] {
@@ -60,8 +61,14 @@ func tenancyCmd(args []string) error {
 		return tenancyListMemberships(args[1:])
 	case "grant-membership":
 		return tenancyGrantMembership(args[1:])
-	case "revoke-membership":
-		return tenancyRevokeMembership(args[1:])
+	case "revoke-membership", "suspend-membership", "resume-membership", "set-membership-role":
+		return tenancyMembershipAction(args[0], args[1:])
+	case "sso-bindings":
+		return tenancyListSSOBindings(args[1:])
+	case "bind-sso":
+		return tenancyBindSSO(args[1:])
+	case "unbind-sso":
+		return tenancyUnbindSSO(args[1:])
 	default:
 		return fmt.Errorf("tenancy: unknown command %q", args[0])
 	}
@@ -85,8 +92,7 @@ func tenancyCreateOrg(args []string) error {
 	connection := bindTenancyConnection(fs)
 	key := fs.String("key", "", "organization key (URL-safe slug)")
 	display := fs.String("display", "", "organization display name")
-	plan := fs.String("plan", "", "plan name")
-	maxWorkspaces := fs.Int("max-workspaces", 0, "workspace quota (0 = unlimited)")
+	quotas := bindOrgQuotas(fs)
 	adminActor := fs.String("admin-actor", "", "initial admin actor")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -96,12 +102,50 @@ func tenancyCreateOrg(args []string) error {
 	}
 	created, err := connection.client().CreateOrganization(context.Background(), client.TenancyOrgCreateRequest{
 		Key: *key, Display: *display, AdminActor: *adminActor,
-		Config: domain.OrganizationConfig{Plan: *plan, MaxWorkspaces: *maxWorkspaces},
+		Config: quotas.config(),
 	})
 	if err != nil {
 		return err
 	}
 	return printJSON(created)
+}
+
+// orgQuotaFlags are an organization's quotas. A configure command replaces all
+// of them, so a flag left out sets that quota to no limit.
+type orgQuotaFlags struct {
+	maxWorkspaces *int
+	maxDecisions  *int64
+	maxArtifacts  *int64
+}
+
+func bindOrgQuotas(fs *flag.FlagSet) orgQuotaFlags {
+	return orgQuotaFlags{
+		maxWorkspaces: fs.Int("max-workspaces", 0, "workspace quota (0 = no limit)"),
+		maxDecisions:  fs.Int64("max-decisions", 0, "decisions per UTC month across the organization (0 = no limit)"),
+		maxArtifacts:  fs.Int64("max-artifacts", 0, "model artifacts across the organization (0 = no limit)"),
+	}
+}
+
+func (f orgQuotaFlags) config() domain.OrganizationConfig {
+	return domain.OrganizationConfig{
+		MaxWorkspaces: *f.maxWorkspaces, MaxDecisions: *f.maxDecisions, MaxArtifacts: *f.maxArtifacts,
+	}
+}
+
+type workspaceQuotaFlags struct {
+	maxDecisions *int64
+	maxArtifacts *int64
+}
+
+func bindWorkspaceQuotas(fs *flag.FlagSet) workspaceQuotaFlags {
+	return workspaceQuotaFlags{
+		maxDecisions: fs.Int64("max-decisions", 0, "decisions per UTC month in the workspace (0 = no limit)"),
+		maxArtifacts: fs.Int64("max-artifacts", 0, "model artifacts in the workspace (0 = no limit)"),
+	}
+}
+
+func (f workspaceQuotaFlags) config() domain.WorkspaceConfig {
+	return domain.WorkspaceConfig{MaxDecisions: *f.maxDecisions, MaxArtifacts: *f.maxArtifacts}
 }
 
 func tenancyGetOrg(args []string) error {
@@ -126,8 +170,7 @@ func tenancyOrgAction(command string, args []string) error {
 	connection := bindTenancyConnection(fs)
 	org := fs.String("org", "", "organization key")
 	reason := fs.String("reason", "", "reason (suspend/delete)")
-	plan := fs.String("plan", "", "plan name (configure)")
-	maxWorkspaces := fs.Int("max-workspaces", 0, "workspace quota (configure)")
+	quotas := bindOrgQuotas(fs)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -140,9 +183,7 @@ func tenancyOrgAction(command string, args []string) error {
 	var err error
 	switch command {
 	case "configure-org":
-		result, err = c.ConfigureOrganization(ctx, *org, domain.OrganizationConfig{
-			Plan: *plan, MaxWorkspaces: *maxWorkspaces,
-		})
+		result, err = c.ConfigureOrganization(ctx, *org, quotas.config())
 	case "suspend-org":
 		result, err = c.SuspendOrganization(ctx, *org, *reason)
 	case "resume-org":
@@ -181,6 +222,7 @@ func tenancyCreateWorkspace(args []string) error {
 	org := fs.String("org", "", "organization key")
 	key := fs.String("key", "", "workspace key")
 	display := fs.String("display", "", "workspace display name")
+	quotas := bindWorkspaceQuotas(fs)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -188,7 +230,7 @@ func tenancyCreateWorkspace(args []string) error {
 		return errors.New("tenancy create-workspace: --org, --key, and --display are required")
 	}
 	result, err := connection.client().CreateWorkspace(
-		context.Background(), *org, *key, *display, domain.WorkspaceConfig{},
+		context.Background(), *org, *key, *display, quotas.config(),
 	)
 	if err != nil {
 		return err
@@ -233,6 +275,7 @@ func tenancyWorkspaceAction(command string, args []string) error {
 	org := fs.String("org", "", "organization key")
 	workspace := fs.String("workspace", "", "workspace key")
 	reason := fs.String("reason", "", "reason (suspend/delete)")
+	quotas := bindWorkspaceQuotas(fs)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -245,7 +288,7 @@ func tenancyWorkspaceAction(command string, args []string) error {
 	var err error
 	switch command {
 	case "configure-workspace":
-		result, err = c.ConfigureWorkspace(ctx, *org, *workspace, domain.WorkspaceConfig{})
+		result, err = c.ConfigureWorkspace(ctx, *org, *workspace, quotas.config())
 	case "suspend-workspace":
 		result, err = c.SuspendWorkspace(ctx, *org, *workspace, *reason)
 	case "resume-workspace":
@@ -290,24 +333,100 @@ func tenancyGrantMembership(args []string) error {
 	return printJSON(result)
 }
 
-func tenancyRevokeMembership(args []string) error {
-	fs := flag.NewFlagSet("tenancy revoke-membership", flag.ContinueOnError)
+func tenancyMembershipAction(command string, args []string) error {
+	fs := flag.NewFlagSet("tenancy "+command, flag.ContinueOnError)
 	connection := bindTenancyConnection(fs)
 	org := fs.String("org", "", "organization key")
 	workspace := fs.String("workspace", "", "workspace key")
 	actor := fs.String("actor", "", "actor identity")
-	reason := fs.String("reason", "", "revocation reason")
+	reason := fs.String("reason", "", "reason (revoke/suspend)")
+	role := fs.String("role", "", "role (set-membership-role)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *org == "" || *workspace == "" || *actor == "" || strings.TrimSpace(*reason) == "" {
-		return errors.New(
-			"tenancy revoke-membership: --org, --workspace, --actor, and --reason are required",
-		)
+	if *org == "" || *workspace == "" || *actor == "" {
+		return fmt.Errorf("tenancy %s: --org, --workspace, and --actor are required", command)
 	}
-	result, err := connection.client().RevokeMembership(
-		context.Background(), *org, *workspace, *actor, *reason,
-	)
+	c := connection.client()
+	ctx := context.Background()
+	var result any
+	var err error
+	switch command {
+	case "revoke-membership", "suspend-membership":
+		if strings.TrimSpace(*reason) == "" {
+			return fmt.Errorf("tenancy %s: --reason is required", command)
+		}
+		if command == "revoke-membership" {
+			result, err = c.RevokeMembership(ctx, *org, *workspace, *actor, *reason)
+		} else {
+			result, err = c.SuspendMembership(ctx, *org, *workspace, *actor, *reason)
+		}
+	case "resume-membership":
+		result, err = c.ResumeMembership(ctx, *org, *workspace, *actor)
+	case "set-membership-role":
+		if *role == "" {
+			return errors.New("tenancy set-membership-role: --role is required")
+		}
+		result, err = c.ChangeMembershipRole(ctx, *org, *workspace, *actor, domain.MembershipRole(*role))
+	default:
+		return fmt.Errorf("tenancy: unknown membership action %q", command)
+	}
+	if err != nil {
+		return err
+	}
+	return printJSON(result)
+}
+
+func tenancyListSSOBindings(args []string) error {
+	fs := flag.NewFlagSet("tenancy sso-bindings", flag.ContinueOnError)
+	connection := bindTenancyConnection(fs)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	items, err := connection.client().ListSSOBindings(context.Background())
+	if err != nil {
+		return err
+	}
+	return printJSON(items)
+}
+
+func tenancyBindSSO(args []string) error {
+	fs := flag.NewFlagSet("tenancy bind-sso", flag.ContinueOnError)
+	connection := bindTenancyConnection(fs)
+	provider := fs.String("provider", "", "configured sign-on provider name")
+	emailDomain := fs.String("domain", "", "email domain whose users the binding places")
+	org := fs.String("org", "", "organization key")
+	workspace := fs.String("workspace", domain.MainWorkspace, "workspace key")
+	role := fs.String("default-role", string(domain.MembershipViewer), "role a first sign-in is granted")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *provider == "" || *emailDomain == "" || *org == "" {
+		return errors.New("tenancy bind-sso: --provider, --domain, and --org are required")
+	}
+	result, err := connection.client().CreateSSOBinding(context.Background(), domain.SSOBinding{
+		Provider: *provider, Domain: *emailDomain, OrgKey: *org, Workspace: *workspace,
+		DefaultRole: domain.MembershipRole(*role),
+	})
+	if err != nil {
+		return err
+	}
+	return printJSON(result)
+}
+
+func tenancyUnbindSSO(args []string) error {
+	fs := flag.NewFlagSet("tenancy unbind-sso", flag.ContinueOnError)
+	connection := bindTenancyConnection(fs)
+	provider := fs.String("provider", "", "configured sign-on provider name")
+	emailDomain := fs.String("domain", "", "email domain of the binding")
+	reason := fs.String("reason", "", "removal reason")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *provider == "" || *emailDomain == "" || strings.TrimSpace(*reason) == "" {
+		return errors.New("tenancy unbind-sso: --provider, --domain, and --reason are required")
+	}
+	result, err := connection.client().RemoveSSOBinding(context.Background(), *provider, *emailDomain, *reason)
 	if err != nil {
 		return err
 	}

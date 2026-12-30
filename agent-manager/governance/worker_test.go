@@ -17,6 +17,7 @@ import (
 	"github.com/e6qu/intraktible/platform/eventlog"
 	"github.com/e6qu/intraktible/platform/identity"
 	"github.com/e6qu/intraktible/platform/store"
+	"github.com/e6qu/intraktible/platform/testutil"
 )
 
 func TestDurableAssistWorkerHealthKeepsIndependentFailuresVisible(t *testing.T) {
@@ -100,15 +101,33 @@ func TestDurableAssistWorkerUsesSealedSnapshotAndRecordsOneResult(t *testing.T) 
 	}
 	registry := ai.NewRegistry()
 	registry.Register(governanceProvider{})
+	tenants := &testutil.TenantSwitch{}
 	serviceA := NewService(
 		handler, st, WithAssistRegistry(registry),
-		WithToolbox(governanceToolbox{}), WithContentSealer(vault),
+		WithToolbox(governanceToolbox{}), WithContentSealer(vault), WithTenants(tenants),
 	)
 	replicaHandler := NewHandler(log).WithContentSealer(vault)
 	serviceB := NewService(
 		replicaHandler, st, WithAssistRegistry(registry),
-		WithToolbox(governanceToolbox{}), WithContentSealer(vault),
+		WithToolbox(governanceToolbox{}), WithContentSealer(vault), WithTenants(tenants),
 	)
+	// While the workspace is suspended its requested assist is not offered
+	// to a worker and stays requested.
+	tenants.Refuse(operator.Org, operator.Workspace, "workspace_suspended")
+	requestedAt := log.Head()
+	offered, err := serviceA.RecoverAssists(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serviceA.processAssist(ctx, assistJob{id: operator, assistID: assistID})
+	if status, _, err := handler.AssistStatus(ctx, operator, assistID); err != nil ||
+		offered != 0 || status != AssistRequestedStatus || log.Head() != requestedAt {
+		t.Fatalf(
+			"a suspended workspace's assist ran: offered=%d status=%s err=%v head %d -> %d",
+			offered, status, err, requestedAt, log.Head(),
+		)
+	}
+	tenants.Allow(operator.Org, operator.Workspace)
 	if _, err := serviceA.RecoverAssists(ctx); err != nil {
 		t.Fatal(err)
 	}

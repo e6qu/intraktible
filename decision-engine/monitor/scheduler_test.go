@@ -64,7 +64,20 @@ func TestSchedulerNotifiesOnFiringEdge(t *testing.T) {
 		t.Fatal("monitor projection never appeared")
 	}
 
-	sched := monitor.NewScheduler(st, monCmd, notifier)
+	tenants := &testutil.TenantSwitch{}
+	sched := monitor.NewScheduler(st, monCmd, notifier).WithTenants(tenants)
+
+	// While the workspace is suspended its breaching monitor neither alerts
+	// nor reaches the webhook.
+	tenants.Refuse(id.Org, id.Workspace, "workspace_suspended")
+	held, err := sched.Tick(ctx)
+	if err != nil {
+		t.Fatalf("suspended tick: %v", err)
+	}
+	if held.Alerted != 0 || held.Delivered != 0 || hits.Load() != 0 {
+		t.Fatalf("a suspended workspace's monitor fired: %+v hits=%d", held, hits.Load())
+	}
+	tenants.Allow(id.Org, id.Workspace)
 
 	// First sweep: the monitor crosses ok→firing, so it alerts and delivers once.
 	sum, err := sched.Tick(ctx)

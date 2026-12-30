@@ -31,6 +31,42 @@ type LoginGate func(ctx context.Context, org, workspace, email string) bool
 // returns the effective role. A nil augmenter leaves the token-derived role.
 type RoleAugmenter func(ctx context.Context, org, workspace, email string, base auth.Role) auth.Role
 
+// SignOn is the tenancy control plane's part in a verified sign-on. A handler
+// without one issues sessions for the tenant its provider is configured with
+// and records nothing.
+type SignOn interface {
+	// Place decides which tenant a verified user of a provider belongs to and
+	// the role the provider gives them there. email is the user's address when
+	// the provider vouched for it, and empty otherwise.
+	Place(ctx context.Context, login SignOnLogin) (identity.Identity, auth.Role, error)
+	// Admit records the membership the sign-on grants, or refuses a user the
+	// tenant's state does not admit with an error carrying a refusal code.
+	Admit(ctx context.Context, provider string, id identity.Identity, role auth.Role) error
+}
+
+// SignOnLogin is a verified sign-on as its provider reported it.
+type SignOnLogin struct {
+	Provider string
+	// Identity carries the tenant the provider's configuration names.
+	Identity identity.Identity
+	// Email is the user's address when the provider vouched for it.
+	Email string
+	// Role is the role the provider's configuration gives the user; GroupRole
+	// is the part of it that came from a group, empty when no group matched.
+	Role      auth.Role
+	GroupRole auth.Role
+	SSO       auth.SSOSession
+}
+
+// ssoHooks is what both sign-on protocols apply between verifying a user and
+// issuing a session.
+type ssoHooks struct {
+	sessions    auth.SessionStore
+	gate        LoginGate
+	roleAugment RoleAugmenter
+	signOn      SignOn
+}
+
 const (
 	oidcStateCookie  = "oidc_state"
 	oidcNonceCookie  = "oidc_nonce"
@@ -48,11 +84,12 @@ var signedOutTemplate = template.Must(template.ParseFS(signedOutAssets, "assets/
 // the IdP and a callback that verifies the result and issues a session. It is
 // public (mounted outside the authenticated chain).
 type OIDCHandler struct {
-	authers     map[string]*auth.OIDCAuthenticator
-	sessions    auth.SessionStore
-	gate        LoginGate
-	roleAugment RoleAugmenter
+	authers map[string]*auth.OIDCAuthenticator
+	ssoHooks
 }
+
+// SetSignOn installs the tenancy control plane's part in a sign-on.
+func (h *OIDCHandler) SetSignOn(s SignOn) { h.signOn = s }
 
 // SetGate installs a login gate (e.g. SCIM's active-user check) consulted after
 // token verification, before a session is issued.
@@ -69,7 +106,7 @@ func NewOIDCHandler(sessions auth.SessionStore, authers ...*auth.OIDCAuthenticat
 	for _, a := range authers {
 		m[a.Name()] = a
 	}
-	return &OIDCHandler{authers: m, sessions: sessions}
+	return &OIDCHandler{authers: m, ssoHooks: ssoHooks{sessions: sessions}}
 }
 
 // Routes registers the public SSO endpoints.
@@ -186,7 +223,10 @@ func (h *OIDCHandler) callback(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusUnauthorized, err)
 		return
 	}
-	if !finishLogin(w, r, h.sessions, h.gate, h.roleAugment, login.Identity, login.Role, login.SSO) {
+	if !h.finishLogin(w, r, SignOnLogin{
+		Provider: a.Name(), Identity: login.Identity, Email: login.Identity.Email,
+		Role: login.Role, GroupRole: login.GroupRole, SSO: login.SSO,
+	}) {
 		return
 	}
 	http.Redirect(w, r, returnTarget, http.StatusFound)
@@ -203,26 +243,41 @@ func safeReturnTarget(raw string) (string, bool) {
 	return raw, true
 }
 
-// finishLogin applies the deprovisioning gate and role augmenter, then issues a
-// session cookie. It returns false after writing a response when login fails.
-// Shared by the OIDC and SAML callbacks.
-func finishLogin(w http.ResponseWriter, r *http.Request, sessions auth.SessionStore, gate LoginGate, aug RoleAugmenter, id identity.Identity, role auth.Role, sso auth.SSOSession) bool {
-	if gate != nil && !gate(r.Context(), id.Org, id.Workspace, id.Actor) {
+// finishLogin turns a verified sign-on into a session: it places the user in a
+// tenant, applies the deprovisioning gate and the role augmenter there, has
+// the tenancy control plane admit the user, and issues the session cookie. It
+// returns false after writing a response when the sign-on is refused.
+func (h ssoHooks) finishLogin(w http.ResponseWriter, r *http.Request, login SignOnLogin) bool {
+	id, role := login.Identity, login.Role
+	if h.signOn != nil {
+		var err error
+		if id, role, err = h.signOn.Place(r.Context(), login); err != nil {
+			WriteAccessError(w, err)
+			return false
+		}
+	}
+	if h.gate != nil && !h.gate(r.Context(), id.Org, id.Workspace, id.Actor) {
 		Error(w, http.StatusForbidden, errors.New("sso: user is deactivated"))
 		return false
 	}
-	if aug != nil {
-		role = aug(r.Context(), id.Org, id.Workspace, id.Actor, role)
+	if h.roleAugment != nil {
+		role = h.roleAugment(r.Context(), id.Org, id.Workspace, id.Actor, role)
+	}
+	if h.signOn != nil {
+		if err := h.signOn.Admit(r.Context(), login.Provider, id, role); err != nil {
+			WriteAccessError(w, err)
+			return false
+		}
 	}
 	// An SSO-authenticated human operates the builder across environments (subject
 	// to their role); scope restriction is an API-key concept, so SSO sessions get
 	// the unrestricted scope rather than no scope (which the env gate denies).
-	tok, err := sessions.IssueSSO(id, role, auth.ScopeAll, sso)
+	tok, err := h.sessions.IssueSSO(id, role, auth.ScopeAll, login.SSO)
 	if err != nil {
 		Error(w, http.StatusInternalServerError, err)
 		return false
 	}
-	setSessionCookie(w, r, tok, sessions.TTL())
+	setSessionCookie(w, r, tok, h.sessions.TTL())
 	return true
 }
 

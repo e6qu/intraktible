@@ -11,12 +11,12 @@ import (
 	"github.com/e6qu/intraktible/tenancy/projection"
 )
 
-// TenancyOrganization / TenancyWorkspace / TenancyMembership are the platform's
-// public tenancy read models.
+// The platform's public tenancy read models.
 type (
 	TenancyOrganization = projection.OrganizationView
 	TenancyWorkspace    = projection.WorkspaceView
 	TenancyMembership   = projection.MembershipView
+	TenancySSOBinding   = projection.SSOBindingView
 )
 
 // TenancyOrgCreateRequest is the platform-principal organization creation body.
@@ -60,7 +60,7 @@ func (c *Client) GetOrganization(ctx context.Context, org string) (TenancyOrgani
 		"/v1/platform/orgs/"+url.PathEscape(org), nil)
 }
 
-// ConfigureOrganization updates an organization's configuration.
+// ConfigureOrganization replaces an organization's quotas.
 func (c *Client) ConfigureOrganization(
 	ctx context.Context,
 	org string,
@@ -116,7 +116,7 @@ func (c *Client) GetWorkspace(ctx context.Context, org, workspace string) (Tenan
 		"/v1/orgs/"+url.PathEscape(org)+"/workspaces/"+url.PathEscape(workspace), nil)
 }
 
-// ConfigureWorkspace updates a workspace's configuration.
+// ConfigureWorkspace replaces a workspace's quotas.
 func (c *Client) ConfigureWorkspace(
 	ctx context.Context,
 	org, workspace string,
@@ -179,7 +179,54 @@ func (c *Client) RevokeMembership(
 	org, workspace, actor, reason string,
 ) (CommandResult, error) {
 	return do[CommandResult](ctx, c, http.MethodPost,
-		"/v1/orgs/"+url.PathEscape(org)+"/workspaces/"+url.PathEscape(workspace)+
-			"/memberships/"+url.PathEscape(actor)+"/revoke",
-		map[string]string{"reason": reason})
+		membershipPath(org, workspace, actor)+"/revoke", map[string]string{"reason": reason})
+}
+
+// SuspendMembership suspends an actor's membership until it is resumed.
+func (c *Client) SuspendMembership(
+	ctx context.Context,
+	org, workspace, actor, reason string,
+) (CommandResult, error) {
+	return do[CommandResult](ctx, c, http.MethodPost,
+		membershipPath(org, workspace, actor)+"/suspend", map[string]string{"reason": reason})
+}
+
+// ResumeMembership resumes a suspended membership.
+func (c *Client) ResumeMembership(ctx context.Context, org, workspace, actor string) (CommandResult, error) {
+	return do[CommandResult](ctx, c, http.MethodPost, membershipPath(org, workspace, actor)+"/resume", nil)
+}
+
+// ChangeMembershipRole changes the role a membership grants.
+func (c *Client) ChangeMembershipRole(
+	ctx context.Context,
+	org, workspace, actor string,
+	role domain.MembershipRole,
+) (CommandResult, error) {
+	return do[CommandResult](ctx, c, http.MethodPost,
+		membershipPath(org, workspace, actor)+"/role", map[string]any{"role": role})
+}
+
+func membershipPath(org, workspace, actor string) string {
+	return "/v1/orgs/" + url.PathEscape(org) + "/workspaces/" + url.PathEscape(workspace) +
+		"/memberships/" + url.PathEscape(actor)
+}
+
+// ListSSOBindings lists every sign-on binding (platform principal only).
+func (c *Client) ListSSOBindings(ctx context.Context) ([]TenancySSOBinding, error) {
+	out, err := do[struct {
+		Bindings []TenancySSOBinding `json:"sso_bindings"`
+	}](ctx, c, http.MethodGet, "/v1/platform/sso-bindings", nil)
+	return out.Bindings, err
+}
+
+// CreateSSOBinding routes a sign-on provider's users in an email domain to a
+// workspace (platform principal only).
+func (c *Client) CreateSSOBinding(ctx context.Context, binding domain.SSOBinding) (CommandResult, error) {
+	return do[CommandResult](ctx, c, http.MethodPost, "/v1/platform/sso-bindings", binding)
+}
+
+// RemoveSSOBinding removes a sign-on binding (platform principal only).
+func (c *Client) RemoveSSOBinding(ctx context.Context, provider, emailDomain, reason string) (CommandResult, error) {
+	return do[CommandResult](ctx, c, http.MethodPost, "/v1/platform/sso-bindings/remove",
+		map[string]string{"provider": provider, "domain": emailDomain, "reason": reason})
 }

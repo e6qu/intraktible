@@ -15,7 +15,7 @@ import (
 
 func TestValidationHandlerRedirectsAnonymousAndNonSessionCredentials(t *testing.T) {
 	t.Setenv("APPLICATION_RELEASE_REVISION", "0123456789ab")
-	handler := httpx.ValidationHandler(auth.NewSessions())
+	handler := httpx.ValidationHandler(auth.NewSessions(), admitted)
 	for name, decorate := range map[string]func(*http.Request){
 		"anonymous": func(*http.Request) {},
 		"api key": func(r *http.Request) {
@@ -65,7 +65,7 @@ func TestValidationHandlerRendersVerifiedIdentityRoleRevisionAndLogout(t *testin
 			req := httptest.NewRequest(http.MethodGet, "/auth/validation", http.NoBody)
 			req.AddCookie(&http.Cookie{Name: "session", Value: token})
 			rec := httptest.NewRecorder()
-			httpx.ValidationHandler(sessions)(rec, req)
+			httpx.ValidationHandler(sessions, admitted)(rec, req)
 			if rec.Code != http.StatusOK {
 				t.Fatalf("validation -> %d body=%s", rec.Code, rec.Body.String())
 			}
@@ -111,7 +111,7 @@ func TestValidationHandlerFailsLoudWithoutVerifiedProfileOrRevision(t *testing.T
 			req := httptest.NewRequest(http.MethodGet, "/auth/validation", http.NoBody)
 			req.AddCookie(&http.Cookie{Name: "session", Value: token})
 			rec := httptest.NewRecorder()
-			httpx.ValidationHandler(sessions)(rec, req)
+			httpx.ValidationHandler(sessions, admitted)(rec, req)
 			if rec.Code != http.StatusServiceUnavailable {
 				t.Fatalf("incomplete validation metadata -> %d body=%s", rec.Code, rec.Body.String())
 			}

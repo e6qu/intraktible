@@ -13,6 +13,7 @@ import (
 	"github.com/e6qu/intraktible/platform/metrics"
 	platformscheduler "github.com/e6qu/intraktible/platform/scheduler"
 	"github.com/e6qu/intraktible/platform/store"
+	"github.com/e6qu/intraktible/platform/tenantgate"
 )
 
 // scheduleActor is the synthetic actor attributed to scheduler-driven deploys and
@@ -29,16 +30,26 @@ type Cmd interface {
 
 // Scheduler activates due scheduled deploys and reverts expired time-boxed ones.
 type Scheduler struct {
-	store  store.Store
-	cmd    Cmd
-	now    func() time.Time
-	leader *platformscheduler.Leader
+	store   store.Store
+	cmd     Cmd
+	now     func() time.Time
+	leader  *platformscheduler.Leader
+	tenants *tenantgate.Checker
 }
 
 // NewScheduler builds a deploy scheduler over the store and command surface.
 func NewScheduler(st store.Store, cmd Cmd) *Scheduler {
 	return &Scheduler{store: st, cmd: cmd, now: func() time.Time { return time.Now().UTC() }}
 }
+
+// WithTenants makes the sweep skip tenants the control plane refuses.
+func (s *Scheduler) WithTenants(gate tenantgate.Gate) *Scheduler {
+	s.tenants = tenantgate.NewChecker(gate, "deploy_schedule")
+	return s
+}
+
+// Gated reports whether the sweep consults the tenancy control plane.
+func (s *Scheduler) Gated() bool { return s.tenants.Wired() }
 
 // WithLeader elects one leader per sweep epoch across redundant replicas.
 func (s *Scheduler) WithLeader(ldr *platformscheduler.Leader) *Scheduler {
@@ -65,6 +76,10 @@ type TickSummary struct {
 func (s *Scheduler) Tick(ctx context.Context) (TickSummary, error) {
 	views, err := ListAll(ctx, s.store)
 	if err != nil {
+		return TickSummary{}, err
+	}
+	if views, err = tenantgate.Filter(ctx, s.tenants, views,
+		func(v View) (string, string) { return v.Org, v.Workspace }); err != nil {
 		return TickSummary{}, err
 	}
 	now := s.now()

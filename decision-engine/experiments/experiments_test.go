@@ -16,6 +16,7 @@ import (
 	"github.com/e6qu/intraktible/platform/identity"
 	"github.com/e6qu/intraktible/platform/projection"
 	"github.com/e6qu/intraktible/platform/store"
+	"github.com/e6qu/intraktible/platform/testutil"
 )
 
 func validSpec() experiments.Spec {
@@ -280,7 +281,9 @@ func TestStopWindowSchedulerCompletesOnceAcrossProjectionLag(t *testing.T) {
 	}
 	wait()
 	handler := experiments.NewHandler(log, st).WithNow(func() time.Time { return now })
-	scheduler := experiments.NewScheduler(handler, st).WithNow(func() time.Time { return now })
+	tenants := &testutil.TenantSwitch{}
+	scheduler := experiments.NewScheduler(handler, st).
+		WithNow(func() time.Time { return now }).WithTenants(tenants)
 	if err := scheduler.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -289,6 +292,15 @@ func TestStopWindowSchedulerCompletesOnceAcrossProjectionLag(t *testing.T) {
 	}
 
 	now = stopAt
+	// A suspended workspace's experiment stays running past its window.
+	tenants.Refuse(id.Org, id.Workspace, "workspace_suspended")
+	if err := scheduler.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if log.Head() != 2 {
+		t.Fatalf("a suspended workspace's experiment was closed: head=%d", log.Head())
+	}
+	tenants.Allow(id.Org, id.Workspace)
 	// Run twice before awaiting the projection. The second tick observes the
 	// stale running view but reconciles the already-completed aggregate.
 	if err := scheduler.Tick(ctx); err != nil {

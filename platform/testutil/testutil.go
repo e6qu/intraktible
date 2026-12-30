@@ -4,6 +4,8 @@
 package testutil
 
 import (
+	"context"
+	"sync"
 	"testing"
 	"time"
 )
@@ -32,3 +34,53 @@ func EventuallyWithin(t *testing.T, timeout time.Duration, cond func() bool) boo
 	// the boundary so a completed asynchronous operation cannot be reported stale.
 	return cond()
 }
+
+// TenantSwitch is a tenancy gate a test flips: every tenant may run until the
+// test refuses it. It stands in for the tenancy control plane in a package's
+// own worker tests.
+type TenantSwitch struct {
+	mu      sync.Mutex
+	refused map[[2]string]string
+	asked   int
+}
+
+// Asked reports how many times a worker has consulted the gate, so a test of
+// an asynchronous worker can wait until its refusal has been seen.
+func (s *TenantSwitch) Asked() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.asked
+}
+
+// Refuse makes the tenant's background work refused with the given code.
+func (s *TenantSwitch) Refuse(org, workspace, code string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.refused == nil {
+		s.refused = map[[2]string]string{}
+	}
+	s.refused[[2]string{org, workspace}] = code
+}
+
+// Allow lets the tenant's background work run again.
+func (s *TenantSwitch) Allow(org, workspace string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.refused, [2]string{org, workspace})
+}
+
+// Runnable implements the gate background workers consult.
+func (s *TenantSwitch) Runnable(_ context.Context, org, workspace string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.asked++
+	if code, refused := s.refused[[2]string{org, workspace}]; refused {
+		return tenantRefusal(code)
+	}
+	return nil
+}
+
+type tenantRefusal string
+
+func (r tenantRefusal) Error() string       { return "tenant refused: " + string(r) }
+func (r tenantRefusal) RefusalCode() string { return string(r) }

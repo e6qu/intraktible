@@ -15,14 +15,29 @@ import (
 
 // APIKeysHandler exposes admin-only management for durable API tokens.
 type APIKeysHandler struct {
-	keys *auth.StoreAPIKeys
-	log  eventlog.Log
+	keys    *auth.StoreAPIKeys
+	log     eventlog.Log
+	entitle KeyEntitlement
+}
+
+// KeyEntitlement reports whether an issuer may give holder a key with a role:
+// nil when the issuer administers the holder's workspace and the holder's
+// membership there grants at least that role. A key is a credential of a
+// member, never a way around the membership record.
+type KeyEntitlement func(ctx context.Context, issuer KeyIssuer, holder identity.Identity, role auth.Role) error
+
+// KeyIssuer is the caller issuing a key.
+type KeyIssuer struct {
+	Identity identity.Identity
+	// Platform marks the deployment's operator.
+	Platform bool
 }
 
 // NewAPIKeysHandler returns the HTTP shell for managed API tokens. The log
-// receives a token-lifecycle audit event on each create/revoke.
-func NewAPIKeysHandler(keys *auth.StoreAPIKeys, log eventlog.Log) *APIKeysHandler {
-	return &APIKeysHandler{keys: keys, log: log}
+// receives a token-lifecycle audit event on each create/revoke; entitle
+// decides whether the actor a new key names may hold it.
+func NewAPIKeysHandler(keys *auth.StoreAPIKeys, log eventlog.Log, entitle KeyEntitlement) *APIKeysHandler {
+	return &APIKeysHandler{keys: keys, log: log, entitle: entitle}
 }
 
 // Routes registers managed API-token endpoints.
@@ -34,8 +49,11 @@ func (h *APIKeysHandler) Routes(mux *http.ServeMux) {
 }
 
 type createAPIKeyRequest struct {
-	Name      string     `json:"name"`
-	Actor     string     `json:"actor"`
+	Name  string `json:"name"`
+	Actor string `json:"actor"`
+	// Workspace is the workspace of the caller's organization the key acts in.
+	// Empty means the caller's own.
+	Workspace string     `json:"workspace,omitempty"`
 	Scope     auth.Scope `json:"scope,omitempty"`
 	Role      auth.Role  `json:"role"`
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
@@ -85,13 +103,19 @@ func (h *APIKeysHandler) create(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusForbidden, fmt.Errorf("cannot create a key with role %q exceeding your own", req.Role))
 		return
 	}
+	holder := identity.Identity{Org: id.Org, Workspace: id.Workspace, Actor: req.Actor}
+	if req.Workspace != "" {
+		holder.Workspace = req.Workspace
+	}
+	principal, _ := PrincipalOf(r.Context())
+	issuer := KeyIssuer{Identity: id, Platform: principal.Platform}
+	if err := h.entitle(r.Context(), issuer, holder, req.Role); err != nil {
+		Error(w, http.StatusConflict, err)
+		return
+	}
 	key, secret, err := h.keys.Create(r.Context(), auth.ManagedAPIKey{
-		Name: req.Name,
-		Identity: identity.Identity{
-			Org:       id.Org,
-			Workspace: id.Workspace,
-			Actor:     req.Actor,
-		},
+		Name:      req.Name,
+		Identity:  holder,
 		Scope:     req.Scope,
 		Role:      req.Role,
 		ExpiresAt: req.ExpiresAt,

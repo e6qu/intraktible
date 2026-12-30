@@ -17,7 +17,8 @@ import (
 // every tenant on purpose, and why. Anything else that reads the whole log, or a
 // whole stream, must narrow it to the caller's organization and workspace.
 var crossTenantReads = map[string]string{
-	"tenancy/command.readTenancyStream": "the control plane folds organizations themselves, which no tenant contains",
+	"tenancy/command.fold": "the control plane folds organizations themselves, which no tenant contains: " +
+		"an operator's command about another organization is recorded under the operator's own",
 	"decision-engine/command.RecoverInterrupted": "recovery cannot know which tenant holds an interrupted decision; " +
 		"collectDecisionGenerations keys every generation by organization and workspace",
 }

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Package command implements tenancy lifecycle validation and event emission.
+// Package command validates tenancy lifecycle commands and emits their events.
 package command
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"sync"
 	"time"
 
@@ -16,6 +16,9 @@ import (
 	"github.com/e6qu/intraktible/tenancy/domain"
 	"github.com/e6qu/intraktible/tenancy/events"
 )
+
+// ErrExists reports that the thing a command would create is already there.
+var ErrExists = errors.New("tenancy: already exists")
 
 // Handler validates and emits tenancy lifecycle events.
 type Handler struct {
@@ -35,250 +38,8 @@ func (h *Handler) WithNow(now func() time.Time) *Handler {
 	return h
 }
 
-// readTenancyStream reads all tenancy lifecycle events. Tenancy metadata is
-// cross-tenant (it describes organizations themselves), so it selects by stream
-// rather than by a single org/workspace -- which is exactly ReadStream. It used
-// to read the full log and filter here, paying for every event in the
-// leader-claim stream that dominates it.
-func (h *Handler) readTenancyStream(ctx context.Context) ([]eventlog.Envelope, error) {
-	return h.log.ReadStream(ctx, events.StreamTenancy, 0)
-}
-
-// orgState folds one organization's lifecycle.
-type orgState struct {
-	org      domain.Organization
-	exists   bool
-	deleted  bool
-	config   domain.OrganizationConfig
-	created  time.Time
-	modified time.Time
-}
-
-// workspaceState folds one workspace's lifecycle.
-type workspaceState struct {
-	exists   bool
-	deleted  bool
-	display  string
-	config   domain.WorkspaceConfig
-	status   domain.WorkspaceStatus
-	created  time.Time
-	modified time.Time
-}
-
-// membershipState folds one membership grant.
-type membershipState struct {
-	exists  bool
-	role    domain.MembershipRole
-	status  domain.MembershipStatus
-	removed bool
-}
-
-// foldOrgs folds the tenancy stream into all organization states keyed by org key.
-func (h *Handler) foldOrgs(ctx context.Context) (map[string]*orgState, error) {
-	envelopes, err := h.readTenancyStream(ctx)
-	if err != nil {
-		return nil, err
-	}
-	orgs := make(map[string]*orgState)
-	for _, e := range envelopes {
-		switch e.Type {
-		case events.TypeOrganizationCreated:
-			var p events.OrganizationCreated
-			if err := decode(e, &p); err != nil {
-				return nil, err
-			}
-			orgs[p.OrgKey] = &orgState{
-				exists: true, config: p.Config, created: e.Time, modified: e.Time,
-				org: domain.Organization{
-					Key: p.OrgKey, Display: p.Display, Status: domain.OrganizationActive,
-					Config: p.Config, Created: e.Time, Modified: e.Time,
-				},
-			}
-		case events.TypeOrganizationConfigured:
-			var p events.OrganizationConfigured
-			if err := decode(e, &p); err != nil {
-				return nil, err
-			}
-			if st, ok := orgs[p.OrgKey]; ok && !st.deleted {
-				st.config = p.Config
-				st.org.Config = p.Config
-				st.org.Modified = e.Time
-				st.modified = e.Time
-			}
-		case events.TypeOrganizationSuspended:
-			var p events.OrganizationSuspended
-			if err := decode(e, &p); err != nil {
-				return nil, err
-			}
-			if st, ok := orgs[p.OrgKey]; ok && !st.deleted {
-				st.org.Status = domain.OrganizationSuspended
-				st.org.Modified = e.Time
-			}
-		case events.TypeOrganizationResumed:
-			var p events.OrganizationResumed
-			if err := decode(e, &p); err != nil {
-				return nil, err
-			}
-			if st, ok := orgs[p.OrgKey]; ok && !st.deleted {
-				st.org.Status = domain.OrganizationActive
-				st.org.Modified = e.Time
-			}
-		case events.TypeOrganizationDeleted:
-			var p events.OrganizationDeleted
-			if err := decode(e, &p); err != nil {
-				return nil, err
-			}
-			if st, ok := orgs[p.OrgKey]; ok {
-				st.deleted = true
-				st.org.Status = domain.OrganizationDeleted
-				deletedAt := e.Time
-				st.org.Deleted = &deletedAt
-			}
-		}
-	}
-	return orgs, nil
-}
-
-// foldWorkspaces folds the tenancy stream into all workspace states of one org,
-// keyed by workspace key.
-func (h *Handler) foldWorkspaces(ctx context.Context, orgKey string) (map[string]*workspaceState, error) {
-	envelopes, err := h.readTenancyStream(ctx)
-	if err != nil {
-		return nil, err
-	}
-	spaces := make(map[string]*workspaceState)
-	for _, e := range envelopes {
-		switch e.Type {
-		case events.TypeWorkspaceCreated:
-			var p events.WorkspaceCreated
-			if err := decode(e, &p); err != nil {
-				return nil, err
-			}
-			if p.OrgKey != orgKey {
-				continue
-			}
-			spaces[p.Key] = &workspaceState{
-				exists: true, display: p.Display, config: p.Config,
-				status: domain.WorkspaceActive, created: e.Time, modified: e.Time,
-			}
-		case events.TypeWorkspaceConfigured:
-			var p events.WorkspaceConfigured
-			if err := decode(e, &p); err != nil {
-				return nil, err
-			}
-			if p.OrgKey != orgKey {
-				continue
-			}
-			if st, ok := spaces[p.Key]; ok && !st.deleted {
-				st.config = p.Config
-				st.modified = e.Time
-			}
-		case events.TypeWorkspaceSuspended:
-			var p events.WorkspaceSuspended
-			if err := decode(e, &p); err != nil {
-				return nil, err
-			}
-			if p.OrgKey != orgKey {
-				continue
-			}
-			if st, ok := spaces[p.Key]; ok && !st.deleted {
-				st.status = domain.WorkspaceSuspended
-				st.modified = e.Time
-			}
-		case events.TypeWorkspaceResumed:
-			var p events.WorkspaceResumed
-			if err := decode(e, &p); err != nil {
-				return nil, err
-			}
-			if p.OrgKey != orgKey {
-				continue
-			}
-			if st, ok := spaces[p.Key]; ok && !st.deleted {
-				st.status = domain.WorkspaceActive
-				st.modified = e.Time
-			}
-		case events.TypeWorkspaceDeleted:
-			var p events.WorkspaceDeleted
-			if err := decode(e, &p); err != nil {
-				return nil, err
-			}
-			if p.OrgKey != orgKey {
-				continue
-			}
-			if st, ok := spaces[p.Key]; ok {
-				st.deleted = true
-				st.status = domain.WorkspaceDeleted
-			}
-		}
-	}
-	return spaces, nil
-}
-
-// foldMemberships folds one workspace's memberships keyed by actor.
-func (h *Handler) foldMemberships(
-	ctx context.Context,
-	orgKey, workspace string,
-) (map[string]*membershipState, error) {
-	envelopes, err := h.readTenancyStream(ctx)
-	if err != nil {
-		return nil, err
-	}
-	members := make(map[string]*membershipState)
-	for _, e := range envelopes {
-		switch e.Type {
-		case events.TypeMembershipGranted:
-			var p events.MembershipGranted
-			if err := decode(e, &p); err != nil {
-				return nil, err
-			}
-			if p.OrgKey != orgKey || p.Workspace != workspace {
-				continue
-			}
-			members[p.Actor] = &membershipState{
-				exists: true, role: p.Role, status: domain.MembershipActive,
-			}
-		case events.TypeMembershipRevoked:
-			var p events.MembershipRevoked
-			if err := decode(e, &p); err != nil {
-				return nil, err
-			}
-			if p.OrgKey != orgKey || p.Workspace != workspace {
-				continue
-			}
-			if st, ok := members[p.Actor]; ok {
-				st.status = domain.MembershipRemoved
-				st.removed = true
-			}
-		case events.TypeMembershipSuspended:
-			var p events.MembershipSuspended
-			if err := decode(e, &p); err != nil {
-				return nil, err
-			}
-			if p.OrgKey != orgKey || p.Workspace != workspace {
-				continue
-			}
-			if st, ok := members[p.Actor]; ok && !st.removed {
-				st.status = domain.MembershipSuspended
-			}
-		case events.TypeMembershipResumed:
-			var p events.MembershipResumed
-			if err := decode(e, &p); err != nil {
-				return nil, err
-			}
-			if p.OrgKey != orgKey || p.Workspace != workspace {
-				continue
-			}
-			if st, ok := members[p.Actor]; ok && !st.removed {
-				st.status = domain.MembershipActive
-			}
-		}
-	}
-	return members, nil
-}
-
-// CreateOrganization creates a new organization. Only a platform principal may
-// create organizations; the org is created active with a default "main" workspace
-// and the named actor granted admin membership in it.
+// CreateOrganization creates an organization with its main workspace and the
+// named actor as that workspace's administrator.
 func (h *Handler) CreateOrganization(
 	ctx context.Context,
 	by identity.Identity,
@@ -286,62 +47,46 @@ func (h *Handler) CreateOrganization(
 	config domain.OrganizationConfig,
 	adminActor string,
 ) (eventlog.Envelope, error) {
-	if _, err := domain.NewOrganization(key, display, config, by.Actor); err != nil {
+	if err := domain.ValidateOrganization(key, display, config); err != nil {
 		return eventlog.Envelope{}, err
 	}
-	if adminActor == "" {
-		return eventlog.Envelope{}, errors.New("tenancy: an initial admin actor is required")
+	if err := domain.ValidateActor(adminActor); err != nil {
+		return eventlog.Envelope{}, fmt.Errorf("tenancy: the initial administrator: %w", err)
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	orgs, err := h.foldOrgs(ctx)
+	s, err := h.fold(ctx)
 	if err != nil {
 		return eventlog.Envelope{}, err
 	}
-	if _, exists := orgs[key]; exists {
-		return eventlog.Envelope{}, fmt.Errorf("tenancy: organization %q already exists", key)
+	if _, exists := s.orgs[key]; exists {
+		// A key is never reused: the log still holds everything recorded under it.
+		return eventlog.Envelope{}, fmt.Errorf("organization %q: %w", key, ErrExists)
 	}
-	if _, err := h.appendUnique(ctx, by, events.TypeOrganizationCreated, events.OrganizationCreated{
-		OrgKey: key, Display: display, Config: config, CreatedBy: by.Actor,
-	}, "tenancy.org.create\x00"+key); err != nil {
-		return eventlog.Envelope{}, err
-	}
-	// Every org starts with a "main" workspace and an admin member in it.
-	if _, err := h.appendUnique(ctx, by, events.TypeWorkspaceCreated, events.WorkspaceCreated{
-		OrgKey: key, Key: "main", Display: "Main workspace",
-		Config: domain.WorkspaceConfig{}, CreatedBy: by.Actor,
-	}, "tenancy.workspace.create\x00"+key+"\x00main"); err != nil {
-		return eventlog.Envelope{}, err
-	}
-	return h.appendUnique(ctx, by, events.TypeMembershipGranted, events.MembershipGranted{
-		OrgKey: key, Workspace: "main", Actor: adminActor,
-		Role: domain.MembershipAdmin, GrantedBy: by.Actor,
-	}, "tenancy.membership.grant\x00"+key+"\x00main\x00"+adminActor)
+	return h.append(ctx, by, events.TypeOrganizationCreated, events.OrganizationCreated{
+		OrgKey: key, Display: display, Config: config, CreatedBy: by.Actor, AdminActor: adminActor,
+	}, orgClaim(key, 0))
 }
 
-// ConfigureOrganization updates an organization's config.
+// ConfigureOrganization replaces an organization's quotas.
 func (h *Handler) ConfigureOrganization(
 	ctx context.Context,
 	by identity.Identity,
 	key string,
 	config domain.OrganizationConfig,
 ) (eventlog.Envelope, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	orgs, err := h.foldOrgs(ctx)
-	if err != nil {
+	if err := config.Validate(); err != nil {
 		return eventlog.Envelope{}, err
 	}
-	st, exists := orgs[key]
-	if !exists || st.deleted {
-		return eventlog.Envelope{}, fmt.Errorf("tenancy: organization %q is not active", key)
-	}
-	return h.appendUnique(ctx, by, events.TypeOrganizationConfigured, events.OrganizationConfigured{
-		OrgKey: key, Config: config, ChangedBy: by.Actor,
-	}, "")
+	return h.organization(ctx, key, func(o *orgState) (string, any, error) {
+		return events.TypeOrganizationConfigured, events.OrganizationConfigured{
+			OrgKey: key, Config: config, ChangedBy: by.Actor,
+		}, nil
+	}, by)
 }
 
-// SuspendOrganization suspends an organization.
+// SuspendOrganization suspends an organization: every request and every
+// background job for its workspaces is refused until it is resumed.
 func (h *Handler) SuspendOrganization(
 	ctx context.Context,
 	by identity.Identity,
@@ -350,22 +95,14 @@ func (h *Handler) SuspendOrganization(
 	if reason == "" {
 		return eventlog.Envelope{}, errors.New("tenancy: suspension reason is required")
 	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	orgs, err := h.foldOrgs(ctx)
-	if err != nil {
-		return eventlog.Envelope{}, err
-	}
-	st, exists := orgs[key]
-	if !exists || st.deleted {
-		return eventlog.Envelope{}, fmt.Errorf("tenancy: organization %q is not active", key)
-	}
-	if st.org.Status == domain.OrganizationSuspended {
-		return eventlog.Envelope{}, fmt.Errorf("tenancy: organization %q is already suspended", key)
-	}
-	return h.appendUnique(ctx, by, events.TypeOrganizationSuspended, events.OrganizationSuspended{
-		OrgKey: key, Reason: reason, SuspendedBy: by.Actor,
-	}, "")
+	return h.organization(ctx, key, func(o *orgState) (string, any, error) {
+		if o.status == domain.OrganizationSuspended {
+			return "", nil, fmt.Errorf("tenancy: organization %q is already suspended", key)
+		}
+		return events.TypeOrganizationSuspended, events.OrganizationSuspended{
+			OrgKey: key, Reason: reason, SuspendedBy: by.Actor,
+		}, nil
+	}, by)
 }
 
 // ResumeOrganization resumes a suspended organization.
@@ -374,26 +111,18 @@ func (h *Handler) ResumeOrganization(
 	by identity.Identity,
 	key string,
 ) (eventlog.Envelope, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	orgs, err := h.foldOrgs(ctx)
-	if err != nil {
-		return eventlog.Envelope{}, err
-	}
-	st, exists := orgs[key]
-	if !exists || st.deleted {
-		return eventlog.Envelope{}, fmt.Errorf("tenancy: organization %q is not active", key)
-	}
-	if st.org.Status != domain.OrganizationSuspended {
-		return eventlog.Envelope{}, fmt.Errorf("tenancy: organization %q is not suspended", key)
-	}
-	return h.appendUnique(ctx, by, events.TypeOrganizationResumed, events.OrganizationResumed{
-		OrgKey: key, ResumedBy: by.Actor,
-	}, "")
+	return h.organization(ctx, key, func(o *orgState) (string, any, error) {
+		if o.status != domain.OrganizationSuspended {
+			return "", nil, fmt.Errorf("tenancy: organization %q is not suspended", key)
+		}
+		return events.TypeOrganizationResumed, events.OrganizationResumed{
+			OrgKey: key, ResumedBy: by.Actor,
+		}, nil
+	}, by)
 }
 
-// DeleteOrganization deletes an organization. Deletion is blocked while the org
-// still has active workspaces other than the default "main".
+// DeleteOrganization deletes an organization whose workspaces are all deleted.
+// Deletion ends access for good; it does not erase what the log recorded.
 func (h *Handler) DeleteOrganization(
 	ctx context.Context,
 	by identity.Identity,
@@ -404,90 +133,104 @@ func (h *Handler) DeleteOrganization(
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	orgs, err := h.foldOrgs(ctx)
+	s, err := h.fold(ctx)
 	if err != nil {
 		return eventlog.Envelope{}, err
 	}
-	st, exists := orgs[key]
-	if !exists || st.deleted {
-		return eventlog.Envelope{}, fmt.Errorf("tenancy: organization %q is not active", key)
-	}
-	spaces, err := h.foldWorkspaces(ctx, key)
+	o, err := liveOrg(s, key)
 	if err != nil {
 		return eventlog.Envelope{}, err
 	}
-	for _, ws := range spaces {
-		if !ws.deleted {
-			return eventlog.Envelope{}, fmt.Errorf(
-				"tenancy: organization %q still has an active workspace; delete or migrate them first", key,
-			)
-		}
+	if s.liveWorkspaces(key) > 0 {
+		return eventlog.Envelope{}, fmt.Errorf(
+			"tenancy: organization %q still has a workspace that is not deleted; delete its workspaces first", key,
+		)
 	}
-	return h.appendUnique(ctx, by, events.TypeOrganizationDeleted, events.OrganizationDeleted{
+	return h.append(ctx, by, events.TypeOrganizationDeleted, events.OrganizationDeleted{
 		OrgKey: key, Reason: reason, DeletedBy: by.Actor,
-	}, "tenancy.org.delete\x00"+key)
+	}, orgClaim(key, o.transitions))
 }
 
-// CreateWorkspace creates a workspace within an organization.
+// organization runs one transition against an organization that is not deleted.
+func (h *Handler) organization(
+	ctx context.Context,
+	key string,
+	decide func(*orgState) (string, any, error),
+	by identity.Identity,
+) (eventlog.Envelope, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	s, err := h.fold(ctx)
+	if err != nil {
+		return eventlog.Envelope{}, err
+	}
+	o, err := liveOrg(s, key)
+	if err != nil {
+		return eventlog.Envelope{}, err
+	}
+	typ, payload, err := decide(o)
+	if err != nil {
+		return eventlog.Envelope{}, err
+	}
+	return h.append(ctx, by, typ, payload, orgClaim(key, o.transitions))
+}
+
+// CreateWorkspace creates a workspace in an active organization.
 func (h *Handler) CreateWorkspace(
 	ctx context.Context,
 	by identity.Identity,
 	orgKey, key, display string,
 	config domain.WorkspaceConfig,
 ) (eventlog.Envelope, error) {
-	if _, err := domain.NewWorkspace(orgKey, key, display, config); err != nil {
+	if err := domain.ValidateWorkspace(orgKey, key, display, config); err != nil {
 		return eventlog.Envelope{}, err
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	orgs, err := h.foldOrgs(ctx)
+	s, err := h.fold(ctx)
 	if err != nil {
 		return eventlog.Envelope{}, err
 	}
-	st, exists := orgs[orgKey]
-	if !exists || st.deleted {
-		return eventlog.Envelope{}, fmt.Errorf("tenancy: organization %q is not active", orgKey)
+	o, err := liveOrg(s, orgKey)
+	if err != nil {
+		return eventlog.Envelope{}, err
 	}
-	if st.org.Status == domain.OrganizationSuspended {
+	if o.status == domain.OrganizationSuspended {
 		return eventlog.Envelope{}, fmt.Errorf("tenancy: organization %q is suspended", orgKey)
 	}
-	spaces, err := h.foldWorkspaces(ctx, orgKey)
-	if err != nil {
-		return eventlog.Envelope{}, err
+	if _, exists := s.workspaces[workspaceKey{orgKey, key}]; exists {
+		// A key is never reused: the log still holds everything recorded under it.
+		return eventlog.Envelope{}, fmt.Errorf("workspace %q in %q: %w", key, orgKey, ErrExists)
 	}
-	if _, exists := spaces[key]; exists {
-		return eventlog.Envelope{}, fmt.Errorf("tenancy: workspace %q already exists in %q", key, orgKey)
-	}
-	if st.config.MaxWorkspaces > 0 && len(spaces) >= st.config.MaxWorkspaces {
+	if o.config.MaxWorkspaces > 0 && s.liveWorkspaces(orgKey) >= o.config.MaxWorkspaces {
 		return eventlog.Envelope{}, fmt.Errorf(
-			"tenancy: organization %q workspace quota (%d) is exhausted", orgKey, st.config.MaxWorkspaces,
+			"tenancy: organization %q workspace quota (%d) is exhausted", orgKey, o.config.MaxWorkspaces,
 		)
 	}
-	return h.appendUnique(ctx, by, events.TypeWorkspaceCreated, events.WorkspaceCreated{
+	return h.append(ctx, by, events.TypeWorkspaceCreated, events.WorkspaceCreated{
 		OrgKey: orgKey, Key: key, Display: display, Config: config, CreatedBy: by.Actor,
-	}, "tenancy.workspace.create\x00"+orgKey+"\x00"+key)
+	}, workspaceClaim(orgKey, key, 0))
 }
 
-// ConfigureWorkspace updates a workspace's config.
+// ConfigureWorkspace replaces a workspace's quotas.
 func (h *Handler) ConfigureWorkspace(
 	ctx context.Context,
 	by identity.Identity,
 	orgKey, key string,
 	config domain.WorkspaceConfig,
 ) (eventlog.Envelope, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	spaces, err := h.activeWorkspace(ctx, orgKey, key)
-	if err != nil {
+	if err := config.Validate(); err != nil {
 		return eventlog.Envelope{}, err
 	}
-	_ = spaces
-	return h.appendUnique(ctx, by, events.TypeWorkspaceConfigured, events.WorkspaceConfigured{
-		OrgKey: orgKey, Key: key, Config: config, ChangedBy: by.Actor,
-	}, "")
+	return h.workspace(ctx, orgKey, key, func(*state, *workspaceState) (string, any, error) {
+		return events.TypeWorkspaceConfigured, events.WorkspaceConfigured{
+			OrgKey: orgKey, Key: key, Config: config, ChangedBy: by.Actor,
+		}, nil
+	}, by)
 }
 
-// SuspendWorkspace suspends a workspace.
+// SuspendWorkspace suspends a workspace: every request and every background
+// job for it is refused until it is resumed.
 func (h *Handler) SuspendWorkspace(
 	ctx context.Context,
 	by identity.Identity,
@@ -496,18 +239,14 @@ func (h *Handler) SuspendWorkspace(
 	if reason == "" {
 		return eventlog.Envelope{}, errors.New("tenancy: suspension reason is required")
 	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	spaces, err := h.activeWorkspace(ctx, orgKey, key)
-	if err != nil {
-		return eventlog.Envelope{}, err
-	}
-	if spaces.status == domain.WorkspaceSuspended {
-		return eventlog.Envelope{}, fmt.Errorf("tenancy: workspace %q is already suspended", key)
-	}
-	return h.appendUnique(ctx, by, events.TypeWorkspaceSuspended, events.WorkspaceSuspended{
-		OrgKey: orgKey, Key: key, Reason: reason, SuspendedBy: by.Actor,
-	}, "")
+	return h.workspace(ctx, orgKey, key, func(_ *state, w *workspaceState) (string, any, error) {
+		if w.status == domain.WorkspaceSuspended {
+			return "", nil, fmt.Errorf("tenancy: workspace %q is already suspended", key)
+		}
+		return events.TypeWorkspaceSuspended, events.WorkspaceSuspended{
+			OrgKey: orgKey, Key: key, Reason: reason, SuspendedBy: by.Actor,
+		}, nil
+	}, by)
 }
 
 // ResumeWorkspace resumes a suspended workspace.
@@ -516,21 +255,18 @@ func (h *Handler) ResumeWorkspace(
 	by identity.Identity,
 	orgKey, key string,
 ) (eventlog.Envelope, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	spaces, err := h.activeWorkspace(ctx, orgKey, key)
-	if err != nil {
-		return eventlog.Envelope{}, err
-	}
-	if spaces.status != domain.WorkspaceSuspended {
-		return eventlog.Envelope{}, fmt.Errorf("tenancy: workspace %q is not suspended", key)
-	}
-	return h.appendUnique(ctx, by, events.TypeWorkspaceResumed, events.WorkspaceResumed{
-		OrgKey: orgKey, Key: key, ResumedBy: by.Actor,
-	}, "")
+	return h.workspace(ctx, orgKey, key, func(_ *state, w *workspaceState) (string, any, error) {
+		if w.status != domain.WorkspaceSuspended {
+			return "", nil, fmt.Errorf("tenancy: workspace %q is not suspended", key)
+		}
+		return events.TypeWorkspaceResumed, events.WorkspaceResumed{
+			OrgKey: orgKey, Key: key, ResumedBy: by.Actor,
+		}, nil
+	}, by)
 }
 
-// DeleteWorkspace deletes a workspace.
+// DeleteWorkspace deletes a workspace. The main workspace seats the
+// organization's administrators, so it is the last one to go.
 func (h *Handler) DeleteWorkspace(
 	ctx context.Context,
 	by identity.Identity,
@@ -539,64 +275,92 @@ func (h *Handler) DeleteWorkspace(
 	if reason == "" {
 		return eventlog.Envelope{}, errors.New("tenancy: deletion reason is required")
 	}
+	return h.workspace(ctx, orgKey, key, func(s *state, _ *workspaceState) (string, any, error) {
+		if key == domain.MainWorkspace && s.liveWorkspaces(orgKey) > 1 {
+			return "", nil, fmt.Errorf(
+				"tenancy: %q seats the administrators of %q; delete its other workspaces first",
+				domain.MainWorkspace, orgKey,
+			)
+		}
+		return events.TypeWorkspaceDeleted, events.WorkspaceDeleted{
+			OrgKey: orgKey, Key: key, Reason: reason, DeletedBy: by.Actor,
+		}, nil
+	}, by)
+}
+
+// workspace runs one transition against a workspace that is not deleted, in
+// an organization that is not deleted.
+func (h *Handler) workspace(
+	ctx context.Context,
+	orgKey, key string,
+	decide func(*state, *workspaceState) (string, any, error),
+	by identity.Identity,
+) (eventlog.Envelope, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	spaces, err := h.activeWorkspace(ctx, orgKey, key)
+	s, err := h.fold(ctx)
 	if err != nil {
 		return eventlog.Envelope{}, err
 	}
-	_ = spaces
-	return h.appendUnique(ctx, by, events.TypeWorkspaceDeleted, events.WorkspaceDeleted{
-		OrgKey: orgKey, Key: key, Reason: reason, DeletedBy: by.Actor,
-	}, "tenancy.workspace.delete\x00"+orgKey+"\x00"+key)
-}
-
-// activeWorkspace folds and returns the active (non-deleted) workspace state.
-func (h *Handler) activeWorkspace(
-	ctx context.Context,
-	orgKey, key string,
-) (*workspaceState, error) {
-	spaces, err := h.foldWorkspaces(ctx, orgKey)
+	w, err := liveWorkspace(s, orgKey, key)
 	if err != nil {
-		return nil, err
+		return eventlog.Envelope{}, err
 	}
-	st, exists := spaces[key]
-	if !exists || st.deleted {
-		return nil, fmt.Errorf("tenancy: workspace %q is not active in %q", key, orgKey)
+	typ, payload, err := decide(s, w)
+	if err != nil {
+		return eventlog.Envelope{}, err
 	}
-	return st, nil
+	return h.append(ctx, by, typ, payload, workspaceClaim(orgKey, key, w.transitions))
 }
 
-// GrantMembership grants an actor a role in a workspace.
+// GrantMembership gives an actor a role in a workspace. It is how access is
+// given: a credential for an actor without an active membership is refused.
 func (h *Handler) GrantMembership(
 	ctx context.Context,
 	by identity.Identity,
 	orgKey, workspace, actor string,
 	role domain.MembershipRole,
 ) (eventlog.Envelope, error) {
-	if _, err := domain.NewMembership(orgKey, workspace, actor, role, by.Actor); err != nil {
-		return eventlog.Envelope{}, err
-	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if _, err := h.activeWorkspace(ctx, orgKey, workspace); err != nil {
-		return eventlog.Envelope{}, err
-	}
-	members, err := h.foldMemberships(ctx, orgKey, workspace)
+	s, err := h.fold(ctx)
 	if err != nil {
 		return eventlog.Envelope{}, err
 	}
-	if st, ok := members[actor]; ok && !st.removed {
-		return eventlog.Envelope{}, fmt.Errorf(
-			"tenancy: %q already has an active membership in %q/%q", actor, orgKey, workspace,
-		)
-	}
-	return h.appendUnique(ctx, by, events.TypeMembershipGranted, events.MembershipGranted{
-		OrgKey: orgKey, Workspace: workspace, Actor: actor, Role: role, GrantedBy: by.Actor,
-	}, "tenancy.membership.grant\x00"+orgKey+"\x00"+workspace+"\x00"+actor)
+	return h.grant(ctx, s, by, orgKey, workspace, actor, role, domain.SourceManual)
 }
 
-// RevokeMembership removes an actor's membership from a workspace.
+func (h *Handler) grant(
+	ctx context.Context,
+	s *state,
+	by identity.Identity,
+	orgKey, workspace, actor string,
+	role domain.MembershipRole,
+	source string,
+) (eventlog.Envelope, error) {
+	if err := domain.ValidateMembership(orgKey, workspace, actor, role); err != nil {
+		return eventlog.Envelope{}, err
+	}
+	if _, err := liveWorkspace(s, orgKey, workspace); err != nil {
+		return eventlog.Envelope{}, err
+	}
+	transitions := 0
+	if m, ok := s.members[memberKey{orgKey, workspace, actor}]; ok {
+		if m.status != domain.MembershipRemoved {
+			return eventlog.Envelope{}, fmt.Errorf(
+				"membership of %q in %q/%q: %w", actor, orgKey, workspace, ErrExists,
+			)
+		}
+		transitions = m.transitions
+	}
+	return h.append(ctx, by, events.TypeMembershipGranted, events.MembershipGranted{
+		OrgKey: orgKey, Workspace: workspace, Actor: actor, Role: role,
+		GrantedBy: by.Actor, Source: source,
+	}, memberClaim(orgKey, workspace, actor, transitions))
+}
+
+// RevokeMembership ends an actor's membership. Every credential issued to the
+// actor in that workspace stops working; a later grant restores access.
 func (h *Handler) RevokeMembership(
 	ctx context.Context,
 	by identity.Identity,
@@ -605,51 +369,365 @@ func (h *Handler) RevokeMembership(
 	if reason == "" {
 		return eventlog.Envelope{}, errors.New("tenancy: revocation reason is required")
 	}
+	return h.membership(ctx, orgKey, workspace, actor, func(s *state, m *memberState) (string, any, error) {
+		if err := keepsAnAdmin(s, m, orgKey, workspace, actor); err != nil {
+			return "", nil, err
+		}
+		return events.TypeMembershipRevoked, events.MembershipRevoked{
+			OrgKey: orgKey, Workspace: workspace, Actor: actor, RevokedBy: by.Actor, Reason: reason,
+		}, nil
+	}, by)
+}
+
+// SuspendMembership suspends an actor's membership until it is resumed.
+func (h *Handler) SuspendMembership(
+	ctx context.Context,
+	by identity.Identity,
+	orgKey, workspace, actor, reason string,
+) (eventlog.Envelope, error) {
+	if reason == "" {
+		return eventlog.Envelope{}, errors.New("tenancy: suspension reason is required")
+	}
+	return h.membership(ctx, orgKey, workspace, actor, func(s *state, m *memberState) (string, any, error) {
+		if m.status == domain.MembershipSuspended {
+			return "", nil, fmt.Errorf("tenancy: the membership of %q is already suspended", actor)
+		}
+		if err := keepsAnAdmin(s, m, orgKey, workspace, actor); err != nil {
+			return "", nil, err
+		}
+		return events.TypeMembershipSuspended, events.MembershipSuspended{
+			OrgKey: orgKey, Workspace: workspace, Actor: actor, SuspendedBy: by.Actor, Reason: reason,
+		}, nil
+	}, by)
+}
+
+// ResumeMembership resumes a suspended membership.
+func (h *Handler) ResumeMembership(
+	ctx context.Context,
+	by identity.Identity,
+	orgKey, workspace, actor string,
+) (eventlog.Envelope, error) {
+	return h.membership(ctx, orgKey, workspace, actor, func(_ *state, m *memberState) (string, any, error) {
+		if m.status != domain.MembershipSuspended {
+			return "", nil, fmt.Errorf("tenancy: the membership of %q is not suspended", actor)
+		}
+		return events.TypeMembershipResumed, events.MembershipResumed{
+			OrgKey: orgKey, Workspace: workspace, Actor: actor, ResumedBy: by.Actor,
+		}, nil
+	}, by)
+}
+
+// ChangeMembershipRole changes the role of a membership that is not revoked.
+func (h *Handler) ChangeMembershipRole(
+	ctx context.Context,
+	by identity.Identity,
+	orgKey, workspace, actor string,
+	role domain.MembershipRole,
+) (eventlog.Envelope, error) {
+	if !role.Valid() {
+		return eventlog.Envelope{}, fmt.Errorf("tenancy: invalid membership role %q", role)
+	}
+	return h.membership(ctx, orgKey, workspace, actor, func(s *state, m *memberState) (string, any, error) {
+		if m.role == role {
+			return "", nil, fmt.Errorf("tenancy: %q already has the %q role", actor, role)
+		}
+		if role != domain.MembershipAdmin {
+			if err := keepsAnAdmin(s, m, orgKey, workspace, actor); err != nil {
+				return "", nil, err
+			}
+		}
+		return events.TypeMembershipRoleChanged, events.MembershipRoleChanged{
+			OrgKey: orgKey, Workspace: workspace, Actor: actor, Role: role, ChangedBy: by.Actor,
+		}, nil
+	}, by)
+}
+
+// membership runs one transition against a membership that is not revoked.
+func (h *Handler) membership(
+	ctx context.Context,
+	orgKey, workspace, actor string,
+	decide func(*state, *memberState) (string, any, error),
+	by identity.Identity,
+) (eventlog.Envelope, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	members, err := h.foldMemberships(ctx, orgKey, workspace)
+	s, err := h.fold(ctx)
 	if err != nil {
 		return eventlog.Envelope{}, err
 	}
-	st, ok := members[actor]
-	if !ok || st.removed {
+	m, ok := s.members[memberKey{orgKey, workspace, actor}]
+	if !ok || m.status == domain.MembershipRemoved {
 		return eventlog.Envelope{}, fmt.Errorf(
-			"tenancy: %q has no active membership in %q/%q", actor, orgKey, workspace,
+			"tenancy: %q has no membership in %q/%q", actor, orgKey, workspace,
 		)
 	}
-	// Last-admin safety: refuse to remove the final active admin of a workspace.
-	if st.role == domain.MembershipAdmin {
-		admins := 0
-		for _, m := range members {
-			if m.role == domain.MembershipAdmin && !m.removed && m.status == domain.MembershipActive {
-				admins++
-			}
-		}
-		if admins <= 1 {
-			return eventlog.Envelope{}, fmt.Errorf(
-				"tenancy: %q is the last active admin of %q/%q; grant another admin first",
-				actor, orgKey, workspace,
-			)
-		}
+	typ, payload, err := decide(s, m)
+	if err != nil {
+		return eventlog.Envelope{}, err
 	}
-	return h.appendUnique(ctx, by, events.TypeMembershipRevoked, events.MembershipRevoked{
-		OrgKey: orgKey, Workspace: workspace, Actor: actor, RevokedBy: by.Actor, Reason: reason,
-	}, "tenancy.membership.revoke\x00"+orgKey+"\x00"+workspace+"\x00"+actor)
+	return h.append(ctx, by, typ, payload, memberClaim(orgKey, workspace, actor, m.transitions))
 }
 
-func (h *Handler) appendUnique(
+// keepsAnAdmin refuses a transition that would leave a workspace that is not
+// deleted without an active administrator.
+func keepsAnAdmin(s *state, m *memberState, orgKey, workspace, actor string) error {
+	if m.role != domain.MembershipAdmin || m.status != domain.MembershipActive {
+		return nil
+	}
+	if s.otherActiveAdmins(orgKey, workspace, actor) > 0 {
+		return nil
+	}
+	return fmt.Errorf(
+		"tenancy: %q is the last active admin of %q/%q; grant another admin first",
+		actor, orgKey, workspace,
+	)
+}
+
+// AdmitSignOn records what a verified sign-on through a provider grants, and
+// refuses one the tenant's state does not admit. A first sign-in is granted a
+// membership with the asserted role. A membership the same provider granted
+// follows the role the provider asserts now. A membership an administrator
+// granted, suspended, or revoked is left as the administrator set it. It
+// returns the sequence of the event it recorded, and zero when it recorded
+// none.
+func (h *Handler) AdmitSignOn(
+	ctx context.Context,
+	provider, orgKey, workspace, actor string,
+	role domain.MembershipRole,
+) (seq uint64, err error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	s, err := h.fold(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if refusal := s.tenant(orgKey, workspace).Runnable(orgKey, workspace); refusal != nil {
+		return 0, refusal
+	}
+	by := identity.Identity{Org: orgKey, Workspace: workspace, Actor: domain.SSOSource(provider)}
+	m, ok := s.members[memberKey{orgKey, workspace, actor}]
+	if !ok {
+		envelope, err := h.grant(ctx, s, by, orgKey, workspace, actor, role, domain.SSOSource(provider))
+		return envelope.Seq, err
+	}
+	if _, refusal := (domain.MemberState{Status: m.status, Role: m.role}).Admits(orgKey, workspace, actor); refusal != nil {
+		return 0, refusal
+	}
+	if m.source != domain.SSOSource(provider) || m.role == role {
+		return 0, nil
+	}
+	if role != domain.MembershipAdmin {
+		if err := keepsAnAdmin(s, m, orgKey, workspace, actor); err != nil {
+			return 0, err
+		}
+	}
+	envelope, err := h.append(ctx, by, events.TypeMembershipRoleChanged, events.MembershipRoleChanged{
+		OrgKey: orgKey, Workspace: workspace, Actor: actor, Role: role, ChangedBy: by.Actor,
+	}, memberClaim(orgKey, workspace, actor, m.transitions))
+	return envelope.Seq, err
+}
+
+// CreateSSOBinding routes one sign-on provider's users in an email domain to
+// a workspace. A provider and domain pair has one binding.
+func (h *Handler) CreateSSOBinding(
+	ctx context.Context,
+	by identity.Identity,
+	binding domain.SSOBinding,
+) (eventlog.Envelope, error) {
+	if err := binding.Validate(); err != nil {
+		return eventlog.Envelope{}, err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	s, err := h.fold(ctx)
+	if err != nil {
+		return eventlog.Envelope{}, err
+	}
+	if _, err := liveWorkspace(s, binding.OrgKey, binding.Workspace); err != nil {
+		return eventlog.Envelope{}, err
+	}
+	transitions := 0
+	if b, ok := s.bindings[bindingKey{binding.Provider, binding.Domain}]; ok {
+		if b.live {
+			return eventlog.Envelope{}, fmt.Errorf(
+				"sign-on binding of %q for %q (to %q/%q): %w",
+				binding.Provider, binding.Domain, b.binding.OrgKey, b.binding.Workspace, ErrExists,
+			)
+		}
+		transitions = b.transitions
+	}
+	return h.append(ctx, by, events.TypeSSOBindingCreated, events.SSOBindingCreated{
+		Binding: binding, CreatedBy: by.Actor,
+	}, bindingClaim(binding.Provider, binding.Domain, transitions))
+}
+
+// RemoveSSOBinding removes a sign-on binding. Memberships it granted stay
+// until an administrator revokes them.
+func (h *Handler) RemoveSSOBinding(
+	ctx context.Context,
+	by identity.Identity,
+	provider, emailDomain, reason string,
+) (eventlog.Envelope, error) {
+	if reason == "" {
+		return eventlog.Envelope{}, errors.New("tenancy: removal reason is required")
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	s, err := h.fold(ctx)
+	if err != nil {
+		return eventlog.Envelope{}, err
+	}
+	b, ok := s.bindings[bindingKey{provider, emailDomain}]
+	if !ok || !b.live {
+		return eventlog.Envelope{}, fmt.Errorf(
+			"tenancy: %q has no sign-on binding for %q", provider, emailDomain,
+		)
+	}
+	return h.append(ctx, by, events.TypeSSOBindingRemoved, events.SSOBindingRemoved{
+		Provider: provider, Domain: emailDomain, Reason: reason, RemovedBy: by.Actor,
+	}, bindingClaim(provider, emailDomain, b.transitions))
+}
+
+// Adopt registers a tenant and a membership that deployment configuration or
+// an existing credential already names, where the log does not yet hold them.
+// It creates only what was never recorded: an organization, workspace, or
+// membership that was suspended, deleted, or revoked is left as it is.
+//
+// Replicas adopt the same configuration at boot, so a claim lost to another
+// replica is expected: the adoption is read again and finds the record there.
+func (h *Handler) Adopt(
+	ctx context.Context,
+	by identity.Identity,
+	orgKey, workspace, actor string,
+	role domain.MembershipRole,
+) (adopted []string, err error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for attempt := 0; ; attempt++ {
+		adopted, err = h.adopt(ctx, by, orgKey, workspace, actor, role)
+		if !errors.Is(err, eventlog.ErrConflict) || attempt == adoptAttempts {
+			return adopted, err
+		}
+	}
+}
+
+// adoptAttempts bounds how often an adoption is read again after losing a
+// claim. Each loss means another replica recorded one of at most three
+// records, so more losses than that is not a race.
+const adoptAttempts = 3
+
+func (h *Handler) adopt(
+	ctx context.Context,
+	by identity.Identity,
+	orgKey, workspace, actor string,
+	role domain.MembershipRole,
+) (adopted []string, err error) {
+	s, err := h.fold(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := s.orgs[orgKey]; !ok {
+		if err := domain.ValidateOrganization(orgKey, orgKey, domain.OrganizationConfig{}); err != nil {
+			return nil, err
+		}
+		// The organization's main workspace needs an administrator. The adopted
+		// actor is one only when it is being adopted into that workspace as one.
+		admin := by.Actor
+		if workspace == domain.MainWorkspace && role == domain.MembershipAdmin && actor != "" {
+			admin = actor
+		}
+		if _, err := h.append(ctx, by, events.TypeOrganizationCreated, events.OrganizationCreated{
+			OrgKey: orgKey, Display: orgKey, CreatedBy: by.Actor, AdminActor: admin,
+		}, orgClaim(orgKey, 0)); err != nil {
+			return nil, err
+		}
+		adopted = append(adopted, "organization "+orgKey)
+		if s, err = h.fold(ctx); err != nil {
+			return nil, err
+		}
+	}
+	if _, ok := s.workspaces[workspaceKey{orgKey, workspace}]; !ok {
+		if err := domain.ValidateWorkspace(orgKey, workspace, workspace, domain.WorkspaceConfig{}); err != nil {
+			return nil, err
+		}
+		if _, err := h.append(ctx, by, events.TypeWorkspaceCreated, events.WorkspaceCreated{
+			OrgKey: orgKey, Key: workspace, Display: workspace, CreatedBy: by.Actor,
+		}, workspaceClaim(orgKey, workspace, 0)); err != nil {
+			return nil, err
+		}
+		adopted = append(adopted, "workspace "+orgKey+"/"+workspace)
+	}
+	if actor == "" {
+		return adopted, nil
+	}
+	if _, ok := s.members[memberKey{orgKey, workspace, actor}]; ok {
+		return adopted, nil
+	}
+	if err := domain.ValidateMembership(orgKey, workspace, actor, role); err != nil {
+		return nil, err
+	}
+	if _, err := h.append(ctx, by, events.TypeMembershipGranted, events.MembershipGranted{
+		OrgKey: orgKey, Workspace: workspace, Actor: actor, Role: role,
+		GrantedBy: by.Actor, Source: domain.SourceManual,
+	}, memberClaim(orgKey, workspace, actor, 0)); err != nil {
+		return nil, err
+	}
+	return append(adopted, "membership of "+actor+" in "+orgKey+"/"+workspace), nil
+}
+
+func liveOrg(s *state, key string) (*orgState, error) {
+	o, ok := s.orgs[key]
+	if !ok {
+		return nil, fmt.Errorf("tenancy: organization %q is not registered", key)
+	}
+	if o.status == domain.OrganizationDeleted {
+		return nil, fmt.Errorf("tenancy: organization %q is deleted", key)
+	}
+	return o, nil
+}
+
+func liveWorkspace(s *state, orgKey, key string) (*workspaceState, error) {
+	if _, err := liveOrg(s, orgKey); err != nil {
+		return nil, err
+	}
+	w, ok := s.workspaces[workspaceKey{orgKey, key}]
+	if !ok {
+		return nil, fmt.Errorf("tenancy: workspace %q is not registered in %q", key, orgKey)
+	}
+	if w.status == domain.WorkspaceDeleted {
+		return nil, fmt.Errorf("tenancy: workspace %q in %q is deleted", key, orgKey)
+	}
+	return w, nil
+}
+
+// The claims below are global rather than scoped to the caller's tenant: the
+// tenancy stream describes every tenant, and two operators in different
+// organizations must still collide when they act on the same record.
+
+func orgClaim(key string, transitions int) string {
+	return "tenancy\x00org\x00" + key + "\x00" + strconv.Itoa(transitions)
+}
+
+func workspaceClaim(org, key string, transitions int) string {
+	return "tenancy\x00workspace\x00" + org + "\x00" + key + "\x00" + strconv.Itoa(transitions)
+}
+
+func memberClaim(org, workspace, actor string, transitions int) string {
+	return "tenancy\x00member\x00" + org + "\x00" + workspace + "\x00" + actor + "\x00" + strconv.Itoa(transitions)
+}
+
+func bindingClaim(provider, emailDomain string, transitions int) string {
+	return "tenancy\x00sso\x00" + provider + "\x00" + emailDomain + "\x00" + strconv.Itoa(transitions)
+}
+
+func (h *Handler) append(
 	ctx context.Context,
 	by identity.Identity,
 	typ string,
 	payload any,
 	claim string,
 ) (eventlog.Envelope, error) {
-	return eventlog.AppendClaim(ctx, h.log, by, events.StreamTenancy, typ, h.now(), payload, claim)
-}
-
-func decode(envelope eventlog.Envelope, payload any) error {
-	if err := json.Unmarshal(envelope.Payload, payload); err != nil {
-		return fmt.Errorf("tenancy: decode %s seq %d: %w", envelope.Type, envelope.Seq, err)
-	}
-	return nil
+	return eventlog.AppendJSONUnique(
+		ctx, h.log, by.Org, by.Workspace, by.Actor, events.StreamTenancy, typ, h.now(), payload, claim,
+	)
 }

@@ -28,6 +28,7 @@ import (
 	"github.com/e6qu/intraktible/platform/eventlog"
 	"github.com/e6qu/intraktible/platform/identity"
 	"github.com/e6qu/intraktible/platform/store"
+	"github.com/e6qu/intraktible/platform/tenantgate"
 )
 
 const (
@@ -513,6 +514,7 @@ type Handler struct {
 	newID       func() string
 	mu          sync.Mutex
 	workers     sync.WaitGroup
+	tenants     *tenantgate.Checker
 }
 
 func NewHandler(log eventlog.Log, st store.Store, decide *command.DecideHandler, experimentsHandler *experiments.Handler) *Handler {
@@ -521,6 +523,15 @@ func NewHandler(log eventlog.Log, st store.Store, decide *command.DecideHandler,
 		now: func() time.Time { return time.Now().UTC() }, newID: randomID,
 	}
 }
+
+// WithTenants makes the population workers skip tenants the control plane refuses.
+func (h *Handler) WithTenants(gate tenantgate.Gate) *Handler {
+	h.tenants = tenantgate.NewChecker(gate, "population")
+	return h
+}
+
+// Gated reports whether the population workers consults the tenancy control plane.
+func (h *Handler) Gated() bool { return h.tenants.Wired() }
 
 func (h *Handler) WithNow(now func() time.Time) *Handler {
 	h.now = now

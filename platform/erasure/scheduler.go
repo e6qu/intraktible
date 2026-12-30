@@ -9,6 +9,7 @@ import (
 
 	"github.com/e6qu/intraktible/platform/identity"
 	platformscheduler "github.com/e6qu/intraktible/platform/scheduler"
+	"github.com/e6qu/intraktible/platform/tenantgate"
 )
 
 // retentionSweeper is the synthetic actor attributed to scheduler-driven retention
@@ -20,10 +21,11 @@ const retentionSweeper = "retention-sweeper"
 // with no policy (or zero days) is never swept — retention is opt-in and off by
 // default, so the timer never erases data no one asked to expire.
 type Scheduler struct {
-	vault  *Vault
-	gate   RetentionGate
-	now    func() time.Time
-	leader *platformscheduler.Leader
+	vault   *Vault
+	gate    RetentionGate
+	now     func() time.Time
+	leader  *platformscheduler.Leader
+	tenants *tenantgate.Checker
 }
 
 // NewScheduler builds a retention scheduler over the vault.
@@ -36,6 +38,15 @@ func (s *Scheduler) WithNow(now func() time.Time) *Scheduler {
 	s.now = now
 	return s
 }
+
+// WithTenants makes the sweep skip tenants the control plane refuses.
+func (s *Scheduler) WithTenants(gate tenantgate.Gate) *Scheduler {
+	s.tenants = tenantgate.NewChecker(gate, "data_retention")
+	return s
+}
+
+// Gated reports whether the sweep consults the tenancy control plane.
+func (s *Scheduler) Gated() bool { return s.tenants.Wired() }
 
 // WithLeader elects one leader per sweep epoch across redundant replicas.
 func (s *Scheduler) WithLeader(ldr *platformscheduler.Leader) *Scheduler {
@@ -68,6 +79,13 @@ func (s *Scheduler) Tick(ctx context.Context) (TickSummary, error) {
 	var sum TickSummary
 	for _, p := range policies {
 		if p.RetentionDays <= 0 {
+			continue
+		}
+		runnable, err := s.tenants.Run(ctx, p.Org, p.Workspace)
+		if err != nil {
+			return sum, err
+		}
+		if !runnable {
 			continue
 		}
 		id := identity.Identity{Org: p.Org, Workspace: p.Workspace, Actor: retentionSweeper}

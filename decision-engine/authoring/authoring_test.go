@@ -21,6 +21,7 @@ import (
 	"github.com/e6qu/intraktible/platform/privacy"
 	"github.com/e6qu/intraktible/platform/projection"
 	"github.com/e6qu/intraktible/platform/store"
+	"github.com/e6qu/intraktible/platform/testutil"
 )
 
 func TestCanonicalFlowIsByteStableAndImportIsIdempotent(t *testing.T) {
@@ -887,7 +888,19 @@ func TestSchedulerRemindsReviewersAndArchivesOnlyUnprotectedStaleDrafts(t *testi
 	}
 
 	now = now.Add(91 * 24 * time.Hour)
-	scheduler := NewScheduler(handler, st).WithNow(clock)
+	tenants := &testutil.TenantSwitch{}
+	scheduler := NewScheduler(handler, st).WithNow(clock).WithTenants(tenants)
+	// A suspended workspace's reviewers are not reminded and its stale drafts
+	// are left alone.
+	tenants.Refuse(id.Org, id.Workspace, "workspace_suspended")
+	held, err := scheduler.Tick(ctx)
+	if err != nil {
+		t.Fatalf("suspended scheduler tick: %v", err)
+	}
+	if held.Reminders != 0 || held.Archived != 0 {
+		t.Fatalf("a suspended workspace was swept: %+v", held)
+	}
+	tenants.Allow(id.Org, id.Workspace)
 	summary, err := scheduler.Tick(ctx)
 	if err != nil {
 		t.Fatalf("scheduler tick: %v", err)

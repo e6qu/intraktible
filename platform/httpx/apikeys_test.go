@@ -26,7 +26,7 @@ func TestManagedAPIKeysCreateUseRevoke(t *testing.T) {
 	keyring.Add("admin-key", auth.APIKey{ID: "admin", Identity: adminID, Scope: auth.ScopeAll, Role: auth.RoleAdmin})
 
 	api := http.NewServeMux()
-	httpx.NewAPIKeysHandler(keys, log).Routes(api)
+	httpx.NewAPIKeysHandler(keys, log, entitled).Routes(api)
 	api.HandleFunc("GET /v1/me", httpx.MeHandler())
 	handler := httpx.Chain(api, httpx.Authenticate(keyring, sessions), httpx.Authorize)
 
@@ -162,7 +162,7 @@ func TestManagedAPIKeysScopeCeiling(t *testing.T) {
 	keyring.Add("sandbox-admin", auth.APIKey{ID: "sbx", Identity: id, Scope: auth.Sandbox, Role: auth.RoleAdmin})
 
 	api := http.NewServeMux()
-	httpx.NewAPIKeysHandler(keys, log).Routes(api)
+	httpx.NewAPIKeysHandler(keys, log, entitled).Routes(api)
 	handler := httpx.Chain(api, httpx.Authenticate(keyring, sessions), httpx.Authorize)
 
 	do := func(key, method, path, body string) *httptest.ResponseRecorder {

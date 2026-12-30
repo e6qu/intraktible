@@ -130,6 +130,10 @@ func parseIDPMetadata(data []byte) (*saml.EntityDescriptor, error) {
 // Name is the provider's identifier (used in URLs).
 func (a *SAMLAuthenticator) Name() string { return a.cfg.Name }
 
+// Tenant returns the organization and workspace this provider's configuration
+// places its users in.
+func (a *SAMLAuthenticator) Tenant() (org, workspace string) { return a.cfg.Org, a.cfg.Workspace }
+
 // AuthnRequest returns the IdP redirect URL for an SP-initiated login plus the
 // AuthnRequest ID, which the ACS validates as the response's InResponseTo.
 func (a *SAMLAuthenticator) AuthnRequest(relayState string) (redirectURL, requestID string, err error) {
@@ -153,7 +157,10 @@ func (a *SAMLAuthenticator) Metadata() ([]byte, error) {
 // SAMLLogin is a verified assertion mapped to an identity + role.
 type SAMLLogin struct {
 	Identity identity.Identity
-	Role     Role
+	// Role is the highest role a group maps to, or the provider's default when
+	// none does. GroupRole is the former alone, empty when no group matched.
+	Role      Role
+	GroupRole Role
 }
 
 // ParseACS validates the SAMLResponse in req (signature via the IdP cert,
@@ -191,15 +198,20 @@ func mapSAMLAssertion(cfg SAMLConfig, assertion *saml.Assertion) SAMLLogin {
 	if email == "" && assertion.Subject != nil && assertion.Subject.NameID != nil {
 		email = assertion.Subject.NameID.Value
 	}
-	role := cfg.DefaultRole
+	var groupRole Role
 	for _, g := range attrValues(assertion, cfg.GroupsAttribute) {
-		if r, ok := cfg.GroupRoles[g]; ok && r.Rank() > role.Rank() {
-			role = r
+		if r, ok := cfg.GroupRoles[g]; ok && r.Rank() > groupRole.Rank() {
+			groupRole = r
 		}
 	}
+	role := cfg.DefaultRole
+	if groupRole.Rank() > role.Rank() {
+		role = groupRole
+	}
 	return SAMLLogin{
-		Identity: identity.Identity{Org: cfg.Org, Workspace: cfg.Workspace, Actor: email},
-		Role:     role,
+		Identity:  identity.Identity{Org: cfg.Org, Workspace: cfg.Workspace, Actor: email},
+		Role:      role,
+		GroupRole: groupRole,
 	}
 }
 

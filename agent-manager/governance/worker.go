@@ -139,6 +139,16 @@ func (s *Service) RecoverAssists(ctx context.Context) (int, error) {
 	}
 	offered := 0
 	for resource := range candidates {
+		// A refused tenant's assists stay where they are: not offered, not
+		// expired, and looked at again on the next scan.
+		runnable, err := s.tenants.Run(ctx, resource.org, resource.workspace)
+		if err != nil {
+			return offered, err
+		}
+		if !runnable {
+			s.activeAssists[resource] = true
+			continue
+		}
 		requester, known := s.assistOwners[resource]
 		if !known {
 			return offered, fmt.Errorf(
@@ -268,6 +278,15 @@ func (s *Service) assistWorker(ctx context.Context) {
 
 func (s *Service) processAssist(ctx context.Context, job assistJob) {
 	healthKey := assistWorkerHealth(job.assistID)
+	// The tenant may have been refused since the assist was offered.
+	runnable, err := s.tenants.Run(ctx, job.id.Org, job.id.Workspace)
+	if err != nil {
+		s.reportWorker(healthKey, err)
+		return
+	}
+	if !runnable {
+		return
+	}
 	workerID := job.id
 	workerID.Actor = assistWorkerActor
 	claim, _, err := s.cmd.ClaimAssist(

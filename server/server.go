@@ -103,6 +103,7 @@ import (
 	"github.com/e6qu/intraktible/reconsideration"
 	"github.com/e6qu/intraktible/registers"
 	"github.com/e6qu/intraktible/retention"
+	tenancyaccess "github.com/e6qu/intraktible/tenancy/access"
 	tenancycmd "github.com/e6qu/intraktible/tenancy/command"
 	tenancydomain "github.com/e6qu/intraktible/tenancy/domain"
 	tenancyprojection "github.com/e6qu/intraktible/tenancy/projection"
@@ -283,7 +284,13 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 	sessions := auth.NewStoreSessions(st).WithNow(now)
 	apiKeys := auth.NewStoreAPIKeys(st).WithNow(now)
 	keyring.UseResolver(apiKeys)
-	if seedDevKey(keyring, cfg.DevAPIKey, cfg.StoreKind) {
+	// The tenancy control plane is the authority for who may act where. Its
+	// directory is what the request chain, sign-on, and every background worker
+	// consult, so it exists before any of them is built.
+	tenancyHandler := tenancycmd.NewHandler(log).WithNow(now)
+	tenants := tenancyaccess.NewDirectory(st)
+	devKeySeeded := seedDevKey(keyring, cfg.DevAPIKey, cfg.StoreKind)
+	if devKeySeeded {
 		slog.Warn("seeded dev API key (in-memory store, local dev only)", "scope", auth.ScopeAll, "role", auth.RoleAdmin)
 	} else if cfg.DevAPIKey != "" {
 		slog.Warn("ignoring --dev-api-key: a durable store does not seed the well-known dev key; issue a managed API key instead", "store", cfg.StoreKind)
@@ -368,7 +375,7 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 	// (crypto-shred subjects past their window, skipping legal holds). Opt-in and off
 	// by default — a tenant with no policy is never swept.
 	legalRetention := retentionGate{store: st, now: now}
-	retentionScheduler := erasure.NewScheduler(erasureVault).WithNow(now).WithRetentionGate(legalRetention)
+	retentionScheduler := erasure.NewScheduler(erasureVault).WithNow(now).WithRetentionGate(legalRetention).WithTenants(tenants)
 	// The leader handle shared by every timed sweep: epoch-based leader/work
 	// claims let redundant scheduler replicas run concurrently with exactly one
 	// tick per epoch across the fleet (no deployment-enforced singleton needed).
@@ -406,6 +413,7 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 		modelingOptions := []modelingservice.Option{
 			modelingservice.WithNow(now),
 			modelingservice.WithContentSealer(erasureVault),
+			modelingservice.WithTenants(tenants),
 		}
 		if artifactSigningKey != nil {
 			modelingOptions = append(
@@ -425,7 +433,7 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 		modelingService = modelingservice.New(
 			modelingHandler, st, modelingOptions...,
 		)
-		modelingScheduler = modelingservice.NewScheduler(modelingHandler, st).WithNow(now).WithLeader(schedulerLeader)
+		modelingScheduler = modelingservice.NewScheduler(modelingHandler, st).WithNow(now).WithLeader(schedulerLeader).WithTenants(tenants)
 		modelingService.Routes(api)
 	}
 	if enabled(cfg.Modules, "case-manager") || enabled(cfg.Modules, "agent-manager") {
@@ -442,6 +450,7 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 	dispatcher := notify.NewDispatcher(log, st, egress.Client(15*time.Second)).
 		WithNow(now).
 		WithLeader(schedulerLeader).
+		WithTenants(tenants).
 		WithSource(fairlending.DeliveryKindNotice, fairlending.NoticeSource(st))
 	if enabled(cfg.Modules, "decision-engine") {
 		experimentHandler := experiments.NewHandler(log, st).WithNow(now)
@@ -451,6 +460,7 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 		// not running / nothing is defined).
 		decideOpts := []enginecmd.DecideOption{
 			enginecmd.WithNow(now),
+			enginecmd.WithTenants(tenants),
 			enginecmd.WithFeatures(features.Provider{Store: st}),
 			enginecmd.WithConnectors(fetchGateway.Decisions()),
 			enginecmd.WithAgents(agents.Provider{Store: st, Registry: aiRegistry, Tools: toolbox}),
@@ -505,13 +515,13 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 		packsservice.New(
 			packscmd.NewHandler(log, authoringHandler, packTrust, firstPartyPacks).WithNow(now), firstPartyPacks, st,
 		).Routes(api)
-		authoringScheduler = authoring.NewScheduler(authoringHandler, st).WithNow(now).WithLeader(schedulerLeader)
+		authoringScheduler = authoring.NewScheduler(authoringHandler, st).WithNow(now).WithLeader(schedulerLeader).WithTenants(tenants)
 		experiments.New(experimentHandler, st, engineCmd).Routes(api)
-		experimentScheduler = experiments.NewScheduler(experimentHandler, st).WithNow(now).WithLeader(schedulerLeader)
+		experimentScheduler = experiments.NewScheduler(experimentHandler, st).WithNow(now).WithLeader(schedulerLeader).WithTenants(tenants)
 		outcomes.New(outcomes.NewHandler(log, st).WithNow(now), st).Routes(api)
-		populationHandler = population.NewHandler(log, st, decide, experimentHandler).WithNow(now)
+		populationHandler = population.NewHandler(log, st, decide, experimentHandler).WithNow(now).WithTenants(tenants)
 		population.New(populationHandler, st).WithNow(now).Routes(api)
-		populationScheduler = population.NewScheduler(log, st).WithNow(now).WithLeader(schedulerLeader)
+		populationScheduler = population.NewScheduler(log, st).WithNow(now).WithLeader(schedulerLeader).WithTenants(tenants)
 		// Policies are the operational disposition layer over flows (auto-approve/
 		// decline/refer); a first-class artifact alongside the flow registry.
 		policy.New(policy.NewHandler(log).WithNow(now), st).Routes(api)
@@ -524,7 +534,7 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 		// rate, automation rate, latency, volume); a check pushes firing rules to webhooks.
 		monCmd := monitor.NewHandler(log).WithNow(now)
 		monitor.New(monCmd, st, notifier).WithNow(now).Routes(api)
-		monitorScheduler = monitor.NewScheduler(st, monCmd, notifier).WithNow(now).WithLeader(schedulerLeader)
+		monitorScheduler = monitor.NewScheduler(st, monCmd, notifier).WithNow(now).WithLeader(schedulerLeader).WithTenants(tenants)
 		// Model drift: the same scheduler cadence sweeps every model's PSI vs its
 		// configured threshold and pushes the firing edge to webhooks. The window is
 		// cumulative by default; INTRAKTIBLE_MODEL_DRIFT_WINDOW (days) narrows it to a
@@ -533,10 +543,10 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 		if err != nil {
 			return nil, err
 		}
-		driftScheduler = enginemodels.NewScheduler(st, engineCmd, notifier, windowDays).WithNow(now).WithLeader(schedulerLeader)
+		driftScheduler = enginemodels.NewScheduler(st, engineCmd, notifier, windowDays).WithNow(now).WithLeader(schedulerLeader).WithTenants(tenants)
 		// Deploy scheduler: activates due scheduled deploys and reverts expired
 		// time-boxed ones on the same cadence as the monitor sweep.
-		deployScheduler = schedule.NewScheduler(st, engineCmd).WithNow(now).WithLeader(schedulerLeader)
+		deployScheduler = schedule.NewScheduler(st, engineCmd).WithNow(now).WithLeader(schedulerLeader).WithTenants(tenants)
 		// Flow assertions: input→expected test cases, run through the pure core and
 		// used as a pre-promote gate.
 		assertions.New(assertions.NewHandler(log).WithNow(now), st).Routes(api)
@@ -558,7 +568,7 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 		// is the on-demand alternative).
 		// Push an overdue human task to the operator-configured webhooks (the in-app
 		// inbox is driven separately off the same events) so reviewers are pulled to it.
-		caseScheduler = caseschedule.NewScheduler(st, caseCmd).WithNow(now).WithLeader(schedulerLeader).WithNotify(
+		caseScheduler = caseschedule.NewScheduler(st, caseCmd).WithNow(now).WithLeader(schedulerLeader).WithTenants(tenants).WithNotify(
 			func(ctx context.Context, id identity.Identity, caseID string) (caseschedule.DeliveryOutcome, error) {
 				summary, err := notifier.Deliver(ctx, id, "case.sla_breached",
 					map[string]any{"event": "case.overdue", "case_id": caseID})
@@ -626,6 +636,7 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 			agentgovernance.WithToolbox(toolbox),
 			agentgovernance.WithContentSealer(erasureVault),
 			agentgovernance.WithNow(now),
+			agentgovernance.WithTenants(tenants),
 			agentgovernance.WithRemoteClient(
 				agentgovernance.NewRemoteClient(
 					egress.Client(10*time.Minute), os.LookupEnv,
@@ -633,18 +644,15 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 			),
 		)
 		agentGovernanceService.Routes(api)
-		agentGovernanceScheduler = agentgovernance.NewScheduler(st, governanceHandler).WithNow(now).WithLeader(schedulerLeader)
+		agentGovernanceScheduler = agentgovernance.NewScheduler(st, governanceHandler).WithNow(now).WithLeader(schedulerLeader).WithTenants(tenants)
 		agentHandler = agentcmd.NewHandler(
 			log, st, aiRegistry,
 			agentcmd.WithToolbox(toolbox),
 			agentcmd.WithNow(now),
+			agentcmd.WithTenants(tenants),
 			agentcmd.WithEnqueueOnStart(runWorkers),
 		)
 		if runWorkers {
-			// Async jobs are durable. Only worker/all roles poll and claim them;
-			// API and singleton scheduler replicas accept requests without also
-			// invoking providers.
-			agentHandler.StartWorkers(ctx, asyncRunWorkers)
 			srv.agents = agentHandler
 		}
 		// Per-model prices (USD per million tokens) derive run cost in the run
@@ -703,25 +711,47 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 	// Notifications: a per-user inbox derived from @-mentions in comments.
 	notifications.New(notifications.NewHandler(log).WithNow(now), st).Routes(api)
 
-	// Tenancy administration: platform-level organization lifecycle (platform
-	// principals only) and org-level workspace/membership administration (org admins).
-	tenancyHandler := tenancycmd.NewHandler(log).WithNow(now)
-	tenancyservice.New(tenancyHandler, st, apiKeys).Routes(api)
-
 	// Providers: the governance layer of connectors. A provider version binds a
 	// connector definition per environment and declares the contract its fetches
 	// run under; its lifecycle decides whether the gateway serves a fetch.
 	providersservice.New(providerCommands, st, fetchGateway).Routes(api)
 
-	// Bootstrap the default organization as a governed tenancy entity on first boot
-	// (idempotent), so the platform org exists in the tenancy read model before any
-	// organization is created through the API.
-	if err := bootstrapDefaultOrg(ctx, tenancyHandler); err != nil {
-		return nil, fmt.Errorf("tenancy bootstrap: %w", err)
+	// Sign-on providers are resolved here, before the tenancy control plane
+	// adopts the tenants they name. Each provider's discovery runs now; one that
+	// fails to initialize stops startup so an explicitly configured login path
+	// cannot disappear.
+	authers, err := oidcAuthenticators(ctx)
+	if err != nil {
+		return nil, err
+	}
+	samlers, err := samlAuthenticators()
+	if err != nil {
+		return nil, err
+	}
+	ssoProviders, err := signOnProviderNames(authers, samlers)
+	if err != nil {
+		return nil, err
+	}
+	scimOrg, scimWorkspace := envOr("INTRAKTIBLE_SCIM_ORG", "demo"), envOr("INTRAKTIBLE_SCIM_WORKSPACE", "main")
+
+	// Every tenant deployment configuration names, and every credential issued
+	// before memberships governed access, is recorded in the control plane
+	// before the read models are built, so none of them is refused as unknown.
+	if err := adoptConfiguredTenants(ctx, tenancyHandler, adoption{
+		devKey:    devKeySeeded,
+		authers:   authers,
+		samlers:   samlers,
+		scim:      os.Getenv("INTRAKTIBLE_SCIM_TOKEN") != "",
+		scimOrg:   scimOrg,
+		scimSpace: scimWorkspace,
+		apiKeys:   apiKeys,
+	}); err != nil {
+		return nil, fmt.Errorf("tenancy adoption: %w", err)
 	}
 
-	// Authenticated caller introspection (inside the /v1 auth chain).
-	httpx.NewAPIKeysHandler(apiKeys, log).Routes(api)
+	// Authenticated caller introspection (inside the /v1 auth chain). A key is
+	// issued only to an actor whose membership grants at least the key's role.
+	httpx.NewAPIKeysHandler(apiKeys, log, tenants.EntitleKey).Routes(api)
 	// Right-to-erasure (crypto-shredding) + retention, admin-gated. erasureVault is
 	// built earlier and shared with the Context Layer's PII field sealing. The retention
 	// gate refuses erasure of a subject still within a statutory record-retention window.
@@ -734,6 +764,17 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 	if err := rt.Start(ctx); err != nil {
 		return nil, fmt.Errorf("projection start: %w", err)
 	}
+
+	// settle waits until the read model reflects an event this process just
+	// recorded. A credential handed back in a response (an organization's first
+	// key, a sign-on's session) is checked against the read model on its first
+	// use, so the response waits for it.
+	settle := func(ctx context.Context, seq uint64) error {
+		return awaitApplied(ctx, rt.Applied, rt.Err, seq)
+	}
+	// Tenancy administration: organizations and sign-on bindings for the
+	// deployment's operator, workspaces and memberships for administrators.
+	tenancyservice.New(tenancyHandler, st, apiKeys, ssoProviders, settle).Routes(api)
 	// Optional backpressure: shed read load when the projection lags more than
 	// INTRAKTIBLE_MAX_PROJECTION_LAG events behind the log head (0 = off).
 	maxLag, err := envUint64("INTRAKTIBLE_MAX_PROJECTION_LAG", 0)
@@ -764,6 +805,11 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 		} else if n > 0 {
 			slog.Info("agent-manager: re-enqueued interrupted runs", "count", n)
 		}
+		// Async jobs are durable. Only worker/all roles poll and claim them;
+		// API and singleton scheduler replicas accept requests without also
+		// invoking providers. The workers start once the projections they
+		// read are current.
+		agentHandler.StartWorkers(ctx, asyncRunWorkers)
 	}
 	var recoveryWorker *enginecmd.RecoveryWorker
 	if runWorkers && decideHandler != nil {
@@ -788,6 +834,55 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 	// endpoint is the on-demand alternative. Each scheduler is gated only on its
 	// own module, so a split-services profile (e.g. --modules=case-manager) still
 	// runs its SLA sweeps without the decision-engine module.
+	// Every loop that acts on tenants' behalf must ask the control plane
+	// first. One assembled without that is a wiring defect, found here rather
+	// than by a suspended tenant whose work kept running.
+	background := []backgroundLoop{{"data_retention", retentionScheduler}, {"delivery_dispatch", dispatcher}}
+	if monitorScheduler != nil {
+		background = append(background, backgroundLoop{"flow_monitor", monitorScheduler})
+	}
+	if driftScheduler != nil {
+		background = append(background, backgroundLoop{"model_drift", driftScheduler})
+	}
+	if deployScheduler != nil {
+		background = append(background, backgroundLoop{"deploy_schedule", deployScheduler})
+	}
+	if populationScheduler != nil {
+		background = append(background, backgroundLoop{"population_retention", populationScheduler})
+	}
+	if experimentScheduler != nil {
+		background = append(background, backgroundLoop{"experiment_windows", experimentScheduler})
+	}
+	if authoringScheduler != nil {
+		background = append(background, backgroundLoop{"authoring", authoringScheduler})
+	}
+	if caseScheduler != nil {
+		background = append(background, backgroundLoop{"case_sla", caseScheduler})
+	}
+	if agentGovernanceScheduler != nil {
+		background = append(background, backgroundLoop{"agent_governance", agentGovernanceScheduler})
+	}
+	if modelingScheduler != nil {
+		background = append(background, backgroundLoop{"modeling_lifecycle", modelingScheduler})
+	}
+	if populationHandler != nil {
+		background = append(background, backgroundLoop{"population", populationHandler})
+	}
+	if modelingService != nil {
+		background = append(background, backgroundLoop{"modeling_worker", modelingService})
+	}
+	if agentGovernanceService != nil {
+		background = append(background, backgroundLoop{"agent_assist", agentGovernanceService})
+	}
+	if agentHandler != nil {
+		background = append(background, backgroundLoop{"agent_run", agentHandler})
+	}
+	if recoveryWorker != nil {
+		background = append(background, backgroundLoop{"decision_recovery", recoveryWorker})
+	}
+	if err := requireTenantGates(background); err != nil {
+		return nil, err
+	}
 	var sweeps []namedTimedSweeper
 	if runSchedulers && monitorScheduler != nil {
 		sweeps = append(sweeps, namedTimedSweeper{name: "flow_monitor", runner: monitorScheduler})
@@ -932,7 +1027,7 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 	// /auth/validation is the app-owned, deployment-neutral SSO validation
 	// surface. It accepts only a real application session cookie and exposes the
 	// verified identity, normalized role, release revision, and ordinary logout.
-	root.HandleFunc("GET /auth/validation", httpx.ValidationHandler(sessions))
+
 	// /metrics is the Prometheus scrape endpoint (unauthenticated like /healthz —
 	// aggregate operational counters only, no tenant data).
 	root.Handle("GET /metrics", metrics.Handler())
@@ -957,24 +1052,31 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 	if rps > 0 && burst < 1 {
 		return nil, fmt.Errorf("INTRAKTIBLE_LOGIN_RATE_LIMIT_BURST must be positive when login rate limiting is enabled")
 	}
-	loginHandler := httpx.LoginHandler(keyring, sessions)
+	tenantAccess := func(
+		ctx context.Context, id identity.Identity, p httpx.Principal, administration bool,
+	) (auth.Role, error) {
+		return tenants.Admit(ctx, tenancyaccess.Caller{
+			Identity: id, Role: p.Role, Platform: p.Platform, Administration: administration,
+		})
+	}
+	loginHandler := httpx.LoginHandler(keyring, sessions, tenantAccess)
 	if rps > 0 {
 		loginHandler = httpx.NewRateLimit(rps, burst)(loginHandler)
 	}
 	root.HandleFunc("POST /v1/login", loginHandler)
+	// /auth/validation is the app-owned, deployment-neutral SSO validation
+	// surface. It accepts only a real application session cookie that the
+	// tenancy control plane still admits, and exposes the verified identity,
+	// normalized role, release revision, and ordinary logout.
+	root.HandleFunc("GET /auth/validation", httpx.ValidationHandler(sessions, tenantAccess))
 	root.HandleFunc("POST /v1/logout", httpx.LogoutHandler(sessions))
-	// SSO: OIDC login for the configured providers (Google, AWS Cognito, …). Each
-	// provider's discovery runs now; a provider that fails to initialize stops
-	// startup so an explicitly configured login path cannot disappear.
 	// SCIM user provisioning (the SSO companion): an IdP creates/deactivates users
-	// here, and the OIDC login consults it so a deactivated user is refused.
+	// here, and sign-on consults it so a deactivated user is refused.
 	var scimStore *scim.Store
 	if token := os.Getenv("INTRAKTIBLE_SCIM_TOKEN"); token != "" {
 		scimStore = scim.NewStore(st)
-		org := envOr("INTRAKTIBLE_SCIM_ORG", "demo")
-		ws := envOr("INTRAKTIBLE_SCIM_WORKSPACE", "main")
-		scim.NewService(scimStore, token, org, ws).Routes(root)
-		slog.Info("scim: user provisioning enabled", "org", org, "workspace", ws)
+		scim.NewService(scimStore, token, scimOrg, scimWorkspace).Routes(root)
+		slog.Info("scim: user provisioning enabled", "org", scimOrg, "workspace", scimWorkspace)
 	}
 	// The SCIM gate + role augmenter are shared by both SSO protocols.
 	var ssoGate httpx.LoginGate
@@ -995,24 +1097,21 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 			return scimStore.Allowed(context.Background(), id, id.Actor)
 		})
 	}
-	authers, err := oidcAuthenticators(ctx)
-	if err != nil {
-		return nil, err
-	}
+	// A verified sign-on is placed in a tenant by the control plane's bindings
+	// and admitted by its memberships, for both protocols.
+	signOn := tenancyaccess.NewSignOn(tenants, tenancyHandler, settle)
 	oh := httpx.NewOIDCHandler(sessions, authers...)
 	oh.SetGate(ssoGate)
 	oh.SetRoleAugmenter(ssoAugment)
+	oh.SetSignOn(signOn)
 	oh.Routes(root)
 	if len(authers) > 0 {
 		slog.Info("sso: OIDC enabled", "providers", oidcNames(authers))
 	}
-	samlers, err := samlAuthenticators()
-	if err != nil {
-		return nil, err
-	}
 	sh := httpx.NewSAMLHandler(sessions, samlers...)
 	sh.SetGate(ssoGate)
 	sh.SetRoleAugmenter(ssoAugment)
+	sh.SetSignOn(signOn)
 	sh.Routes(root)
 	if len(samlers) > 0 {
 		slog.Info("sso: SAML enabled", "providers", samlNames(samlers))
@@ -1056,7 +1155,7 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 
 	root.Handle("/v1/", httpx.Chain(
 		api, allowlist.Middleware, httpx.Backpressure(rt.Applied, log.Head, maxLag),
-		httpx.Authenticate(keyring, sessions), httpx.AuthorizeRoutes(api),
+		httpx.Authenticate(keyring, sessions), httpx.TenantGate(tenantAccess, api), httpx.AuthorizeRoutes(api),
 	))
 	srv.Handler = httpx.Chain(root, httpx.SecurityHeaders, httpx.Recover, httpx.RequestID, httpx.Tracing, httpx.Logger, httpx.Metrics)
 	return srv, nil
@@ -1101,6 +1200,21 @@ func combinedHealth(checks ...func() error) func() error {
 // is done and reports every completed tick (nil means the prior failure cleared).
 type timedSweeper interface {
 	Run(ctx context.Context, interval time.Duration, report func(error))
+}
+
+// backgroundLoop is a loop that acts on tenants' behalf without a request.
+type backgroundLoop struct {
+	name string
+	loop interface{ Gated() bool }
+}
+
+func requireTenantGates(loops []backgroundLoop) error {
+	for _, l := range loops {
+		if !l.loop.Gated() {
+			return fmt.Errorf("server: background loop %q does not consult the tenancy control plane", l.name)
+		}
+	}
+	return nil
 }
 
 type namedTimedSweeper struct {
@@ -1288,21 +1402,130 @@ func seedDevKey(keyring *auth.Keyring, devKey, storeKind string) bool {
 	return true
 }
 
-// bootstrapDefaultOrg creates the platform's default organization as a governed
-// tenancy entity when it does not already exist. It is idempotent across restarts:
-// the creation claim is unique per org key, so a concurrent or repeated boot
-// produces exactly one organization.
-func bootstrapDefaultOrg(ctx context.Context, handler *tenancycmd.Handler) error {
-	bootstrap := identity.Identity{Org: "default", Workspace: "main", Actor: "bootstrap"}
-	_, err := handler.CreateOrganization(
-		ctx, bootstrap, "default", "Default organization",
-		tenancydomain.OrganizationConfig{Plan: "platform", MaxWorkspaces: 100}, "bootstrap",
-	)
-	if err != nil {
-		if strings.Contains(err.Error(), "already exists") {
-			return nil
+// adoption is what the tenancy control plane adopts at boot: the tenants and
+// actors that deployment configuration and existing credentials already name.
+type adoption struct {
+	devKey    bool
+	authers   []*auth.OIDCAuthenticator
+	samlers   []*auth.SAMLAuthenticator
+	scim      bool
+	scimOrg   string
+	scimSpace string
+	apiKeys   *auth.StoreAPIKeys
+}
+
+// adoptConfiguredTenants records, where the log does not hold them yet, the
+// default organization, the tenant of each configured credential and sign-on
+// provider, and a membership for each managed API key that is still usable.
+//
+// Those keys were issued by administrators before memberships governed
+// access; without a membership each would be refused. Adoption never
+// re-creates what an administrator suspended, deleted, or revoked.
+func adoptConfiguredTenants(ctx context.Context, handler *tenancycmd.Handler, a adoption) error {
+	by := identity.Identity{Org: "default", Workspace: tenancydomain.MainWorkspace, Actor: "bootstrap"}
+	adopt := func(why, org, workspace, actor string, role tenancydomain.MembershipRole) error {
+		adopted, err := handler.Adopt(ctx, by, org, workspace, actor, role)
+		if err != nil {
+			return fmt.Errorf("%s: %w", why, err)
 		}
+		for _, what := range adopted {
+			slog.Warn("tenancy: adopted into the control plane", "record", what, "because", why)
+		}
+		return nil
+	}
+	if err := adopt("the default organization", "default", tenancydomain.MainWorkspace,
+		"bootstrap", tenancydomain.MembershipAdmin); err != nil {
 		return err
+	}
+	if a.devKey {
+		if err := adopt("the development API key", "demo", tenancydomain.MainWorkspace,
+			"dev", tenancydomain.MembershipAdmin); err != nil {
+			return err
+		}
+	}
+	for _, p := range a.authers {
+		org, workspace := p.Tenant()
+		if err := adopt("OIDC provider "+p.Name(), org, workspace, "", ""); err != nil {
+			return err
+		}
+	}
+	for _, p := range a.samlers {
+		org, workspace := p.Tenant()
+		if err := adopt("SAML provider "+p.Name(), org, workspace, "", ""); err != nil {
+			return err
+		}
+	}
+	if a.scim {
+		if err := adopt("SCIM provisioning", a.scimOrg, a.scimSpace, "", ""); err != nil {
+			return err
+		}
+	}
+	keys, err := a.apiKeys.List(ctx)
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	for _, key := range keys {
+		if !key.Usable(now) {
+			continue
+		}
+		if err := adopt("managed API key "+key.ID, key.Identity.Org, key.Identity.Workspace,
+			key.Identity.Actor, tenancydomain.MembershipRole(key.Role)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// signOnProviderNames returns the names of the configured sign-on providers.
+// A sign-on binding names a provider, so one name cannot mean two.
+func signOnProviderNames(authers []*auth.OIDCAuthenticator, samlers []*auth.SAMLAuthenticator) ([]string, error) {
+	seen := map[string]bool{}
+	var names []string
+	add := func(name string) error {
+		if seen[name] {
+			return fmt.Errorf("sso: provider name %q is configured twice; OIDC and SAML providers share one namespace", name)
+		}
+		seen[name] = true
+		names = append(names, name)
+		return nil
+	}
+	for _, p := range authers {
+		if err := add(p.Name()); err != nil {
+			return nil, err
+		}
+	}
+	for _, p := range samlers {
+		if err := add(p.Name()); err != nil {
+			return nil, err
+		}
+	}
+	return names, nil
+}
+
+// appliedTimeout bounds how long a response waits for the read model to
+// reflect an event the request recorded.
+const appliedTimeout = 5 * time.Second
+
+// awaitApplied waits until the projection runtime has applied the event at
+// seq. It fails when the runtime has stopped or does not get there in time,
+// so a caller never hands back a credential the read model cannot admit.
+func awaitApplied(ctx context.Context, applied func() uint64, failed func() error, seq uint64) error {
+	deadline := time.NewTimer(appliedTimeout)
+	defer deadline.Stop()
+	tick := time.NewTicker(time.Millisecond)
+	defer tick.Stop()
+	for applied() < seq {
+		if err := failed(); err != nil {
+			return fmt.Errorf("read model stopped before seq %d: %w", seq, err)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-deadline.C:
+			return fmt.Errorf("read model did not reach seq %d within %s (applied %d)", seq, appliedTimeout, applied())
+		case <-tick.C:
+		}
 	}
 	return nil
 }

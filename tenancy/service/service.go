@@ -7,6 +7,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/e6qu/intraktible/platform/auth"
@@ -21,14 +22,28 @@ import (
 
 // Service is the tenancy HTTP shell.
 type Service struct {
-	cmd     *command.Handler
-	store   store.Store
-	apiKeys *auth.StoreAPIKeys
+	cmd       *command.Handler
+	store     store.Store
+	apiKeys   *auth.StoreAPIKeys
+	providers map[string]bool
+	settle    func(ctx context.Context, seq uint64) error
 }
 
-// New constructs a tenancy Service.
-func New(cmd *command.Handler, st store.Store, apiKeys *auth.StoreAPIKeys) *Service {
-	return &Service{cmd: cmd, store: st, apiKeys: apiKeys}
+// New constructs a tenancy Service. ssoProviders names the sign-on providers
+// this deployment configured, which are the only ones a binding can name.
+// settle waits until the read model reflects the event at seq.
+func New(
+	cmd *command.Handler,
+	st store.Store,
+	apiKeys *auth.StoreAPIKeys,
+	ssoProviders []string,
+	settle func(ctx context.Context, seq uint64) error,
+) *Service {
+	providers := make(map[string]bool, len(ssoProviders))
+	for _, name := range ssoProviders {
+		providers[name] = true
+	}
+	return &Service{cmd: cmd, store: st, apiKeys: apiKeys, providers: providers, settle: settle}
 }
 
 // Routes registers the tenancy administration endpoints.
@@ -40,6 +55,9 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/platform/orgs/{org}/resume", s.resumeOrg)
 	mux.HandleFunc("POST /v1/platform/orgs/{org}/delete", s.deleteOrg)
 	mux.HandleFunc("POST /v1/platform/orgs/{org}/configure", s.configureOrg)
+	mux.HandleFunc("GET /v1/platform/sso-bindings", s.listSSOBindings)
+	mux.HandleFunc("POST /v1/platform/sso-bindings", s.createSSOBinding)
+	mux.HandleFunc("POST /v1/platform/sso-bindings/remove", s.removeSSOBinding)
 
 	mux.HandleFunc("GET /v1/orgs/{org}/workspaces", s.listWorkspaces)
 	mux.HandleFunc("POST /v1/orgs/{org}/workspaces", s.createWorkspace)
@@ -51,30 +69,79 @@ func (s *Service) Routes(mux *http.ServeMux) {
 
 	mux.HandleFunc("GET /v1/orgs/{org}/workspaces/{workspace}/memberships", s.listMemberships)
 	mux.HandleFunc("POST /v1/orgs/{org}/workspaces/{workspace}/memberships", s.grantMembership)
-	mux.HandleFunc(
-		"POST /v1/orgs/{org}/workspaces/{workspace}/memberships/{actor}/revoke", s.revokeMembership,
-	)
+	mux.HandleFunc("POST /v1/orgs/{org}/workspaces/{workspace}/memberships/{actor}/revoke", s.revokeMembership)
+	mux.HandleFunc("POST /v1/orgs/{org}/workspaces/{workspace}/memberships/{actor}/suspend", s.suspendMembership)
+	mux.HandleFunc("POST /v1/orgs/{org}/workspaces/{workspace}/memberships/{actor}/resume", s.resumeMembership)
+	mux.HandleFunc("POST /v1/orgs/{org}/workspaces/{workspace}/memberships/{actor}/role", s.changeMembershipRole)
 }
 
-// platformCaller resolves the caller and requires the platform-admin flag.
-// Platform administration (creating/suspending/deleting organizations) is a
-// cross-tenant authority distinct from any tenant's own admin role.
-func (s *Service) platformCaller(
-	w http.ResponseWriter,
-	r *http.Request,
-) (identity.Identity, bool) {
-	id, ok := httpx.Caller(w, r)
-	if !ok {
-		return identity.Identity{}, false
-	}
+// Every route here requires the admin role (the route table enforces it). The
+// three checks below decide which administrator: the deployment's operator, an
+// organization's administrators, or one workspace's.
+
+// platformCaller admits the deployment's operator: the authority that creates,
+// suspends, and deletes organizations and decides which sign-on users belong
+// to which. No tenant's own administrator holds it.
+func (s *Service) platformCaller(w http.ResponseWriter, r *http.Request) bool {
 	p, ok := httpx.PrincipalOf(r.Context())
 	if !ok || !p.Platform {
 		httpx.Error(w, http.StatusForbidden, errors.New(
 			"tenancy: platform administration requires a platform principal",
 		))
-		return identity.Identity{}, false
+		return false
 	}
-	return id, true
+	return true
+}
+
+// inOrg admits the operator and any administrator in the organization, for
+// reads that name its workspaces.
+func (s *Service) inOrg(w http.ResponseWriter, r *http.Request) bool {
+	if p, ok := httpx.PrincipalOf(r.Context()); ok && p.Platform {
+		return true
+	}
+	id, ok := identity.From(r.Context())
+	if !ok || id.Org != r.PathValue("org") {
+		httpx.Error(w, http.StatusForbidden, errors.New(
+			"tenancy: administration is scoped to the caller's organization",
+		))
+		return false
+	}
+	return true
+}
+
+// orgAdmin admits the operator and the organization's administrators: the
+// administrators of its main workspace. An administrator of another workspace
+// cannot create, suspend, delete, or re-quota workspaces, including their own.
+func (s *Service) orgAdmin(w http.ResponseWriter, r *http.Request) bool {
+	if p, ok := httpx.PrincipalOf(r.Context()); ok && p.Platform {
+		return true
+	}
+	id, ok := identity.From(r.Context())
+	if !ok || id.Org != r.PathValue("org") || id.Workspace != domain.MainWorkspace {
+		httpx.Error(w, http.StatusForbidden, fmt.Errorf(
+			"tenancy: this requires an administrator of the organization's %q workspace", domain.MainWorkspace,
+		))
+		return false
+	}
+	return true
+}
+
+// workspaceAdmin admits the operator, the organization's administrators, and
+// the administrators of the workspace the request names.
+func (s *Service) workspaceAdmin(w http.ResponseWriter, r *http.Request) bool {
+	if p, ok := httpx.PrincipalOf(r.Context()); ok && p.Platform {
+		return true
+	}
+	id, ok := identity.From(r.Context())
+	if !ok || id.Org != r.PathValue("org") ||
+		(id.Workspace != domain.MainWorkspace && id.Workspace != r.PathValue("workspace")) {
+		httpx.Error(w, http.StatusForbidden, fmt.Errorf(
+			"tenancy: this requires an administrator of the workspace or of the organization's %q workspace",
+			domain.MainWorkspace,
+		))
+		return false
+	}
+	return true
 }
 
 type createOrgRequest struct {
@@ -85,11 +152,13 @@ type createOrgRequest struct {
 	AdminName  string                    `json:"admin_name"`
 }
 
-// createOrg creates a new organization with its default "main" workspace and an
-// admin membership, then mints the organization's first admin API key, returned
-// once. Only a platform principal may create organizations.
+// createOrg creates an organization with its main workspace and an admin
+// membership, then mints that administrator's first API key, returned once.
 func (s *Service) createOrg(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.platformCaller(w, r)
+	if !s.platformCaller(w, r) {
+		return
+	}
+	id, ok := httpx.Caller(w, r)
 	if !ok {
 		return
 	}
@@ -105,15 +174,25 @@ func (s *Service) createOrg(w http.ResponseWriter, r *http.Request) {
 		r.Context(), id, request.Key, request.Display, request.Config, request.AdminActor,
 	)
 	if err != nil {
-		httpx.Error(w, http.StatusBadRequest, err)
+		status := http.StatusBadRequest
+		if errors.Is(err, command.ErrExists) {
+			status = http.StatusConflict
+		}
+		httpx.Error(w, status, err)
 		return
 	}
-	// Mint the new organization's first admin credential. This is the org's only
-	// way to authenticate until a managed key is issued; the secret is shown once.
+	// The key works because the administrator's membership exists: the event
+	// above granted it, and the key is refused again the moment it is revoked.
+	// The response carries the key, so it waits for the read model to hold the
+	// membership the key's first request is checked against.
+	if err := s.settle(r.Context(), envelope.Seq); err != nil {
+		httpx.Error(w, http.StatusInternalServerError, err)
+		return
+	}
 	key, secret, err := s.apiKeys.Create(r.Context(), auth.ManagedAPIKey{
 		Name: request.AdminName + " org-admin bootstrap",
 		Identity: identity.Identity{
-			Org: request.Key, Workspace: "main", Actor: request.AdminActor,
+			Org: request.Key, Workspace: domain.MainWorkspace, Actor: request.AdminActor,
 		},
 		Scope: auth.ScopeAll, Role: auth.RoleAdmin,
 	})
@@ -127,63 +206,53 @@ func (s *Service) createOrg(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-type orgRequest struct {
+type reasonRequest struct {
 	Reason string `json:"reason"`
 }
 
-type configureOrgRequest struct {
-	Config domain.OrganizationConfig `json:"config"`
-}
-
 func (s *Service) suspendOrg(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.platformCaller(w, r)
-	if !ok {
+	if !s.platformCaller(w, r) {
 		return
 	}
-	var request orgRequest
-	httpx.Emit(w, r, &request, func(caller identity.Identity) (eventlog.Envelope, error) {
-		_ = caller
+	var request reasonRequest
+	httpx.Emit(w, r, &request, func(id identity.Identity) (eventlog.Envelope, error) {
 		return s.cmd.SuspendOrganization(r.Context(), id, r.PathValue("org"), request.Reason)
 	})
 }
 
 func (s *Service) resumeOrg(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.platformCaller(w, r)
-	if !ok {
+	if !s.platformCaller(w, r) {
 		return
 	}
-	httpx.Act(w, r, func(caller identity.Identity) (eventlog.Envelope, error) {
-		_ = caller
+	httpx.Act(w, r, func(id identity.Identity) (eventlog.Envelope, error) {
 		return s.cmd.ResumeOrganization(r.Context(), id, r.PathValue("org"))
 	})
 }
 
 func (s *Service) deleteOrg(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.platformCaller(w, r)
-	if !ok {
+	if !s.platformCaller(w, r) {
 		return
 	}
-	var request orgRequest
-	httpx.Emit(w, r, &request, func(caller identity.Identity) (eventlog.Envelope, error) {
-		_ = caller
+	var request reasonRequest
+	httpx.Emit(w, r, &request, func(id identity.Identity) (eventlog.Envelope, error) {
 		return s.cmd.DeleteOrganization(r.Context(), id, r.PathValue("org"), request.Reason)
 	})
 }
 
 func (s *Service) configureOrg(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.platformCaller(w, r)
-	if !ok {
+	if !s.platformCaller(w, r) {
 		return
 	}
-	var request configureOrgRequest
-	httpx.Emit(w, r, &request, func(caller identity.Identity) (eventlog.Envelope, error) {
-		_ = caller
+	var request struct {
+		Config domain.OrganizationConfig `json:"config"`
+	}
+	httpx.Emit(w, r, &request, func(id identity.Identity) (eventlog.Envelope, error) {
 		return s.cmd.ConfigureOrganization(r.Context(), id, r.PathValue("org"), request.Config)
 	})
 }
 
 func (s *Service) listOrgs(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.platformCaller(w, r); !ok {
+	if !s.platformCaller(w, r) {
 		return
 	}
 	items, err := listOrgs(r.Context(), s.store)
@@ -191,50 +260,67 @@ func (s *Service) listOrgs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) getOrg(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.platformCaller(w, r); !ok {
+	if !s.platformCaller(w, r) {
 		return
 	}
 	view, found, err := readOrg(r.Context(), s.store, r.PathValue("org"))
 	httpx.WriteOne(w, view, found, err, "tenancy: organization not found")
 }
 
-// orgCaller resolves the caller for workspace/membership administration. An org
-// admin manages their own organization; a platform principal may administer any
-// organization's workspaces (the platform operator's cross-tenant authority).
-func (s *Service) orgCaller(
-	w http.ResponseWriter,
-	r *http.Request,
-) (identity.Identity, bool) {
-	id, ok := httpx.Caller(w, r)
-	if !ok {
-		return identity.Identity{}, false
+func (s *Service) listSSOBindings(w http.ResponseWriter, r *http.Request) {
+	if !s.platformCaller(w, r) {
+		return
 	}
-	if p, isPrincipal := httpx.PrincipalOf(r.Context()); isPrincipal && p.Platform {
-		return id, true
-	}
-	if id.Org != r.PathValue("org") {
-		httpx.Error(w, http.StatusForbidden, errors.New(
-			"tenancy: workspace administration is scoped to the caller's organization",
-		))
-		return identity.Identity{}, false
-	}
-	return id, true
+	items, err := store.QueryDocs(r.Context(), s.store, projection.CollectionSSOBindings,
+		projection.SSOBindingPrefix(), nil,
+		func(a, b projection.SSOBindingView) bool {
+			if a.Provider != b.Provider {
+				return a.Provider < b.Provider
+			}
+			return a.Domain < b.Domain
+		})
+	httpx.WriteList(w, "sso_bindings", items, err)
 }
 
-type createWorkspaceRequest struct {
-	Key     string                 `json:"key"`
-	Display string                 `json:"display"`
-	Config  domain.WorkspaceConfig `json:"config"`
+func (s *Service) createSSOBinding(w http.ResponseWriter, r *http.Request) {
+	if !s.platformCaller(w, r) {
+		return
+	}
+	var request domain.SSOBinding
+	httpx.Emit(w, r, &request, func(id identity.Identity) (eventlog.Envelope, error) {
+		if !s.providers[request.Provider] {
+			return eventlog.Envelope{}, fmt.Errorf(
+				"tenancy: this deployment has no sign-on provider named %q", request.Provider,
+			)
+		}
+		return s.cmd.CreateSSOBinding(r.Context(), id, request)
+	})
+}
+
+func (s *Service) removeSSOBinding(w http.ResponseWriter, r *http.Request) {
+	if !s.platformCaller(w, r) {
+		return
+	}
+	var request struct {
+		Provider string `json:"provider"`
+		Domain   string `json:"domain"`
+		Reason   string `json:"reason"`
+	}
+	httpx.Emit(w, r, &request, func(id identity.Identity) (eventlog.Envelope, error) {
+		return s.cmd.RemoveSSOBinding(r.Context(), id, request.Provider, request.Domain, request.Reason)
+	})
 }
 
 func (s *Service) createWorkspace(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.orgCaller(w, r)
-	if !ok {
+	if !s.orgAdmin(w, r) {
 		return
 	}
-	var request createWorkspaceRequest
-	httpx.Emit(w, r, &request, func(caller identity.Identity) (eventlog.Envelope, error) {
-		_ = caller
+	var request struct {
+		Key     string                 `json:"key"`
+		Display string                 `json:"display"`
+		Config  domain.WorkspaceConfig `json:"config"`
+	}
+	httpx.Emit(w, r, &request, func(id identity.Identity) (eventlog.Envelope, error) {
 		return s.cmd.CreateWorkspace(
 			r.Context(), id, r.PathValue("org"), request.Key, request.Display, request.Config,
 		)
@@ -242,100 +328,85 @@ func (s *Service) createWorkspace(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) listWorkspaces(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.orgCaller(w, r); !ok {
+	if !s.inOrg(w, r) {
 		return
 	}
-	items, err := listWorkspaces(r.Context(), s.store, id2org(r))
+	items, err := listWorkspaces(r.Context(), s.store, r.PathValue("org"))
 	httpx.WriteList(w, "workspaces", items, err)
 }
 
 func (s *Service) getWorkspace(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.orgCaller(w, r); !ok {
+	if !s.inOrg(w, r) {
 		return
 	}
-	view, found, err := readWorkspace(
-		r.Context(), s.store, id2org(r), r.PathValue("workspace"),
-	)
+	view, found, err := readWorkspace(r.Context(), s.store, r.PathValue("org"), r.PathValue("workspace"))
 	httpx.WriteOne(w, view, found, err, "tenancy: workspace not found")
 }
 
 func (s *Service) configureWorkspace(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.orgCaller(w, r)
-	if !ok {
+	if !s.orgAdmin(w, r) {
 		return
 	}
 	var request struct {
 		Config domain.WorkspaceConfig `json:"config"`
 	}
-	httpx.Emit(w, r, &request, func(caller identity.Identity) (eventlog.Envelope, error) {
-		_ = caller
-		return s.cmd.ConfigureWorkspace(r.Context(), id, r.PathValue("org"), r.PathValue("workspace"), request.Config)
+	httpx.Emit(w, r, &request, func(id identity.Identity) (eventlog.Envelope, error) {
+		return s.cmd.ConfigureWorkspace(
+			r.Context(), id, r.PathValue("org"), r.PathValue("workspace"), request.Config,
+		)
 	})
 }
 
 func (s *Service) suspendWorkspace(w http.ResponseWriter, r *http.Request) {
-	s.workspaceAction(w, r, func(id identity.Identity, key, reason string) (eventlog.Envelope, error) {
-		return s.cmd.SuspendWorkspace(r.Context(), id, r.PathValue("org"), key, reason)
+	if !s.orgAdmin(w, r) {
+		return
+	}
+	var request reasonRequest
+	httpx.Emit(w, r, &request, func(id identity.Identity) (eventlog.Envelope, error) {
+		return s.cmd.SuspendWorkspace(
+			r.Context(), id, r.PathValue("org"), r.PathValue("workspace"), request.Reason,
+		)
 	})
 }
 
 func (s *Service) resumeWorkspace(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.orgCaller(w, r)
-	if !ok {
+	if !s.orgAdmin(w, r) {
 		return
 	}
-	httpx.Act(w, r, func(caller identity.Identity) (eventlog.Envelope, error) {
-		_ = caller
+	httpx.Act(w, r, func(id identity.Identity) (eventlog.Envelope, error) {
 		return s.cmd.ResumeWorkspace(r.Context(), id, r.PathValue("org"), r.PathValue("workspace"))
 	})
 }
 
 func (s *Service) deleteWorkspace(w http.ResponseWriter, r *http.Request) {
-	s.workspaceAction(w, r, func(id identity.Identity, key, reason string) (eventlog.Envelope, error) {
-		return s.cmd.DeleteWorkspace(r.Context(), id, r.PathValue("org"), key, reason)
-	})
-}
-
-// workspaceAction is the shared shape for reason-gated workspace lifecycle
-// mutations (suspend/delete): org-scope the caller, decode the reason, and run
-// the command against the path's workspace.
-func (s *Service) workspaceAction(
-	w http.ResponseWriter,
-	r *http.Request,
-	run func(id identity.Identity, workspace, reason string) (eventlog.Envelope, error),
-) {
-	id, ok := s.orgCaller(w, r)
-	if !ok {
+	if !s.orgAdmin(w, r) {
 		return
 	}
-	var request orgRequest
-	httpx.Emit(w, r, &request, func(caller identity.Identity) (eventlog.Envelope, error) {
-		_ = caller
-		return run(id, r.PathValue("workspace"), request.Reason)
+	var request reasonRequest
+	httpx.Emit(w, r, &request, func(id identity.Identity) (eventlog.Envelope, error) {
+		return s.cmd.DeleteWorkspace(
+			r.Context(), id, r.PathValue("org"), r.PathValue("workspace"), request.Reason,
+		)
 	})
 }
 
 func (s *Service) listMemberships(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.orgCaller(w, r); !ok {
+	if !s.workspaceAdmin(w, r) {
 		return
 	}
-	items, err := listMemberships(r.Context(), s.store, id2org(r), r.PathValue("workspace"))
+	items, err := listMemberships(r.Context(), s.store, r.PathValue("org"), r.PathValue("workspace"))
 	httpx.WriteList(w, "memberships", items, err)
 }
 
-type grantMembershipRequest struct {
-	Actor string                `json:"actor"`
-	Role  domain.MembershipRole `json:"role"`
-}
-
 func (s *Service) grantMembership(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.orgCaller(w, r)
-	if !ok {
+	if !s.workspaceAdmin(w, r) {
 		return
 	}
-	var request grantMembershipRequest
-	httpx.Emit(w, r, &request, func(caller identity.Identity) (eventlog.Envelope, error) {
-		_ = caller
+	var request struct {
+		Actor string                `json:"actor"`
+		Role  domain.MembershipRole `json:"role"`
+	}
+	httpx.Emit(w, r, &request, func(id identity.Identity) (eventlog.Envelope, error) {
 		return s.cmd.GrantMembership(
 			r.Context(), id, r.PathValue("org"), r.PathValue("workspace"), request.Actor, request.Role,
 		)
@@ -343,20 +414,54 @@ func (s *Service) grantMembership(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) revokeMembership(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.orgCaller(w, r)
-	if !ok {
+	s.endMembership(w, r, s.cmd.RevokeMembership)
+}
+
+func (s *Service) suspendMembership(w http.ResponseWriter, r *http.Request) {
+	s.endMembership(w, r, s.cmd.SuspendMembership)
+}
+
+// endMembership runs a membership transition that takes a reason.
+func (s *Service) endMembership(
+	w http.ResponseWriter,
+	r *http.Request,
+	transition func(ctx context.Context, id identity.Identity, org, workspace, actor, reason string) (eventlog.Envelope, error),
+) {
+	if !s.workspaceAdmin(w, r) {
 		return
 	}
-	var request orgRequest
-	httpx.Emit(w, r, &request, func(caller identity.Identity) (eventlog.Envelope, error) {
-		_ = caller
-		return s.cmd.RevokeMembership(
+	var request reasonRequest
+	httpx.Emit(w, r, &request, func(id identity.Identity) (eventlog.Envelope, error) {
+		return transition(
 			r.Context(), id, r.PathValue("org"), r.PathValue("workspace"), r.PathValue("actor"), request.Reason,
 		)
 	})
 }
 
-func id2org(r *http.Request) string { return r.PathValue("org") }
+func (s *Service) resumeMembership(w http.ResponseWriter, r *http.Request) {
+	if !s.workspaceAdmin(w, r) {
+		return
+	}
+	httpx.Act(w, r, func(id identity.Identity) (eventlog.Envelope, error) {
+		return s.cmd.ResumeMembership(
+			r.Context(), id, r.PathValue("org"), r.PathValue("workspace"), r.PathValue("actor"),
+		)
+	})
+}
+
+func (s *Service) changeMembershipRole(w http.ResponseWriter, r *http.Request) {
+	if !s.workspaceAdmin(w, r) {
+		return
+	}
+	var request struct {
+		Role domain.MembershipRole `json:"role"`
+	}
+	httpx.Emit(w, r, &request, func(id identity.Identity) (eventlog.Envelope, error) {
+		return s.cmd.ChangeMembershipRole(
+			r.Context(), id, r.PathValue("org"), r.PathValue("workspace"), r.PathValue("actor"), request.Role,
+		)
+	})
+}
 
 // Read helpers over the tenancy projection collections. Tenancy read models are
 // keyed by a dedicated org-less prefix (they are cross-tenant metadata), so these

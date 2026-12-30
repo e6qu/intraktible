@@ -19,6 +19,7 @@ import (
 	"github.com/e6qu/intraktible/platform/identity"
 	"github.com/e6qu/intraktible/platform/projection"
 	"github.com/e6qu/intraktible/platform/store"
+	"github.com/e6qu/intraktible/platform/testutil"
 )
 
 func waitApplied(t *testing.T, runtime *projection.Runtime, log eventlog.Log) {
@@ -215,8 +216,9 @@ func TestKilledWorkerLeaseIsRecoveredOnceAcrossReplicas(t *testing.T) {
 	publishFlow(t, ctx, log, runtime, id)
 
 	now := time.Date(2026, 7, 30, 12, 0, 0, 0, time.UTC)
+	tenants := &testutil.TenantSwitch{}
 	handler := population.NewHandler(log, st, command.NewDecideHandler(log, st), nil).
-		WithNow(func() time.Time { return now })
+		WithNow(func() time.Time { return now }).WithTenants(tenants)
 	created, _, err := handler.Create(ctx, id, population.CreateCommand{
 		Kind: population.KindBacktest, Slug: "offers", Environment: "sandbox",
 		Items:       []population.ItemInput{{Data: map[string]any{"customer_id": "a"}}},
@@ -226,6 +228,17 @@ func TestKilledWorkerLeaseIsRecoveredOnceAcrossReplicas(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitApplied(t, runtime, log)
+
+	// While the workspace is suspended no worker claims the queued job.
+	tenants.Refuse(id.Org, id.Workspace, "workspace_suspended")
+	queuedAt := log.Head()
+	if worked, err := handler.Tick(ctx, "replica-a"); err != nil || worked {
+		t.Fatalf("a suspended workspace's job was worked: worked=%v err=%v", worked, err)
+	}
+	if log.Head() != queuedAt {
+		t.Fatalf("a suspended workspace's job produced events: head %d -> %d", queuedAt, log.Head())
+	}
+	tenants.Allow(id.Org, id.Workspace)
 
 	// Replica A dies after its durable claim and before producing an outcome.
 	_, err = eventlog.AppendJSONUnique(
@@ -324,7 +337,18 @@ func TestRetentionSchedulerExpiresResultBodiesIdempotently(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	scheduler := population.NewScheduler(log, st).WithNow(func() time.Time { return now })
+	tenants := &testutil.TenantSwitch{}
+	scheduler := population.NewScheduler(log, st).
+		WithNow(func() time.Time { return now }).WithTenants(tenants)
+	// A suspended workspace's results are kept past their retention.
+	tenants.Refuse(id.Org, id.Workspace, "workspace_suspended")
+	if err := scheduler.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if log.Head() != 0 {
+		t.Fatalf("a suspended workspace's results were expired: head=%d", log.Head())
+	}
+	tenants.Allow(id.Org, id.Workspace)
 	if err := scheduler.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}

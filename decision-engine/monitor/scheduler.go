@@ -10,6 +10,7 @@ import (
 	"github.com/e6qu/intraktible/platform/identity"
 	platformscheduler "github.com/e6qu/intraktible/platform/scheduler"
 	"github.com/e6qu/intraktible/platform/store"
+	"github.com/e6qu/intraktible/platform/tenantgate"
 )
 
 // Scheduler periodically evaluates every monitor and notifies on the firing edge.
@@ -22,6 +23,7 @@ type Scheduler struct {
 	notifier notifier
 	now      func() time.Time
 	leader   *platformscheduler.Leader
+	tenants  *tenantgate.Checker
 }
 
 // NewScheduler builds a Scheduler. notifier may be nil (it then only maintains the
@@ -29,6 +31,15 @@ type Scheduler struct {
 func NewScheduler(st store.Store, cmd *Handler, n notifier) *Scheduler {
 	return &Scheduler{store: st, cmd: cmd, notifier: n, now: func() time.Time { return time.Now().UTC() }}
 }
+
+// WithTenants makes the sweep skip tenants the control plane refuses.
+func (s *Scheduler) WithTenants(gate tenantgate.Gate) *Scheduler {
+	s.tenants = tenantgate.NewChecker(gate, "flow_monitor")
+	return s
+}
+
+// Gated reports whether the sweep consults the tenancy control plane.
+func (s *Scheduler) Gated() bool { return s.tenants.Wired() }
 
 // WithLeader elects one leader per sweep epoch across redundant replicas.
 func (s *Scheduler) WithLeader(ldr *platformscheduler.Leader) *Scheduler {
@@ -79,6 +90,10 @@ type tenantFlow struct{ org, ws, flow string }
 func (s *Scheduler) Tick(ctx context.Context) (TickSummary, error) {
 	all, err := ListAll(ctx, s.store)
 	if err != nil {
+		return TickSummary{}, err
+	}
+	if all, err = tenantgate.Filter(ctx, s.tenants, all,
+		func(v View) (string, string) { return v.Org, v.Workspace }); err != nil {
 		return TickSummary{}, err
 	}
 	groups := map[tenantFlow][]View{}

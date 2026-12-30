@@ -24,6 +24,7 @@ import (
 	"github.com/e6qu/intraktible/platform/identity"
 	"github.com/e6qu/intraktible/platform/projection"
 	"github.com/e6qu/intraktible/platform/store"
+	"github.com/e6qu/intraktible/platform/testutil"
 )
 
 func waitApplied(t *testing.T, runtime *projection.Runtime, log eventlog.Log) {
@@ -338,10 +339,21 @@ func TestSnapshotWorkerPublishesVerifiedPointInTimeRows(t *testing.T) {
 	waitApplied(t, runtime, log)
 
 	vault := erasure.NewVault(st).WithNow(func() time.Time { return now })
+	tenants := &testutil.TenantSwitch{}
 	service := New(
 		modeling, st, WithNow(func() time.Time { return now }),
-		WithContentSealer(vault),
+		WithContentSealer(vault), WithTenants(tenants),
 	)
+	// While the workspace is suspended no worker claims its queued job.
+	tenants.Refuse(id.Org, id.Workspace, "workspace_suspended")
+	queuedAt := log.Head()
+	if held, err := service.Tick(ctx, "worker-a"); err != nil || held || log.Head() != queuedAt {
+		t.Fatalf(
+			"a suspended workspace's job was worked: worked=%v err=%v head %d -> %d",
+			held, err, queuedAt, log.Head(),
+		)
+	}
+	tenants.Allow(id.Org, id.Workspace)
 	worked, err := service.Tick(ctx, "worker-a")
 	if err != nil || !worked {
 		t.Fatalf("tick worked=%v err=%v", worked, err)

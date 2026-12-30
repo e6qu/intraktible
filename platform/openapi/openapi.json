@@ -1814,13 +1814,13 @@
     },
     "/v1/platform/orgs": {
       "get": { "tags": ["Tenancy"], "summary": "List all organizations (platform principal only)", "responses": { "200": { "description": "Organizations.", "content": { "application/json": { "schema": { "type": "object", "properties": { "orgs": { "type": "array", "items": { "$ref": "#/components/schemas/TenancyOrganization" } } } } } } }, "403": { "$ref": "#/components/responses/Error" } } },
-      "post": { "tags": ["Tenancy"], "summary": "Create an organization and mint its first admin key (platform principal only)", "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TenancyOrgCreate" } } } }, "responses": { "201": { "description": "Organization created with its one-time org-admin credential.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TenancyOrgCreated" } } } }, "400": { "$ref": "#/components/responses/Error" }, "403": { "$ref": "#/components/responses/Error" } } }
+      "post": { "tags": ["Tenancy"], "summary": "Create an organization with its main workspace and first administrator (platform principal only)", "description": "One event creates the organization, its `main` workspace, and the administrator's membership there; the response carries the administrator's one-time key. Administrators of `main` administer the organization's other workspaces. 409 when the key was ever used.", "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TenancyOrgCreate" } } } }, "responses": { "201": { "description": "Organization created with its one-time org-admin credential.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TenancyOrgCreated" } } } }, "400": { "$ref": "#/components/responses/Error" }, "403": { "$ref": "#/components/responses/Error" }, "409": { "$ref": "#/components/responses/Error" } } }
     },
     "/v1/platform/orgs/{org}": {
       "get": { "tags": ["Tenancy"], "summary": "Read one organization (platform principal only)", "parameters": [{ "$ref": "#/components/parameters/OrgKey" }], "responses": { "200": { "description": "Organization.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TenancyOrganization" } } } }, "404": { "$ref": "#/components/responses/Error" } } }
     },
     "/v1/platform/orgs/{org}/configure": {
-      "post": { "tags": ["Tenancy"], "summary": "Update an organization's configuration (platform principal only)", "parameters": [{ "$ref": "#/components/parameters/OrgKey" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["config"], "properties": { "config": { "type": "object" } } } } } }, "responses": { "202": { "description": "Organization configured.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
+      "post": { "tags": ["Tenancy"], "summary": "Set an organization's quotas (platform principal only)", "parameters": [{ "$ref": "#/components/parameters/OrgKey" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["config"], "properties": { "config": { "$ref": "#/components/schemas/TenancyOrganizationConfig" } } } } } }, "responses": { "202": { "description": "Organization configured.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
     },
     "/v1/platform/orgs/{org}/suspend": {
       "post": { "tags": ["Tenancy"], "summary": "Suspend an organization (platform principal only)", "parameters": [{ "$ref": "#/components/parameters/OrgKey" }], "requestBody": { "$ref": "#/components/requestBodies/Reason" }, "responses": { "202": { "description": "Organization suspended.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
@@ -1829,7 +1829,14 @@
       "post": { "tags": ["Tenancy"], "summary": "Resume a suspended organization (platform principal only)", "parameters": [{ "$ref": "#/components/parameters/OrgKey" }], "responses": { "200": { "description": "Organization resumed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
     },
     "/v1/platform/orgs/{org}/delete": {
-      "post": { "tags": ["Tenancy"], "summary": "Delete an organization (platform principal only; blocked while active workspaces exist)", "parameters": [{ "$ref": "#/components/parameters/OrgKey" }], "requestBody": { "$ref": "#/components/requestBodies/Reason" }, "responses": { "202": { "description": "Organization deleted.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
+      "post": { "tags": ["Tenancy"], "summary": "Delete an organization (platform principal only; refused while any of its workspaces is not deleted)", "parameters": [{ "$ref": "#/components/parameters/OrgKey" }], "requestBody": { "$ref": "#/components/requestBodies/Reason" }, "responses": { "202": { "description": "Organization deleted.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/v1/platform/sso-bindings": {
+      "get": { "tags": ["Tenancy"], "summary": "List sign-on bindings (platform principal only)", "responses": { "200": { "description": "Sign-on bindings.", "content": { "application/json": { "schema": { "type": "object", "properties": { "sso_bindings": { "type": "array", "items": { "$ref": "#/components/schemas/TenancySSOBinding" } } } } } } }, "403": { "$ref": "#/components/responses/Error" } } },
+      "post": { "tags": ["Tenancy"], "summary": "Bind a sign-on provider's email domain to a workspace (platform principal only)", "description": "A person who signs in through the provider with a verified address in the domain is placed in the bound workspace and admitted with the default role, or with the role the provider's groups map to. One provider and domain binds to one workspace.", "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TenancySSOBindingCreate" } } } }, "responses": { "202": { "description": "Binding created.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" }, "403": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/v1/platform/sso-bindings/remove": {
+      "post": { "tags": ["Tenancy"], "summary": "Remove a sign-on binding (platform principal only)", "description": "People already admitted keep their memberships; nobody new is admitted through the binding.", "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["provider", "domain", "reason"], "properties": { "provider": { "type": "string" }, "domain": { "type": "string" }, "reason": { "type": "string" } } } } } }, "responses": { "202": { "description": "Binding removed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" }, "403": { "$ref": "#/components/responses/Error" } } }
     },
     "/v1/pack-catalog": {
       "get": { "tags": ["Packs"], "summary": "List the first-party solution packs the server ships", "responses": { "200": { "description": "The first-party packs.", "content": { "application/json": { "schema": { "type": "object", "properties": { "packs": { "type": "array", "items": { "$ref": "#/components/schemas/PackCatalogEntry" } } } } } } }, "401": { "$ref": "#/components/responses/Error" } } }
@@ -4175,6 +4182,7 @@
                   "actor": { "type": "string", "description": "The identity the key acts as." },
                   "scope": { "type": "string", "enum": ["sandbox", "production", "*"], "description": "Environment the key may call (default sandbox)." },
                   "role": { "type": "string", "enum": ["viewer", "operator", "editor", "approver", "admin"] },
+                  "workspace": { "type": "string", "description": "A workspace of the caller's organization to issue the key in (default: the caller's own). Only the organization's administrators and the deployment's operator may name another workspace." },
                   "expires_at": { "type": "string", "format": "date-time" }
                 }
               }
@@ -4188,7 +4196,8 @@
           },
           "400": { "$ref": "#/components/responses/Error" },
           "401": { "$ref": "#/components/responses/Error" },
-          "403": { "$ref": "#/components/responses/Error" }
+          "403": { "$ref": "#/components/responses/Error" },
+          "409": { "description": "The actor has no active membership in the workspace, or its membership grants less than the key's role.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
     },
@@ -5062,7 +5071,7 @@
       "get": { "tags": ["Tenancy"], "summary": "Read one workspace", "parameters": [{ "$ref": "#/components/parameters/OrgKey" }, { "$ref": "#/components/parameters/WorkspaceKey" }], "responses": { "200": { "description": "Workspace.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TenancyWorkspace" } } } }, "404": { "$ref": "#/components/responses/Error" } } }
     },
     "/v1/orgs/{org}/workspaces/{workspace}/configure": {
-      "post": { "tags": ["Tenancy"], "summary": "Update a workspace's configuration", "parameters": [{ "$ref": "#/components/parameters/OrgKey" }, { "$ref": "#/components/parameters/WorkspaceKey" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["config"], "properties": { "config": { "type": "object" } } } } } }, "responses": { "202": { "description": "Workspace configured.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
+      "post": { "tags": ["Tenancy"], "summary": "Set a workspace's quotas", "parameters": [{ "$ref": "#/components/parameters/OrgKey" }, { "$ref": "#/components/parameters/WorkspaceKey" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["config"], "properties": { "config": { "$ref": "#/components/schemas/TenancyWorkspaceConfig" } } } } } }, "responses": { "202": { "description": "Workspace configured.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
     },
     "/v1/orgs/{org}/workspaces/{workspace}/suspend": {
       "post": { "tags": ["Tenancy"], "summary": "Suspend a workspace", "parameters": [{ "$ref": "#/components/parameters/OrgKey" }, { "$ref": "#/components/parameters/WorkspaceKey" }], "requestBody": { "$ref": "#/components/requestBodies/Reason" }, "responses": { "202": { "description": "Workspace suspended.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
@@ -5071,14 +5080,23 @@
       "post": { "tags": ["Tenancy"], "summary": "Resume a suspended workspace", "parameters": [{ "$ref": "#/components/parameters/OrgKey" }, { "$ref": "#/components/parameters/WorkspaceKey" }], "responses": { "200": { "description": "Workspace resumed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
     },
     "/v1/orgs/{org}/workspaces/{workspace}/delete": {
-      "post": { "tags": ["Tenancy"], "summary": "Delete a workspace", "parameters": [{ "$ref": "#/components/parameters/OrgKey" }, { "$ref": "#/components/parameters/WorkspaceKey" }], "requestBody": { "$ref": "#/components/requestBodies/Reason" }, "responses": { "202": { "description": "Workspace deleted.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
+      "post": { "tags": ["Tenancy"], "summary": "Delete a workspace (`main` is deleted last)", "parameters": [{ "$ref": "#/components/parameters/OrgKey" }, { "$ref": "#/components/parameters/WorkspaceKey" }], "requestBody": { "$ref": "#/components/requestBodies/Reason" }, "responses": { "202": { "description": "Workspace deleted.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
     },
     "/v1/orgs/{org}/workspaces/{workspace}/memberships": {
       "get": { "tags": ["Tenancy"], "summary": "List a workspace's memberships", "parameters": [{ "$ref": "#/components/parameters/OrgKey" }, { "$ref": "#/components/parameters/WorkspaceKey" }], "responses": { "200": { "description": "Memberships.", "content": { "application/json": { "schema": { "type": "object", "properties": { "memberships": { "type": "array", "items": { "$ref": "#/components/schemas/TenancyMembership" } } } } } } } }, "403": { "$ref": "#/components/responses/Error" } },
-      "post": { "tags": ["Tenancy"], "summary": "Grant a membership to an actor", "parameters": [{ "$ref": "#/components/parameters/OrgKey" }, { "$ref": "#/components/parameters/WorkspaceKey" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TenancyMembershipGrant" } } } }, "responses": { "202": { "description": "Membership granted.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
+      "post": { "tags": ["Tenancy"], "summary": "Grant a membership to an actor", "description": "Membership is what lets a credential act in the workspace: a valid key or session of an actor with no active membership is refused, and its role is capped by the membership's.", "parameters": [{ "$ref": "#/components/parameters/OrgKey" }, { "$ref": "#/components/parameters/WorkspaceKey" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TenancyMembershipGrant" } } } }, "responses": { "202": { "description": "Membership granted.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
     },
     "/v1/orgs/{org}/workspaces/{workspace}/memberships/{actor}/revoke": {
-      "post": { "tags": ["Tenancy"], "summary": "Revoke an actor's membership (the last active admin is protected)", "parameters": [{ "$ref": "#/components/parameters/OrgKey" }, { "$ref": "#/components/parameters/WorkspaceKey" }, { "$ref": "#/components/parameters/MemberActor" }], "requestBody": { "$ref": "#/components/requestBodies/Reason" }, "responses": { "202": { "description": "Membership revoked.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
+      "post": { "tags": ["Tenancy"], "summary": "Revoke an actor's membership", "description": "The actor's keys and sessions stop working in the workspace. Refused when it would leave the workspace without an active administrator. A revoked membership can be granted again.", "parameters": [{ "$ref": "#/components/parameters/OrgKey" }, { "$ref": "#/components/parameters/WorkspaceKey" }, { "$ref": "#/components/parameters/MemberActor" }], "requestBody": { "$ref": "#/components/requestBodies/Reason" }, "responses": { "202": { "description": "Membership revoked.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" }, "403": { "$ref": "#/components/responses/TenantRefusal" } } }
+    },
+    "/v1/orgs/{org}/workspaces/{workspace}/memberships/{actor}/suspend": {
+      "post": { "tags": ["Tenancy"], "summary": "Suspend an actor's membership", "description": "The actor's keys and sessions are refused in the workspace until the membership is resumed. Refused when it would leave the workspace without an active administrator.", "parameters": [{ "$ref": "#/components/parameters/OrgKey" }, { "$ref": "#/components/parameters/WorkspaceKey" }, { "$ref": "#/components/parameters/MemberActor" }], "requestBody": { "$ref": "#/components/requestBodies/Reason" }, "responses": { "202": { "description": "Membership suspended.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" }, "403": { "$ref": "#/components/responses/TenantRefusal" } } }
+    },
+    "/v1/orgs/{org}/workspaces/{workspace}/memberships/{actor}/resume": {
+      "post": { "tags": ["Tenancy"], "summary": "Resume a suspended membership", "parameters": [{ "$ref": "#/components/parameters/OrgKey" }, { "$ref": "#/components/parameters/WorkspaceKey" }, { "$ref": "#/components/parameters/MemberActor" }], "responses": { "200": { "description": "Membership resumed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" }, "403": { "$ref": "#/components/responses/TenantRefusal" } } }
+    },
+    "/v1/orgs/{org}/workspaces/{workspace}/memberships/{actor}/role": {
+      "post": { "tags": ["Tenancy"], "summary": "Change an actor's role in the workspace", "description": "The membership's role caps what every credential of the actor may do in the workspace. Refused when it would leave the workspace without an active administrator.", "parameters": [{ "$ref": "#/components/parameters/OrgKey" }, { "$ref": "#/components/parameters/WorkspaceKey" }, { "$ref": "#/components/parameters/MemberActor" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["role"], "properties": { "role": { "$ref": "#/components/schemas/TenancyRole" } } } } } }, "responses": { "202": { "description": "Role changed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" }, "403": { "$ref": "#/components/responses/TenantRefusal" } } }
     },
     "/v1/outcomes": {
       "get": { "tags": ["outcomes"], "summary": "List business outcomes", "parameters": [{ "name": "decision_id", "in": "query", "schema": { "type": "string" } }, { "name": "key", "in": "query", "schema": { "type": "string" } }], "responses": { "200": { "description": "Current outcomes and correction history." } } },
@@ -5648,6 +5666,16 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "TenantRefusal": {
+        "description": "The credential is valid and the tenancy control plane refused it: its organization or workspace is not runnable, or the actor has no active membership. Every authenticated route can answer this.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/TenantRefusal"
             }
           }
         }
@@ -7231,10 +7259,57 @@
           "key": { "type": "string" },
           "display": { "type": "string" },
           "status": { "type": "string", "enum": ["active", "suspended", "deleted"] },
-          "config": { "type": "object" },
+          "reason": { "type": "string", "description": "Why it is suspended or deleted." },
+          "config": { "$ref": "#/components/schemas/TenancyOrganizationConfig" },
           "created_at": { "type": "string", "format": "date-time" },
           "updated_at": { "type": "string", "format": "date-time" },
           "deleted_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "TenancyOrganizationConfig": {
+        "type": "object",
+        "description": "An organization's quotas. 0 means no limit. Unknown fields are rejected.",
+        "additionalProperties": false,
+        "properties": {
+          "max_workspaces": { "type": "integer", "minimum": 0, "description": "Workspaces that are not deleted." },
+          "max_decisions_per_month": { "type": "integer", "minimum": 0, "description": "Decisions across the organization per UTC calendar month." },
+          "max_artifacts": { "type": "integer", "minimum": 0, "description": "Model artifacts across the organization." }
+        }
+      },
+      "TenancyWorkspaceConfig": {
+        "type": "object",
+        "description": "A workspace's quotas. 0 means no limit. Unknown fields are rejected.",
+        "additionalProperties": false,
+        "properties": {
+          "max_decisions_per_month": { "type": "integer", "minimum": 0, "description": "Decisions in the workspace per UTC calendar month." },
+          "max_artifacts": { "type": "integer", "minimum": 0, "description": "Model artifacts in the workspace." }
+        }
+      },
+      "TenancyRole": { "type": "string", "enum": ["viewer", "operator", "editor", "approver", "admin"] },
+      "TenancySSOBindingCreate": {
+        "type": "object",
+        "required": ["provider", "domain", "org_key", "workspace", "default_role"],
+        "properties": {
+          "provider": { "type": "string", "description": "The name of a sign-on provider configured on this deployment." },
+          "domain": { "type": "string", "description": "The email domain the provider verifies, for example example.com." },
+          "org_key": { "type": "string" },
+          "workspace": { "type": "string" },
+          "default_role": { "$ref": "#/components/schemas/TenancyRole" }
+        }
+      },
+      "TenancySSOBinding": {
+        "allOf": [
+          { "$ref": "#/components/schemas/TenancySSOBindingCreate" },
+          { "type": "object", "properties": { "created_by": { "type": "string" }, "created_at": { "type": "string", "format": "date-time" } } }
+        ]
+      },
+      "TenantRefusal": {
+        "type": "object",
+        "description": "A credential was valid and the tenancy control plane refused it.",
+        "required": ["error", "code"],
+        "properties": {
+          "error": { "type": "string", "description": "A human-readable message." },
+          "code": { "type": "string", "enum": ["organization_unknown", "organization_suspended", "organization_deleted", "workspace_unknown", "workspace_suspended", "workspace_deleted", "membership_missing", "membership_suspended", "membership_revoked"] }
         }
       },
       "TenancyOrgCreate": {
@@ -7243,7 +7318,7 @@
         "properties": {
           "key": { "type": "string" },
           "display": { "type": "string" },
-          "config": { "type": "object" },
+          "config": { "$ref": "#/components/schemas/TenancyOrganizationConfig" },
           "admin_actor": { "type": "string" },
           "admin_name": { "type": "string" }
         }
@@ -7267,7 +7342,8 @@
           "key": { "type": "string" },
           "display": { "type": "string" },
           "status": { "type": "string", "enum": ["active", "suspended", "deleted"] },
-          "config": { "type": "object" },
+          "reason": { "type": "string", "description": "Why it is suspended or deleted." },
+          "config": { "$ref": "#/components/schemas/TenancyWorkspaceConfig" },
           "created_at": { "type": "string", "format": "date-time" },
           "updated_at": { "type": "string", "format": "date-time" },
           "deleted_at": { "type": "string", "format": "date-time" }
@@ -7279,7 +7355,7 @@
         "properties": {
           "key": { "type": "string" },
           "display": { "type": "string" },
-          "config": { "type": "object" }
+          "config": { "$ref": "#/components/schemas/TenancyWorkspaceConfig" }
         }
       },
       "TenancyMembership": {
@@ -7289,10 +7365,13 @@
           "org_key": { "type": "string" },
           "workspace": { "type": "string" },
           "actor": { "type": "string" },
-          "role": { "type": "string", "enum": ["viewer", "operator", "editor", "approver", "admin"] },
+          "role": { "$ref": "#/components/schemas/TenancyRole" },
           "status": { "type": "string", "enum": ["active", "suspended", "removed"] },
+          "source": { "type": "string", "description": "`manual` when an administrator granted it, `sso:<provider>` when a sign-on provider did; a provider keeps the role of the memberships it granted in step with its groups." },
+          "reason": { "type": "string", "description": "Why it is suspended or removed." },
           "granted_by": { "type": "string" },
           "granted_at": { "type": "string", "format": "date-time" },
+          "updated_at": { "type": "string", "format": "date-time" },
           "revoked_at": { "type": "string", "format": "date-time" }
         }
       },
@@ -7301,7 +7380,7 @@
         "required": ["actor", "role"],
         "properties": {
           "actor": { "type": "string" },
-          "role": { "type": "string", "enum": ["viewer", "operator", "editor", "approver", "admin"] }
+          "role": { "$ref": "#/components/schemas/TenancyRole" }
         }
       },
       "ProviderConformance": {

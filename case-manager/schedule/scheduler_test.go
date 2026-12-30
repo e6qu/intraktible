@@ -16,6 +16,7 @@ import (
 	"github.com/e6qu/intraktible/platform/identity"
 	"github.com/e6qu/intraktible/platform/projection"
 	"github.com/e6qu/intraktible/platform/store"
+	"github.com/e6qu/intraktible/platform/testutil"
 )
 
 func TestQueueAssistRequiresEvidenceSupportedByPinnedCaseType(t *testing.T) {
@@ -71,14 +72,25 @@ func TestTickBreachesOverdueCasesPerTenant(t *testing.T) {
 	}
 
 	now := time.Now().UTC().AddDate(0, 0, 10) // well past the 1-day SLA
-	s := &Scheduler{store: st, cmd: h, now: func() time.Time { return now }}
+	tenants := &testutil.TenantSwitch{}
+	s := (&Scheduler{store: st, cmd: h, now: func() time.Time { return now }}).WithTenants(tenants)
 
+	// A suspended workspace's overdue case is not breached; the other
+	// tenant's still is.
+	tenants.Refuse(b.Org, b.Workspace, "workspace_suspended")
 	sum, err := s.Tick(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sum.Breached != 2 {
-		t.Fatalf("breached = %d, want 2 (one overdue per tenant)", sum.Breached)
+	if sum.Breached != 1 {
+		t.Fatalf("breached = %d, want 1 (the suspended tenant's case must wait)", sum.Breached)
+	}
+	tenants.Allow(b.Org, b.Workspace)
+	if sum, err = s.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if sum.Breached != 1 {
+		t.Fatalf("breached = %d, want 1 (the resumed tenant's overdue case)", sum.Breached)
 	}
 
 	stopLive()

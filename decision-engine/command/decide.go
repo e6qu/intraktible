@@ -27,6 +27,7 @@ import (
 	"github.com/e6qu/intraktible/platform/identity"
 	"github.com/e6qu/intraktible/platform/store"
 	"github.com/e6qu/intraktible/platform/telemetry"
+	"github.com/e6qu/intraktible/platform/tenantgate"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
@@ -139,6 +140,7 @@ type DecideHandler struct {
 	sealer      PIISealer
 	consent     ConsentGate
 	sharing     SharingGate
+	tenants     *tenantgate.Checker
 	tracer      trace.Tracer
 	// evalTimeout bounds per-node expression/Code evaluation so a CPU-heavy
 	// expression a flow author ships can't tie up the synchronous decide.

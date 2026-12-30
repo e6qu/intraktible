@@ -76,7 +76,7 @@ func TestGoSDKTenancySurface(t *testing.T) {
 	if _, err := sdk.GetOrganization(ctx, "acme"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sdk.ConfigureOrganization(ctx, "acme", domain.OrganizationConfig{Plan: "enterprise"}); err != nil {
+	if _, err := sdk.ConfigureOrganization(ctx, "acme", domain.OrganizationConfig{MaxWorkspaces: 3}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := sdk.SuspendOrganization(ctx, "acme", "audit"); err != nil {

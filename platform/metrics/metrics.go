@@ -44,11 +44,16 @@ var (
 		Name: "intraktible_scheduler_ticks_total",
 		Help: "Scheduler sweeps, by scheduler and outcome (ok|error).",
 	}, []string{"scheduler", "outcome"})
+
+	tenantSkips = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "intraktible_background_tenant_skips_total",
+		Help: "Background work not run because its tenant is suspended, deleted, or unregistered, by worker and reason.",
+	}, []string{"worker", "reason"})
 )
 
 func init() {
 	reg.MustRegister(
-		httpRequests, httpDuration, projectionApplied, projectionErrors, schedulerTicks,
+		httpRequests, httpDuration, projectionApplied, projectionErrors, schedulerTicks, tenantSkips,
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 	)
@@ -89,6 +94,13 @@ func SetProjectionApplied(seq uint64) { projectionApplied.Set(float64(seq)) }
 
 // IncProjectionErrors counts a live-apply failure.
 func IncProjectionErrors() { projectionErrors.Inc() }
+
+// RecordTenantSkip counts one piece of background work that did not run
+// because of its tenant's state. worker and reason are fixed vocabularies, so
+// the series stay low cardinality.
+func RecordTenantSkip(worker, reason string) {
+	tenantSkips.WithLabelValues(worker, reason).Inc()
+}
 
 // RecordSchedulerTick counts one scheduler sweep (outcome "ok" or "error").
 func RecordSchedulerTick(scheduler, outcome string) {

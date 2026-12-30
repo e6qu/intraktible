@@ -116,6 +116,20 @@ func (s *Service) Tick(ctx context.Context, worker string) (bool, error) {
 		if err := json.Unmarshal(record.Doc, &view); err != nil {
 			return false, fmt.Errorf("modeling: decode job projection %q: %w", record.Key, err)
 		}
+		claimable := view.State == "queued" ||
+			(view.State == "failed" && view.Retryable) ||
+			(view.State == "running" && !view.LeaseUntil.After(s.now()))
+		if view.State != "cancelling" && view.State != "pausing" && !claimable {
+			continue
+		}
+		// A refused tenant's job stays as it is: nothing claimed, nothing closed.
+		runnable, err := s.tenants.Run(ctx, view.Org, view.Workspace)
+		if err != nil {
+			return false, err
+		}
+		if !runnable {
+			continue
+		}
 		id, err := identity.New(view.Org, view.Workspace, "modeling-worker:"+worker)
 		if err != nil {
 			return false, err
@@ -133,12 +147,6 @@ func (s *Service) Tick(ctx context.Context, worker string) (bool, error) {
 				continue
 			}
 			return true, err
-		}
-		claimable := view.State == "queued" ||
-			(view.State == "failed" && view.Retryable) ||
-			(view.State == "running" && !view.LeaseUntil.After(s.now()))
-		if !claimable {
-			continue
 		}
 		attempt, _, err := s.cmd.ClaimJob(ctx, id, view.JobID, worker, jobLease)
 		if errors.Is(err, eventlog.ErrConflict) {

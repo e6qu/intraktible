@@ -16,6 +16,7 @@ import (
 	"github.com/e6qu/intraktible/platform/metrics"
 	platformscheduler "github.com/e6qu/intraktible/platform/scheduler"
 	"github.com/e6qu/intraktible/platform/store"
+	"github.com/e6qu/intraktible/platform/tenantgate"
 )
 
 // sweepActor is the synthetic actor attributed to scheduler-driven SLA breaches in
@@ -42,6 +43,7 @@ type Scheduler struct {
 	notify        func(ctx context.Context, id identity.Identity, caseID string) (DeliveryOutcome, error)
 	requestAssist AssistRequester
 	leader        *platformscheduler.Leader
+	tenants       *tenantgate.Checker
 }
 
 type AssistPolicySource struct {
@@ -70,6 +72,15 @@ type AssistRequester func(
 func NewScheduler(st store.Store, cmd Cmd) *Scheduler {
 	return &Scheduler{store: st, cmd: cmd, now: func() time.Time { return time.Now().UTC() }}
 }
+
+// WithTenants makes the sweep skip tenants the control plane refuses.
+func (s *Scheduler) WithTenants(gate tenantgate.Gate) *Scheduler {
+	s.tenants = tenantgate.NewChecker(gate, "case_sla")
+	return s
+}
+
+// Gated reports whether the sweep consults the tenancy control plane.
+func (s *Scheduler) Gated() bool { return s.tenants.Wired() }
 
 // WithLeader elects one leader per sweep epoch across redundant replicas.
 func (s *Scheduler) WithLeader(ldr *platformscheduler.Leader) *Scheduler {
@@ -135,6 +146,10 @@ const maxDeliveryAttempts = 5
 func (s *Scheduler) Tick(ctx context.Context) (TickSummary, error) {
 	views, err := cases.ListAll(ctx, s.store)
 	if err != nil {
+		return TickSummary{}, err
+	}
+	if views, err = tenantgate.Filter(ctx, s.tenants, views,
+		func(v cases.CaseView) (string, string) { return v.Org, v.Workspace }); err != nil {
 		return TickSummary{}, err
 	}
 	tenants := make(map[identity.Identity]struct{})
@@ -237,6 +252,10 @@ func (s *Scheduler) ReconcileAssists(ctx context.Context) (TickSummary, error) {
 	}
 	views, err := cases.ListAll(ctx, s.store)
 	if err != nil {
+		return TickSummary{}, err
+	}
+	if views, err = tenantgate.Filter(ctx, s.tenants, views,
+		func(v cases.CaseView) (string, string) { return v.Org, v.Workspace }); err != nil {
 		return TickSummary{}, err
 	}
 	var sum TickSummary

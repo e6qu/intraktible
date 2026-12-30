@@ -19,15 +19,17 @@ import (
 	"github.com/e6qu/intraktible/platform/identity"
 	platformscheduler "github.com/e6qu/intraktible/platform/scheduler"
 	"github.com/e6qu/intraktible/platform/store"
+	"github.com/e6qu/intraktible/platform/tenantgate"
 )
 
 // Scheduler owns model-data lifecycle sweeps that must run on the singleton
 // scheduler tier rather than on API or worker replicas.
 type Scheduler struct {
-	cmd    *command.Handler
-	store  store.Store
-	now    func() time.Time
-	leader *platformscheduler.Leader
+	cmd     *command.Handler
+	store   store.Store
+	now     func() time.Time
+	leader  *platformscheduler.Leader
+	tenants *tenantgate.Checker
 }
 
 // SchedulerSummary reports durable transitions, not merely scanned records.
@@ -49,6 +51,15 @@ func (s *Scheduler) WithNow(now func() time.Time) *Scheduler {
 	s.now = now
 	return s
 }
+
+// WithTenants makes the sweep skip tenants the control plane refuses.
+func (s *Scheduler) WithTenants(gate tenantgate.Gate) *Scheduler {
+	s.tenants = tenantgate.NewChecker(gate, "modeling_lifecycle")
+	return s
+}
+
+// Gated reports whether the sweep consults the tenancy control plane.
+func (s *Scheduler) Gated() bool { return s.tenants.Wired() }
 
 // WithLeader elects one leader per sweep epoch across redundant replicas.
 func (s *Scheduler) WithLeader(ldr *platformscheduler.Leader) *Scheduler {
@@ -86,6 +97,13 @@ func (s *Scheduler) expireSnapshots(ctx context.Context) (int, error) {
 		if view.State == "expired" || s.now().Before(view.Manifest.ExpiresAt) {
 			continue
 		}
+		runnable, err := s.tenants.Run(ctx, view.Org, view.Workspace)
+		if err != nil {
+			return expired, err
+		}
+		if !runnable {
+			continue
+		}
 		id, err := identity.New(view.Org, view.Workspace, "modeling-retention-scheduler")
 		if err != nil {
 			return expired, err
@@ -121,6 +139,13 @@ func (s *Scheduler) reconcileFreshness(ctx context.Context) (int, int, error) {
 		}
 		active, ok := schema.Active()
 		if !ok || active.Spec.Quality.FreshnessSeconds == 0 {
+			continue
+		}
+		runnable, err := s.tenants.Run(ctx, schema.Org, schema.Workspace)
+		if err != nil {
+			return opened, 0, err
+		}
+		if !runnable {
 			continue
 		}
 		baseline := time.Time{}
@@ -185,6 +210,13 @@ func (s *Scheduler) reconcileFreshness(ctx context.Context) (int, int, error) {
 		}
 		if incident.IncidentType != "freshness" || incident.Status != "open" ||
 			wanted[record.Key] {
+			continue
+		}
+		runnable, err := s.tenants.Run(ctx, incident.Org, incident.Workspace)
+		if err != nil {
+			return opened, recovered, err
+		}
+		if !runnable {
 			continue
 		}
 		id, err := identity.New(
