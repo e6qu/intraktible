@@ -111,14 +111,14 @@ docker network create "$network" >/dev/null
 docker run --detach --name "$postgres" --network "$network" --network-alias postgres \
 	--publish "127.0.0.1:${postgres_port}:5432" \
 	--env POSTGRES_DB=shauth --env POSTGRES_USER=shauth --env "POSTGRES_PASSWORD=${postgres_password}" \
-	public.ecr.aws/docker/library/postgres:17.12-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73 >/dev/null
+	public.ecr.aws/docker/library/postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325 >/dev/null
 for _ in $(seq 1 60); do
-	if docker exec "$postgres" psql -U shauth -d shauth -Atc 'SELECT 1' 2>/dev/null | grep -qx 1; then
+	if [[ "$(docker exec "$postgres" psql -U shauth -d shauth -Atc 'SELECT 1' 2>/dev/null)" == 1 ]]; then
 		break
 	fi
 	sleep 1
 done
-docker exec "$postgres" psql -U shauth -d shauth -Atc 'SELECT 1' | grep -qx 1
+[[ "$(docker exec "$postgres" psql -U shauth -d shauth -Atc 'SELECT 1')" == 1 ]]
 docker exec "$postgres" createdb -U shauth hydra
 docker exec "$postgres" createdb -U shauth intraktible
 

@@ -2,7 +2,7 @@
 // Copy text through the browser Clipboard API, failing loudly via a toast when
 // the context or permissions do not support it.
 
-import { toast } from '$lib/toast';
+import { toast } from '#lib/toast';
 
 export async function copyText(text: string, label = 'Copied'): Promise<boolean> {
   try {

@@ -52,7 +52,7 @@ OpenAPI 3.1 at `/openapi.json`), and a summary of its current content.
 It's **one binary** — `intraktible` — that runs the whole platform or any subset, with pluggable
 storage. The different "ways to run it" are just flags on the same `serve` command; pick a path.
 
-**Prerequisites:** Go **1.27+** (backend) · Node **20+** (only to build or dev the UI) · Docker (optional).
+**Prerequisites:** Go **1.27+** (backend) · Node **22.17+** (only to build or dev the UI) · Docker (optional).
 
 ### Fastest path — full-stack dev with hot reload
 
@@ -162,7 +162,8 @@ or `make ci` (the full gate CI runs).
 ## License
 **AGPL-3.0-or-later** — see [LICENSE](LICENSE). Every dependency must be AGPL-compatible
 (MIT/BSD/ISC/Apache-2.0/MPL-2.0 or compatible copyleft); **SSPL, BUSL/BSL, Elastic License, Commons
-Clause, and GPL-2.0-only are disallowed**, enforced in CI for Go dependencies (`go-licenses`).
+Clause, and GPL-2.0-only are disallowed**, enforced in CI for Go and npm dependencies (`make licenses`). Every dependency is pinned and adopted only
+after 72 hours in public (`make cooldown`).
 Policy & vetted-deps table: [docs/LICENSING.md](docs/LICENSING.md). As a network service, AGPL §13
 applies — hosted instances must offer their source.
 

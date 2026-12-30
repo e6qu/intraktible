@@ -4,11 +4,11 @@
      Everything goes through the documented /v1/models API. -->
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { page } from '$app/stores';
-  import Icon from '$lib/Icon.svelte';
-  import EmptyState from '$lib/EmptyState.svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
-  import RelativeTime from '$lib/RelativeTime.svelte';
+  import { page } from '$app/state';
+  import Icon from '#lib/Icon.svelte';
+  import EmptyState from '#lib/EmptyState.svelte';
+  import Skeleton from '#lib/Skeleton.svelte';
+  import RelativeTime from '#lib/RelativeTime.svelte';
   import {
     listModels,
     defineModel,
@@ -31,14 +31,14 @@
     type ModelPerformance,
     type TrainReport,
     type TrainRow
-  } from '$lib/api';
-  import { roleAtLeast } from '$lib/roles';
-  import { user } from '$lib/session';
-  import Badge from '$lib/Badge.svelte';
-  import CommentThread from '$lib/CommentThread.svelte';
-  import Hint from '$lib/Hint.svelte';
-  import { toast } from '$lib/toast';
-  import type { Tone } from '$lib/badge';
+  } from '#lib/api';
+  import { roleAtLeast } from '#lib/roles';
+  import { user } from '#lib/session';
+  import Badge from '#lib/Badge.svelte';
+  import CommentThread from '#lib/CommentThread.svelte';
+  import Hint from '#lib/Hint.svelte';
+  import { toast } from '#lib/toast';
+  import type { Tone } from '#lib/badge';
 
   // Authenticates via the session cookie (empty key → no X-Api-Key header).
   const key = '';
@@ -465,8 +465,8 @@
     error = '';
     try {
       models = await listModels(key);
-      const requestedGovernance = $page.url.searchParams.get('governance') ?? '';
-      const requestedDiscussion = $page.url.searchParams.get('discussion') ?? '';
+      const requestedGovernance = page.url.searchParams.get('governance') ?? '';
+      const requestedDiscussion = page.url.searchParams.get('discussion') ?? '';
       if (requestedGovernance && requestedDiscussion) {
         throw new Error('Open either model governance or discussion, not both.');
       }
@@ -558,14 +558,14 @@
     }}
   >
     <div class="row">
-      <label
-        >Name (required) <input
+      <label>
+        Name (required) <input
           bind:value={name}
           placeholder="risk"
           aria-label="model name"
           required
-        /></label
-      >
+        />
+      </label>
       <span class="starters">
         starter:
         <button type="button" onclick={() => starter('logistic')}>logistic</button>
@@ -577,14 +577,14 @@
         type="submit"
         disabled={busy || !roleAtLeast($user?.role, 'editor')}
         title={!roleAtLeast($user?.role, 'editor') ? 'Requires the editor role' : undefined}
-        >{busy ? 'Saving…' : 'Define model'}</button
       >
+        {busy ? 'Saving…' : 'Define model'}
+      </button>
     </div>
-    <label class="field"
-      >Spec (JSON)
-      <textarea bind:value={spec} aria-label="model spec" rows="9" spellcheck="false"
-      ></textarea></label
-    >
+    <label class="field">
+      Spec (JSON)
+      <textarea bind:value={spec} aria-label="model spec" rows="9" spellcheck="false"></textarea>
+    </label>
   </form>
 
   <details class="train">
@@ -602,26 +602,27 @@
       }}
     >
       <div class="row">
-        <label
-          >Model name <input
+        <label>
+          Model name <input
             bind:value={trainName}
             placeholder="risk"
             aria-label="model to train"
             required
-          /></label
-        >
+          />
+        </label>
         <button
           type="submit"
           disabled={trainBusy || !roleAtLeast($user?.role, 'editor')}
           title={!roleAtLeast($user?.role, 'editor') ? 'Requires the editor role' : undefined}
-          >{trainBusy ? 'Training…' : 'Train model'}</button
         >
+          {trainBusy ? 'Training…' : 'Train model'}
+        </button>
       </div>
-      <label class="field"
-        >Dataset — JSON array of {'{ features, label }'} (label 0 or 1)
+      <label class="field">
+        Dataset — JSON array of {'{ features, label }'} (label 0 or 1)
         <textarea bind:value={trainData} aria-label="training dataset" rows="7" spellcheck="false"
-        ></textarea></label
-      >
+        ></textarea>
+      </label>
     </form>
     {#if trainReport}
       <div class="report" data-testid="train-report">
@@ -663,21 +664,21 @@
     <div class="table-wrap">
       <table>
         <thead>
-          <tr
-            ><th>Name</th><th>Kind</th><th>Owner</th><th>Updated</th><th
-              ><Hint label="Approval"
-                >Four-eyes governance: a model version must be approved by a different actor than
-                its author before it can serve decisions outside the sandbox — the same
-                maker-checker gate flows use.</Hint
-              ></th
-            ><th
-              ><Hint label="Drift"
-                >Population Stability Index (PSI) of the model's recent prediction distribution
+          <tr>
+            <th>Name</th><th>Kind</th><th>Owner</th><th>Updated</th><th>
+              <Hint label="Approval">
+                Four-eyes governance: a model version must be approved by a different actor than its
+                author before it can serve decisions outside the sandbox — the same maker-checker
+                gate flows use.
+              </Hint>
+            </th><th>
+              <Hint label="Drift">
+                Population Stability Index (PSI) of the model's recent prediction distribution
                 versus its captured baseline — <code>&gt;0.2</code> signals meaningful drift. "no baseline"
-                means none has been captured yet.</Hint
-              ></th
-            ><th></th></tr
-          >
+                means none has been captured yet.
+              </Hint>
+            </th><th></th>
+          </tr>
         </thead>
         <tbody>
           {#each models as m (m.name)}
@@ -691,26 +692,27 @@
               </td>
               <td>
                 {#if driftStatus.get(m.name)}
-                  {@const s = driftStatus.get(m.name)}
+                  {const s = $derived(driftStatus.get(m.name))}
                   <Badge tone={s?.tone ?? 'neutral'} title={s?.error}>{s?.label}</Badge>
                 {:else}
                   <span class="muted">…</span>
                 {/if}
               </td>
-              <td class="rowactions"
-                ><button class="link" onclick={() => toggleGov(m.name)}
-                  >{govOpen === m.name ? 'Hide governance' : 'Governance'}</button
-                >
-                <button class="link" onclick={() => toggleDrift(m.name)}
-                  >{driftOpen === m.name ? 'Hide drift' : 'Drift'}</button
-                >
+              <td class="rowactions">
+                <button class="link" onclick={() => toggleGov(m.name)}>
+                  {govOpen === m.name ? 'Hide governance' : 'Governance'}
+                </button>
+                <button class="link" onclick={() => toggleDrift(m.name)}>
+                  {driftOpen === m.name ? 'Hide drift' : 'Drift'}
+                </button>
                 <button
                   class="link"
                   onclick={() => toggleDiscuss(m.name)}
                   aria-label={`discuss ${m.name}`}
-                  >{discussOpen === m.name ? 'Hide discussion' : 'Discuss'}</button
-                ></td
-              >
+                >
+                  {discussOpen === m.name ? 'Hide discussion' : 'Discuss'}
+                </button>
+              </td>
             </tr>
             {#if govOpen === m.name}
               <tr id="model-governance" class="drift-row" data-testid="model-governance">
@@ -720,9 +722,9 @@
                       <b>Version {m.version ?? 1}</b>
                       {#if m.retired_version === m.version}
                         <Badge tone="neutral">retired v{m.retired_version}</Badge>
-                        <span class="muted"
-                          >by {m.retired_by} · {m.retire_reason} · serving blocked, lineage retained</span
-                        >
+                        <span class="muted">
+                          by {m.retired_by} · {m.retire_reason} · serving blocked, lineage retained
+                        </span>
                       {:else if modelApproved(m)}
                         <Badge tone="ok">approved v{m.approved_version}</Badge>
                         {#if m.approved_by}<span class="muted">by {m.approved_by}</span>{/if}
@@ -744,16 +746,20 @@
                           <button
                             class="btn"
                             disabled={govBusy}
-                            onclick={() => doRetireModel(m.name)}>Confirm retirement</button
+                            onclick={() => doRetireModel(m.name)}
                           >
+                            Confirm retirement
+                          </button>
                           <button
                             class="btn"
                             disabled={govBusy}
                             onclick={() => {
                               retireTarget = '';
                               retireReason = '';
-                            }}>Cancel</button
+                            }}
                           >
+                            Cancel
+                          </button>
                         {:else}
                           <button
                             class="btn"
@@ -761,8 +767,10 @@
                             onclick={() => {
                               retireTarget = m.name;
                               retireReason = '';
-                            }}>Retire model</button
+                            }}
                           >
+                            Retire model
+                          </button>
                         {/if}
                       {/if}
                     </div>
@@ -772,8 +780,10 @@
                         <button
                           class="btn"
                           disabled={govBusy}
-                          onclick={() => doRequestApproval(m.name)}>Request approval</button
+                          onclick={() => doRequestApproval(m.name)}
                         >
+                          Request approval
+                        </button>
                       {/if}
                       {#if m.pending && roleAtLeast($user?.role, 'approver')}
                         {#if govDecision?.name === m.name}
@@ -786,8 +796,7 @@
                               : 'Why this request is rejected'}
                           />
                           <button
-                            class:primary={govDecision.approve}
-                            class="btn"
+                            class={['btn', { primary: govDecision.approve }]}
                             disabled={govBusy}
                             onclick={() => doApprove(m, govDecision?.approve ?? false)}
                           >
@@ -799,8 +808,10 @@
                             onclick={() => {
                               govDecision = null;
                               govReason = '';
-                            }}>Cancel</button
+                            }}
                           >
+                            Cancel
+                          </button>
                         {:else}
                           <button
                             class="btn primary"
@@ -816,17 +827,21 @@
                                 : !latestIndependentValidation(m)?.passed
                                   ? 'The latest independent validation failed'
                                   : undefined}
-                            onclick={() => startGovDecision(m.name, true)}>Approve</button
+                            onclick={() => startGovDecision(m.name, true)}
                           >
+                            Approve
+                          </button>
                           <button
                             class="btn"
                             disabled={govBusy}
-                            onclick={() => startGovDecision(m.name, false)}>Reject</button
+                            onclick={() => startGovDecision(m.name, false)}
                           >
-                          <span class="muted small"
-                            >Four-eyes plus a passing independent validation of this version are
-                            required.</span
-                          >
+                            Reject
+                          </button>
+                          <span class="muted small">
+                            Four-eyes plus a passing independent validation of this version are
+                            required.
+                          </span>
                         {/if}
                       {/if}
                     </div>
@@ -849,9 +864,9 @@
                         <ul class="val-list">
                           {#each m.validations as v (v.recorded_at)}
                             <li>
-                              <Badge tone={v.passed ? 'ok' : 'danger'}
-                                >{v.passed ? 'pass' : 'fail'}</Badge
-                              >
+                              <Badge tone={v.passed ? 'ok' : 'danger'}>
+                                {v.passed ? 'pass' : 'fail'}
+                              </Badge>
                               v{v.version}
                               {#if v.dataset}· {v.dataset}{/if}
                               {#if v.metrics}· {Object.entries(v.metrics)
@@ -897,31 +912,33 @@
                               placeholder="signed evaluation hash (64 hex characters)"
                             />
                             <div class="attestations">
-                              <label class="pass"
-                                ><input type="checkbox" bind:checked={valLeakage} /> leakage checks passed</label
-                              >
-                              <label class="pass"
-                                ><input type="checkbox" bind:checked={valCalibration} /> calibration reviewed</label
-                              >
-                              <label class="pass"
-                                ><input type="checkbox" bind:checked={valFairness} /> fairness reviewed</label
-                              >
-                              <label class="pass"
-                                ><input type="checkbox" bind:checked={valThreshold} /> threshold reviewed</label
-                              >
+                              <label class="pass">
+                                <input type="checkbox" bind:checked={valLeakage} /> leakage checks passed
+                              </label>
+                              <label class="pass">
+                                <input type="checkbox" bind:checked={valCalibration} /> calibration reviewed
+                              </label>
+                              <label class="pass">
+                                <input type="checkbox" bind:checked={valFairness} /> fairness reviewed
+                              </label>
+                              <label class="pass">
+                                <input type="checkbox" bind:checked={valThreshold} /> threshold reviewed
+                              </label>
                             </div>
                           {/if}
-                          <label class="pass"
-                            ><input type="checkbox" bind:checked={valPassed} /> passed</label
-                          >
+                          <label class="pass">
+                            <input type="checkbox" bind:checked={valPassed} /> passed
+                          </label>
                           <button
                             class="btn"
                             disabled={govBusy || m.owner === $user?.actor}
                             title={m.owner === $user?.actor
                               ? 'The model author cannot validate their own version'
                               : undefined}
-                            onclick={() => doRecordValidation(m.name)}>Record validation</button
+                            onclick={() => doRecordValidation(m.name)}
                           >
+                            Record validation
+                          </button>
                         </div>
                       {/if}
                     </div>
@@ -1075,18 +1092,19 @@
                         </select>
                       </label>
                       {#if drift.psi != null}
-                        <span class="psi {psiLabel(drift.psi).split(' ')[0]}"
-                          >PSI {drift.psi.toFixed(3)} · {psiLabel(drift.psi)}</span
-                        >
-                        {#if drift.firing}<span class="psi significant" data-testid="drift-firing"
-                            >⚠ firing (&gt; {drift.threshold})</span
-                          >{/if}
+                        <span class="psi {psiLabel(drift.psi).split(' ')[0]}">
+                          PSI {drift.psi.toFixed(3)} · {psiLabel(drift.psi)}
+                        </span>
+                        {#if drift.firing}<span class="psi significant" data-testid="drift-firing">
+                            ⚠ firing (&gt; {drift.threshold})
+                          </span>{/if}
                         {#if drift.alerting}<span
                             class="psi significant"
                             data-testid="drift-alerting"
                             title="The drift scheduler has pushed an alert to your webhooks"
-                            >📤 alert pushed</span
-                          >{/if}
+                          >
+                            📤 alert pushed
+                          </span>{/if}
                       {:else}
                         <span class="muted">no baseline captured yet</span>
                       {/if}
@@ -1095,8 +1113,10 @@
                         disabled={!roleAtLeast($user?.role, 'editor')}
                         title={!roleAtLeast($user?.role, 'editor')
                           ? 'Requires the editor role'
-                          : undefined}>Capture baseline</button
+                          : undefined}
                       >
+                        Capture baseline
+                      </button>
                       <label class="win">
                         alert PSI &gt;
                         <input
@@ -1112,8 +1132,10 @@
                         disabled={!roleAtLeast($user?.role, 'editor')}
                         title={!roleAtLeast($user?.role, 'editor')
                           ? 'Requires the editor role'
-                          : undefined}>Set monitor</button
+                          : undefined}
                       >
+                        Set monitor
+                      </button>
                     </div>
                     <div class="hist" aria-label="Predicted-probability distribution (deciles)">
                       {#each drift.hist as c, i (i)}
@@ -1139,8 +1161,9 @@
                                 <td>{f.mean_shift.toFixed(2)}σ</td>
                                 <td>{f.var_ratio.toFixed(2)}×</td>
                                 <td>
-                                  {#if f.drifting}<span class="psi significant">drifting</span
-                                    >{:else}<span class="muted">stable</span>{/if}
+                                  {#if f.drifting}<span class="psi significant">
+                                      drifting
+                                    </span>{:else}<span class="muted">stable</span>{/if}
                                 </td>
                               </tr>
                             {/each}

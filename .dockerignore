@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 .git
 .github
 node_modules
@@ -11,3 +12,20 @@ data
 .env.*
 *.log
 .claude
+# Generated locally and ignored by git. Without these lines a local build embeds
+# whatever happens to be lying around (a demo wasm, a stale UI build) and sends
+# gigabytes of provider plugins to the builder; a CI checkout has none of them.
+intraktible
+intraktible-wasm
+**/.terraform
+platform/web/assets
+web/build-docs
+web/playwright-report
+web/test-results
+web/.pw-data
+web/.pw-data-embedded
+web/static/*.wasm
+web/static/wasm_exec.js
+web/static/demo-seed.json
+web/static/demo-state.json
+web/static/demo-users.json

@@ -2,14 +2,13 @@
 <script lang="ts">
   import { goto, afterNavigate } from '$app/navigation';
   import { onMount } from 'svelte';
-  import { page } from '$app/stores';
-  import { get } from 'svelte/store';
-  import { toast } from '$lib/toast';
-  import EmptyState from '$lib/EmptyState.svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
-  import Badge from '$lib/Badge.svelte';
-  import Hint from '$lib/Hint.svelte';
-  import { caseStatusTone, slaTone } from '$lib/badge';
+  import { page } from '$app/state';
+  import { toast } from '#lib/toast';
+  import EmptyState from '#lib/EmptyState.svelte';
+  import Skeleton from '#lib/Skeleton.svelte';
+  import Badge from '#lib/Badge.svelte';
+  import Hint from '#lib/Hint.svelte';
+  import { caseStatusTone, slaTone } from '#lib/badge';
   import {
     listCases,
     getCaseSummary,
@@ -39,11 +38,11 @@
     type CaseReviewerProfile,
     type CaseSavedView,
     type CaseDuplicateGroup
-  } from '$lib/api';
-  import { resolvePersona, personaLens } from '$lib/persona';
-  import { appHref } from '$lib/paths';
-  import { roleAtLeast } from '$lib/roles';
-  import { user } from '$lib/session';
+  } from '#lib/api';
+  import { resolvePersona, personaLens } from '#lib/persona';
+  import { appHref } from '#lib/paths';
+  import { roleAtLeast } from '#lib/roles';
+  import { user } from '#lib/session';
 
   function msg(e: unknown): string {
     return e instanceof Error ? e.message : String(e);
@@ -526,13 +525,10 @@
       queue: queueFilter,
       priority: priorityFilter
     });
-    goto(`?${query}`, {
-      keepFocus: true,
-      noScroll: true
-    });
+    goto(`?${query}`, { reset: false });
   }
   function hydrateFromURL(): void {
-    const sp = get(page).url.searchParams;
+    const sp = page.url.searchParams;
     statusFilter = sp.has('status') ? (sp.get('status') ?? '') : (casesLens.status ?? '');
     queryFilter = sp.get('q') ?? '';
     queueFilter = sp.get('queue') ?? '';
@@ -554,8 +550,8 @@
     one records the outcome back to the audit trail.
   </p>
   <div class="row">
-    <label
-      >status
+    <label>
+      status
       <select bind:value={statusFilter} onchange={pushURL} aria-label="status filter">
         <option value="">all</option>
         <option value="needs_review">needs_review</option>
@@ -563,8 +559,8 @@
         <option value="completed">completed</option>
       </select>
     </label>
-    <label
-      >search
+    <label>
+      search
       <input
         bind:value={queryFilter}
         onkeydown={(event) => event.key === 'Enter' && pushURL()}
@@ -572,8 +568,8 @@
         aria-label="search cases"
       />
     </label>
-    <label
-      >queue
+    <label>
+      queue
       <select bind:value={queueFilter} onchange={pushURL} aria-label="queue filter">
         <option value="">all</option>
         {#each queues as queue (queue.definition.key)}
@@ -581,8 +577,8 @@
         {/each}
       </select>
     </label>
-    <label
-      >priority
+    <label>
+      priority
       <select bind:value={priorityFilter} onchange={pushURL} aria-label="priority filter">
         <option value="">all</option>
         <option value="critical">critical</option>
@@ -607,8 +603,8 @@
     </button>
   </div>
   <div class="row saved-views" aria-label="saved case views">
-    <label
-      >saved view
+    <label>
+      saved view
       <select
         aria-label="apply saved case view"
         onchange={(event) => {
@@ -639,8 +635,10 @@
               <button
                 class="link danger-link"
                 onclick={() => removeSavedView(view)}
-                disabled={viewBusy}>delete</button
+                disabled={viewBusy}
               >
+                delete
+              </button>
             </li>
           {/each}
         </ul>
@@ -655,49 +653,40 @@
       create();
     }}
   >
-    <label
-      >Company <input
-        bind:value={company}
-        placeholder="Globex Corp"
-        aria-label="company name"
-      /></label
-    >
-    <label
-      >Type
+    <label>
+      Company <input bind:value={company} placeholder="Globex Corp" aria-label="company name" />
+    </label>
+    <label>
+      Type
       <select bind:value={caseType} aria-label="case type">
         {#each caseTypes as item (item.key)}
           <option value={item.key}>{item.definition.name} · v{item.version}</option>
         {/each}
-      </select></label
-    >
-    <label
-      >SLA days
-      <input
-        type="number"
-        bind:value={slaDays}
-        aria-label="sla days"
-        min="0"
-        style="width:5rem"
-      /></label
-    >
-    <label
-      >Jurisdiction
-      <input bind:value={jurisdiction} placeholder="eu" aria-label="jurisdiction" /></label
-    >
-    <label
-      >Subject
-      <input bind:value={subject} placeholder="customer/123" aria-label="subject" /></label
-    >
-    <label class="wide"
-      >Context JSON
-      <textarea bind:value={contextJSON} rows="2" aria-label="case context"></textarea></label
-    >
+      </select>
+    </label>
+    <label>
+      SLA days
+      <input type="number" bind:value={slaDays} aria-label="sla days" min="0" style="width:5rem" />
+    </label>
+    <label>
+      Jurisdiction
+      <input bind:value={jurisdiction} placeholder="eu" aria-label="jurisdiction" />
+    </label>
+    <label>
+      Subject
+      <input bind:value={subject} placeholder="customer/123" aria-label="subject" />
+    </label>
+    <label class="wide">
+      Context JSON
+      <textarea bind:value={contextJSON} rows="2" aria-label="case context"></textarea>
+    </label>
     <button
       type="submit"
       disabled={creating || !roleAtLeast($user?.role, 'operator')}
       title={!roleAtLeast($user?.role, 'operator') ? 'Requires the operator role' : undefined}
-      >{creating ? 'Opening…' : 'Open case'}</button
     >
+      {creating ? 'Opening…' : 'Open case'}
+    </button>
   </form>
 
   {#if error}<p class="err">{error}</p>{/if}
@@ -718,9 +707,9 @@
       <span class="stat">Unrouted <b>{analytics.unrouted}</b></span>
       <span class="stat">SLA breached <b>{analytics.sla_breached}</b></span>
       <span class="stat">QA disagreement <b>{analytics.qa_disagreements}</b></span>
-      <span class="stat"
-        >Avg resolution <b>{Math.round(analytics.average_resolution_seconds / 3600)}h</b></span
-      >
+      <span class="stat">
+        Avg resolution <b>{Math.round(analytics.average_resolution_seconds / 3600)}h</b>
+      </span>
     </div>
     <details class="analytics-detail">
       <summary>Capacity and bottlenecks</summary>
@@ -781,8 +770,9 @@
         onclick={bulkAssign}
         disabled={bulkBusy || !bulkAssignee.trim() || !roleAtLeast($user?.role, 'operator')}
         title={!roleAtLeast($user?.role, 'operator') ? 'Requires the operator role' : undefined}
-        >Assign</button
       >
+        Assign
+      </button>
       <button
         onclick={bulkComplete}
         disabled={bulkBusy || selectedGoverned || !roleAtLeast($user?.role, 'operator')}
@@ -790,17 +780,22 @@
           ? 'Governed cases require a reasoned disposition'
           : !roleAtLeast($user?.role, 'operator')
             ? 'Requires the operator role'
-            : undefined}>Mark completed</button
+            : undefined}
       >
+        Mark completed
+      </button>
       <select bind:value={bulkPriority} aria-label="bulk priority">
         <option value="critical">critical</option>
         <option value="high">high</option>
         <option value="normal">normal</option>
         <option value="low">low</option>
       </select>
-      <button onclick={bulkSetPriority} disabled={bulkBusy || !roleAtLeast($user?.role, 'operator')}
-        >Set priority</button
+      <button
+        onclick={bulkSetPriority}
+        disabled={bulkBusy || !roleAtLeast($user?.role, 'operator')}
       >
+        Set priority
+      </button>
       <input bind:value={bulkDisposition} placeholder="disposition" aria-label="bulk disposition" />
       <input bind:value={bulkReason} placeholder="reason code" aria-label="bulk reason code" />
       <button
@@ -808,8 +803,10 @@
         disabled={bulkBusy ||
           !bulkDisposition.trim() ||
           !bulkReason.trim() ||
-          !roleAtLeast($user?.role, 'operator')}>Record disposition</button
+          !roleAtLeast($user?.role, 'operator')}
       >
+        Record disposition
+      </button>
       <button class="link" onclick={() => (selectedIds = [])}>clear</button>
     </div>
   {/if}
@@ -827,36 +824,36 @@
     <div class="table-wrap">
       <table>
         <thead>
-          <tr
-            ><th
-              ><input
+          <tr>
+            <th>
+              <input
                 type="checkbox"
                 checked={allSelected}
                 onchange={toggleAll}
                 aria-label="select all cases"
-              /></th
-            ><th>Company</th><th>Type</th><th>Priority</th><th>Queue</th><th>Status</th><th
-              >Assignee</th
-            ><th
-              ><Hint label="SLA"
-                >Service-level agreement — the target time to resolve a case (set by the
+              />
+            </th><th>Company</th><th>Type</th><th>Priority</th><th>Queue</th><th>Status</th><th>
+              Assignee
+            </th><th>
+              <Hint label="SLA">
+                Service-level agreement — the target time to resolve a case (set by the
                 manual-review node). "Days left" counts down to that deadline; a breached case is
-                flagged.</Hint
-              ></th
-            ><th>Days left</th></tr
-          >
+                flagged.
+              </Hint>
+            </th><th>Days left</th>
+          </tr>
         </thead>
         <tbody>
           {#each sorted as c (c.case_id)}
-            <tr class:sel={selectedIds.includes(c.case_id)}>
-              <td
-                ><input
+            <tr class={{ sel: selectedIds.includes(c.case_id) }}>
+              <td>
+                <input
                   type="checkbox"
                   checked={selectedIds.includes(c.case_id)}
                   onchange={() => toggle(c.case_id)}
                   aria-label={`select ${c.company_name}`}
-                /></td
-              >
+                />
+              </td>
               <td><a href={appHref(`/cases/${c.case_id}`)}>{c.company_name}</a></td>
               <td><span class="chip">{c.case_type} v{c.case_type_version}</span></td>
               <td>{c.priority}</td>
@@ -872,8 +869,10 @@
                     tone={slaTone(c.sla_state)}
                     title={c.sla_breached
                       ? `external alert: ${c.sla_escalation_status ?? 'pending'}`
-                      : undefined}>{c.days_left}d</Badge
+                      : undefined}
                   >
+                    {c.days_left}d
+                  </Badge>
                 {:else}
                   {c.days_left}d
                 {/if}
@@ -939,11 +938,10 @@
           class="wide"
           bind:value={queueAssistsJSON}
           rows="5"
-          aria-label="queue assist automations JSON"
-        ></textarea>
-        <button onclick={saveQueue} disabled={configBusy || !queueKey || !queueName}
-          >Save queue</button
-        >
+          aria-label="queue assist automations JSON"></textarea>
+        <button onclick={saveQueue} disabled={configBusy || !queueKey || !queueName}>
+          Save queue
+        </button>
         <button onclick={rebalance} disabled={configBusy}>Rebalance work</button>
       </div>
 
@@ -966,9 +964,9 @@
             bind:value={reviewerCapacity}
             aria-label="reviewer capacity"
           />
-          <button onclick={saveReviewer} disabled={configBusy || !reviewerActor}
-            >Save reviewer</button
-          >
+          <button onclick={saveReviewer} disabled={configBusy || !reviewerActor}>
+            Save reviewer
+          </button>
         </div>
         {#if reviewers.length > 0}
           <p class="muted">{reviewers.length} active/inactive reviewer profile(s) configured.</p>

@@ -2,10 +2,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
-  import Badge from '$lib/Badge.svelte';
-  import EmptyState from '$lib/EmptyState.svelte';
-  import RelativeTime from '$lib/RelativeTime.svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
+  import Badge from '#lib/Badge.svelte';
+  import EmptyState from '#lib/EmptyState.svelte';
+  import RelativeTime from '#lib/RelativeTime.svelte';
+  import Skeleton from '#lib/Skeleton.svelte';
   import {
     createExperiment,
     listExperiments,
@@ -15,11 +15,11 @@
     type ExperimentMetricKind,
     type ExperimentDirection,
     type Flow
-  } from '$lib/api';
-  import { appHref } from '$lib/paths';
-  import { roleAtLeast } from '$lib/roles';
-  import { user } from '$lib/session';
-  import { toast } from '$lib/toast';
+  } from '#lib/api';
+  import { appHref } from '#lib/paths';
+  import { roleAtLeast } from '#lib/roles';
+  import { user } from '#lib/session';
+  import { toast } from '#lib/toast';
 
   const key = '';
   let experiments = $state<Experiment[]>([]);
@@ -202,24 +202,20 @@
         <Badge tone="neutral">10,000 bps total</Badge>
       </div>
       <div class="form-grid">
-        <label
-          ><span>Name</span><input
-            bind:value={name}
-            required
-            placeholder="Offer strategy lift"
-          /></label
-        >
+        <label>
+          <span>Name</span><input bind:value={name} required placeholder="Offer strategy lift" />
+        </label>
         <label><span>Owner</span><input bind:value={owner} required /></label>
-        <label class="wide"
-          ><span>Hypothesis</span><textarea
+        <label class="wide">
+          <span>Hypothesis</span><textarea
             bind:value={hypothesis}
             required
             rows="2"
             placeholder="The challenger increases conversion without increasing loss rate."
-          ></textarea></label
-        >
-        <label
-          ><span>Flow</span><select
+          ></textarea>
+        </label>
+        <label>
+          <span>Flow</span><select
             aria-label="Flow"
             bind:value={flowID}
             onchange={selectFlow}
@@ -228,156 +224,148 @@
             {#each flows as flow (flow.flow_id)}
               <option value={flow.flow_id}>{flow.name} · {flow.slug}</option>
             {/each}
-          </select></label
-        >
-        <label
-          ><span>Environment</span><select bind:value={environment} onchange={selectFlow}>
+          </select>
+        </label>
+        <label>
+          <span>Environment</span><select bind:value={environment} onchange={selectFlow}>
             <option value="sandbox">sandbox</option>
             <option value="staging">staging</option>
             <option value="production">production</option>
-          </select></label
-        >
-        <label
-          ><span>Champion version</span><select bind:value={championVersion}>
+          </select>
+        </label>
+        <label>
+          <span>Champion version</span><select bind:value={championVersion}>
             {#each versions as version (version.version)}
               <option value={version.version}>v{version.version}</option>
             {/each}
-          </select></label
-        >
-        <label
-          ><span>Challenger version</span><select bind:value={challengerVersion}>
+          </select>
+        </label>
+        <label>
+          <span>Challenger version</span><select bind:value={challengerVersion}>
             {#each versions as version (version.version)}
               <option value={version.version}>v{version.version}</option>
             {/each}
-          </select></label
-        >
-        <label
-          ><span>Champion allocation (bps)</span><input
+          </select>
+        </label>
+        <label>
+          <span>Champion allocation (bps)</span><input
             type="number"
             min="1"
             max="9999"
             bind:value={championAllocation}
-          /></label
-        >
-        <label
-          ><span>Challenger allocation</span><output>{10000 - championAllocation} bps</output
-          ></label
-        >
-        <label
-          ><span>Stable subject expression</span><input
+          />
+        </label>
+        <label>
+          <span>Challenger allocation</span><output>{10000 - championAllocation} bps</output>
+        </label>
+        <label>
+          <span>Stable subject expression</span><input
             bind:value={subjectExpression}
             required
             placeholder="customer_id"
-          /></label
-        >
-        <label
-          ><span>Eligibility expression <em>(optional)</em></span><input
+          />
+        </label>
+        <label>
+          <span>Eligibility expression <em>(optional)</em></span><input
             bind:value={eligibilityExpression}
             placeholder="country == 'US'"
-          /></label
-        >
-        <label class="wide"
-          ><span>Cohort salt</span>
+          />
+        </label>
+        <label class="wide">
+          <span>Cohort salt</span>
           <div class="inline">
-            <input bind:value={salt} required /><button type="button" onclick={newSalt}
-              >Regenerate</button
-            >
-          </div></label
-        >
+            <input bind:value={salt} required /><button type="button" onclick={newSalt}>
+              Regenerate
+            </button>
+          </div>
+        </label>
         <label><span>Primary KPI key</span><input bind:value={metricKey} required /></label>
         <label><span>Primary KPI name</span><input bind:value={metricName} required /></label>
-        <label
-          ><span>KPI kind</span><select bind:value={metricKind}
-            ><option value="binary">binary</option><option value="continuous">continuous</option
-            ></select
-          ></label
-        >
-        <label
-          ><span>Preferred direction</span><select bind:value={direction}
-            ><option value="increase">increase</option><option value="decrease">decrease</option
-            ></select
-          ></label
-        >
-        <label
-          ><span>Minimum observations / arm</span><input
+        <label>
+          <span>KPI kind</span><select bind:value={metricKind}>
+            <option value="binary">binary</option><option value="continuous">continuous</option>
+          </select>
+        </label>
+        <label>
+          <span>Preferred direction</span><select bind:value={direction}>
+            <option value="increase">increase</option><option value="decrease">decrease</option>
+          </select>
+        </label>
+        <label>
+          <span>Minimum observations / arm</span><input
             type="number"
             min="2"
             bind:value={minimumSample}
-          /></label
-        >
-        <label
-          ><span>Minimum absolute effect</span><input
+          />
+        </label>
+        <label>
+          <span>Minimum absolute effect</span><input
             type="number"
             min="0"
             step="0.001"
             bind:value={minimumEffect}
-          /></label
-        >
-        <label
-          ><span>Confidence</span><input
+          />
+        </label>
+        <label>
+          <span>Confidence</span><input
             type="number"
             min="0.8"
             max="0.999"
             step="0.01"
             bind:value={confidence}
-          /></label
-        >
-        <label
-          ><span>Observation window (days)</span><input
+          />
+        </label>
+        <label>
+          <span>Observation window (days)</span><input
             type="number"
             min="0"
             max="3650"
             bind:value={observationDays}
-          /></label
-        >
-        <label
-          ><span>Assignment starts <em>(optional)</em></span><input
+          />
+        </label>
+        <label>
+          <span>Assignment starts <em>(optional)</em></span><input
             type="datetime-local"
             bind:value={startAt}
-          /></label
-        >
-        <label
-          ><span>Assignment stops <em>(optional)</em></span><input
+          />
+        </label>
+        <label>
+          <span>Assignment stops <em>(optional)</em></span><input
             type="datetime-local"
             bind:value={stopAt}
-          /></label
-        >
+          />
+        </label>
         <fieldset class="wide">
           <legend>Safety guardrail <em>(optional)</em></legend>
           <div class="guardrail-grid">
-            <label
-              ><span>Metric key</span><input
-                bind:value={guardrailKey}
-                placeholder="loss_rate"
-              /></label
-            >
-            <label
-              ><span>Metric name</span><input
+            <label>
+              <span>Metric key</span><input bind:value={guardrailKey} placeholder="loss_rate" />
+            </label>
+            <label>
+              <span>Metric name</span><input
                 bind:value={guardrailName}
                 required={Boolean(guardrailKey.trim())}
                 placeholder="Loss rate"
-              /></label
-            >
-            <label
-              ><span>Kind</span><select bind:value={guardrailKind}
-                ><option value="binary">binary</option><option value="continuous">continuous</option
-                ></select
-              ></label
-            >
-            <label
-              ><span>Safe direction</span><select bind:value={guardrailDirection}
-                ><option value="decrease">decrease</option><option value="increase">increase</option
-                ></select
-              ></label
-            >
-            <label
-              ><span>Maximum regression</span><input
+              />
+            </label>
+            <label>
+              <span>Kind</span><select bind:value={guardrailKind}>
+                <option value="binary">binary</option><option value="continuous">continuous</option>
+              </select>
+            </label>
+            <label>
+              <span>Safe direction</span><select bind:value={guardrailDirection}>
+                <option value="decrease">decrease</option><option value="increase">increase</option>
+              </select>
+            </label>
+            <label>
+              <span>Maximum regression</span><input
                 type="number"
                 min="0"
                 step="0.001"
                 bind:value={guardrailMaxRegression}
-              /></label
-            >
+              />
+            </label>
           </div>
         </fieldset>
       </div>
@@ -397,33 +385,33 @@
   {:else}
     <div class="table-wrap">
       <table>
-        <thead
-          ><tr
-            ><th>Experiment</th><th>State</th><th>Cohort</th><th>Flow / env</th><th>Arms</th><th
-              >Updated</th
-            ></tr
-          ></thead
-        >
+        <thead>
+          <tr>
+            <th>Experiment</th><th>State</th><th>Cohort</th><th>Flow / env</th><th>Arms</th><th>
+              Updated
+            </th>
+          </tr>
+        </thead>
         <tbody>
           {#each experiments as experiment (experiment.experiment_id)}
             <tr>
               <td>
-                <a href={appHref(`/experiments/${experiment.experiment_id}`)}
-                  >{experiment.spec.name}</a
-                >
+                <a href={appHref(`/experiments/${experiment.experiment_id}`)}>
+                  {experiment.spec.name}
+                </a>
                 <small>{experiment.spec.hypothesis}</small>
               </td>
-              <td
-                ><Badge tone={stateTone(experiment.state)}
-                  >{experiment.state.replace('_', ' ')}</Badge
-                ></td
-              >
+              <td>
+                <Badge tone={stateTone(experiment.state)}>
+                  {experiment.state.replace('_', ' ')}
+                </Badge>
+              </td>
               <td>#{experiment.cohort}</td>
-              <td
-                ><code>{experiment.spec.flow_id.slice(0, 8)}</code><small
-                  >{experiment.spec.environment}</small
-                ></td
-              >
+              <td>
+                <code>{experiment.spec.flow_id.slice(0, 8)}</code><small>
+                  {experiment.spec.environment}
+                </small>
+              </td>
               <td>{experiment.spec.arms.length}</td>
               <td><RelativeTime value={experiment.updated_at} /></td>
             </tr>

@@ -4,13 +4,13 @@
      filters as you type, and is driven with ↑/↓/Enter/Esc. -->
 <script lang="ts">
   import { goto } from '$app/navigation';
-  import Icon from '$lib/Icon.svelte';
-  import { theme, setTheme } from '$lib/theme';
-  import { setPersona, PERSONAS, NAV, isAdminOnlyRoute } from '$lib/persona';
-  import { roleAtLeast } from '$lib/roles';
-  import { user, signOut } from '$lib/session';
-  import { paletteOpen, closePalette, togglePalette } from '$lib/palette';
-  import { openShortcuts } from '$lib/shortcuts';
+  import Icon from '#lib/Icon.svelte';
+  import { theme, setTheme } from '#lib/theme';
+  import { setPersona, PERSONAS, NAV, isAdminOnlyRoute } from '#lib/persona';
+  import { roleAtLeast } from '#lib/roles';
+  import { user, signOut } from '#lib/session';
+  import { paletteOpen, closePalette, togglePalette } from '#lib/palette';
+  import { openShortcuts } from '#lib/shortcuts';
   import {
     listFlows,
     listAgents,
@@ -26,9 +26,9 @@
     listDrafts,
     listChangeSets,
     listReusableComponents
-  } from '$lib/api';
-  import { appHref } from '$lib/paths';
-  import { toast } from '$lib/toast';
+  } from '#lib/api';
+  import { appHref } from '#lib/paths';
+  import { toast } from '#lib/toast';
 
   type Cmd = {
     id: string;
@@ -97,17 +97,15 @@
       keywords: 'theme dark light mode appearance toggle',
       run: () => setTheme($theme === 'dark' ? 'light' : 'dark')
     },
-    ...PERSONAS.map(
-      (p): Cmd => ({
-        id: `persona:${p.id}`,
-        section: 'View as',
-        label: `View as ${p.label}`,
-        hint: p.blurb,
-        icon: p.icon,
-        keywords: `persona view as ${p.label} ${p.blurb}`,
-        run: () => setPersona(p.id)
-      })
-    ),
+    ...PERSONAS.map((p): Cmd => ({
+      id: `persona:${p.id}`,
+      section: 'View as',
+      label: `View as ${p.label}`,
+      hint: p.blurb,
+      icon: p.icon,
+      keywords: `persona view as ${p.label} ${p.blurb}`,
+      run: () => setPersona(p.id)
+    })),
     {
       id: 'shortcuts',
       section: 'Help',
@@ -186,189 +184,161 @@
     const seq = ++loadSeq;
     loadError = '';
     appendDynamic(seq, 'flows', listFlows(''), (flows) =>
-      flows.map(
-        (f): Cmd => ({
-          id: `flow:${f.flow_id}`,
-          section: 'Flows',
-          label: f.name || f.slug,
-          hint: f.slug,
-          icon: 'engine',
-          keywords: `flow ${f.name} ${f.slug}`,
-          run: () => goto(appHref(`/engine/${f.flow_id}`))
-        })
-      )
+      flows.map((f): Cmd => ({
+        id: `flow:${f.flow_id}`,
+        section: 'Flows',
+        label: f.name || f.slug,
+        hint: f.slug,
+        icon: 'engine',
+        keywords: `flow ${f.name} ${f.slug}`,
+        run: () => goto(appHref(`/engine/${f.flow_id}`))
+      }))
     );
     appendDynamic(seq, 'drafts', listDrafts(''), (drafts) =>
-      drafts.map(
-        (draft): Cmd => ({
-          id: `draft:${draft.draft_id}`,
-          section: 'Drafts',
-          label: draft.title,
-          hint: `${draft.state} · revision ${draft.revision}`,
-          icon: 'engine',
-          keywords: `draft revision ${draft.title} ${draft.updated_by}`,
-          run: () => goto(appHref(`/engine/${draft.flow_id}`))
-        })
-      )
+      drafts.map((draft): Cmd => ({
+        id: `draft:${draft.draft_id}`,
+        section: 'Drafts',
+        label: draft.title,
+        hint: `${draft.state} · revision ${draft.revision}`,
+        icon: 'engine',
+        keywords: `draft revision ${draft.title} ${draft.updated_by}`,
+        run: () => goto(appHref(`/engine/${draft.flow_id}`))
+      }))
     );
     appendDynamic(seq, 'changesets', listChangeSets(''), (changesets) =>
-      changesets.map(
-        (change): Cmd => ({
-          id: `changeset:${change.changeset_id}`,
-          section: 'Changesets',
-          label: change.title,
-          hint: `${change.state} · revision ${change.draft_revision}`,
-          icon: 'check',
-          keywords: `changeset review ${change.title} ${change.state} ${change.created_by}`,
-          run: () => goto(appHref(`/engine/${change.flow_id}`))
-        })
-      )
+      changesets.map((change): Cmd => ({
+        id: `changeset:${change.changeset_id}`,
+        section: 'Changesets',
+        label: change.title,
+        hint: `${change.state} · revision ${change.draft_revision}`,
+        icon: 'check',
+        keywords: `changeset review ${change.title} ${change.state} ${change.created_by}`,
+        run: () => goto(appHref(`/engine/${change.flow_id}`))
+      }))
     );
     appendDynamic(seq, 'components', listReusableComponents(''), (components) =>
-      components.map(
-        (component): Cmd => ({
-          id: `component:${component.component_id}`,
-          section: 'Reusable components',
-          label: component.name,
-          hint: `${component.slug} · v${component.latest}`,
-          icon: 'subflow',
-          keywords: `component reusable subflow dependency ${component.name} ${component.slug}`,
-          run: () => goto(appHref('/components'))
-        })
-      )
+      components.map((component): Cmd => ({
+        id: `component:${component.component_id}`,
+        section: 'Reusable components',
+        label: component.name,
+        hint: `${component.slug} · v${component.latest}`,
+        icon: 'subflow',
+        keywords: `component reusable subflow dependency ${component.name} ${component.slug}`,
+        run: () => goto(appHref('/components'))
+      }))
     );
     appendDynamic(seq, 'agents', listAgents(''), (agents) =>
-      agents.map(
-        (a): Cmd => ({
-          id: `agent:${a.name}`,
-          section: 'Agents',
-          label: a.name,
-          icon: 'agents',
-          keywords: `agent ${a.name}`,
-          run: () => goto(appHref(`/agents/${encodeURIComponent(a.name)}`))
-        })
-      )
+      agents.map((a): Cmd => ({
+        id: `agent:${a.name}`,
+        section: 'Agents',
+        label: a.name,
+        icon: 'agents',
+        keywords: `agent ${a.name}`,
+        run: () => goto(appHref(`/agents/${encodeURIComponent(a.name)}`))
+      }))
     );
     appendDynamic(seq, 'governed agents', listAgentTemplates(''), (templates) =>
-      templates.map(
-        (template): Cmd => ({
-          id: `governed-agent:${template.template_id}`,
-          section: 'Governed agents',
-          label: template.name,
-          hint: template.task,
-          icon: 'agents',
-          keywords: `governed specialist agent template release ${template.name} ${template.slug} ${template.task}`,
-          run: () => goto(appHref(`/agents/governance/${encodeURIComponent(template.template_id)}`))
-        })
-      )
+      templates.map((template): Cmd => ({
+        id: `governed-agent:${template.template_id}`,
+        section: 'Governed agents',
+        label: template.name,
+        hint: template.task,
+        icon: 'agents',
+        keywords: `governed specialist agent template release ${template.name} ${template.slug} ${template.task}`,
+        run: () => goto(appHref(`/agents/governance/${encodeURIComponent(template.template_id)}`))
+      }))
     );
     appendDynamic(seq, 'cases', listCases('', {}), (cases) =>
-      cases.map(
-        (c): Cmd => ({
-          id: `case:${c.case_id}`,
-          section: 'Cases',
-          label: c.company_name,
-          hint: c.status,
-          icon: 'cases',
-          keywords: `case ${c.company_name} ${c.status}`,
-          run: () => goto(appHref(`/cases/${c.case_id}`))
-        })
-      )
+      cases.map((c): Cmd => ({
+        id: `case:${c.case_id}`,
+        section: 'Cases',
+        label: c.company_name,
+        hint: c.status,
+        icon: 'cases',
+        keywords: `case ${c.company_name} ${c.status}`,
+        run: () => goto(appHref(`/cases/${c.case_id}`))
+      }))
     );
     appendDynamic(seq, 'policies', listPolicies(''), (policies) =>
-      policies.map(
-        (p): Cmd => ({
-          id: `policy:${p.policy_id}`,
-          section: 'Policies',
-          label: p.name,
-          hint: p.flow_slug,
-          icon: 'clipboard',
-          keywords: `policy ${p.name} ${p.flow_slug}`,
-          run: () => goto(appHref('/policies'))
-        })
-      )
+      policies.map((p): Cmd => ({
+        id: `policy:${p.policy_id}`,
+        section: 'Policies',
+        label: p.name,
+        hint: p.flow_slug,
+        icon: 'clipboard',
+        keywords: `policy ${p.name} ${p.flow_slug}`,
+        run: () => goto(appHref('/policies'))
+      }))
     );
     appendDynamic(seq, 'models', listModels(''), (models) =>
-      models.map(
-        (m): Cmd => ({
-          id: `model:${m.name}`,
-          section: 'Models',
-          label: m.name,
-          hint: m.kind,
-          icon: 'gauge',
-          keywords: `model ${m.name} ${m.kind}`,
-          run: () => goto(appHref('/models'))
-        })
-      )
+      models.map((m): Cmd => ({
+        id: `model:${m.name}`,
+        section: 'Models',
+        label: m.name,
+        hint: m.kind,
+        icon: 'gauge',
+        keywords: `model ${m.name} ${m.kind}`,
+        run: () => goto(appHref('/models'))
+      }))
     );
     appendDynamic(seq, 'modeling datasets', listDatasets(''), (datasets) =>
-      datasets.map(
-        (dataset): Cmd => ({
-          id: `dataset:${dataset.name}`,
-          section: 'Modeling datasets',
-          label: dataset.name,
-          hint: `${dataset.versions.length} immutable version${dataset.versions.length === 1 ? '' : 's'}`,
-          icon: 'database',
-          keywords: `modeling dataset snapshot training ${dataset.name}`,
-          run: () => goto(appHref('/modeling'))
-        })
-      )
+      datasets.map((dataset): Cmd => ({
+        id: `dataset:${dataset.name}`,
+        section: 'Modeling datasets',
+        label: dataset.name,
+        hint: `${dataset.versions.length} immutable version${dataset.versions.length === 1 ? '' : 's'}`,
+        icon: 'database',
+        keywords: `modeling dataset snapshot training ${dataset.name}`,
+        run: () => goto(appHref('/modeling'))
+      }))
     );
     appendDynamic(seq, 'model artifacts', listModelArtifacts(''), (artifacts) =>
-      artifacts.map(
-        (artifact): Cmd => ({
-          id: `model-artifact:${artifact.lineage.artifact_id}`,
-          section: 'Model artifacts',
-          label: artifact.model_name,
-          hint: artifact.lineage.artifact_id,
-          icon: 'scorecard',
-          keywords: `model artifact signed lineage evaluation ${artifact.model_name} ${artifact.lineage.artifact_id}`,
-          run: () => goto(appHref('/modeling'))
-        })
-      )
+      artifacts.map((artifact): Cmd => ({
+        id: `model-artifact:${artifact.lineage.artifact_id}`,
+        section: 'Model artifacts',
+        label: artifact.model_name,
+        hint: artifact.lineage.artifact_id,
+        icon: 'scorecard',
+        keywords: `model artifact signed lineage evaluation ${artifact.model_name} ${artifact.lineage.artifact_id}`,
+        run: () => goto(appHref('/modeling'))
+      }))
     );
     appendDynamic(seq, 'entities', listEntities(''), (entities) =>
-      entities.map(
-        (en): Cmd => ({
-          id: `entity:${en.entity_type}/${en.entity_id}`,
-          section: 'Context',
-          label: `${en.entity_type} / ${en.entity_id}`,
-          icon: 'database',
-          keywords: `entity ${en.entity_type} ${en.entity_id}`,
-          run: () =>
-            goto(
-              appHref(
-                `/data/${encodeURIComponent(en.entity_type)}/${encodeURIComponent(en.entity_id)}`
-              )
+      entities.map((en): Cmd => ({
+        id: `entity:${en.entity_type}/${en.entity_id}`,
+        section: 'Context',
+        label: `${en.entity_type} / ${en.entity_id}`,
+        icon: 'database',
+        keywords: `entity ${en.entity_type} ${en.entity_id}`,
+        run: () =>
+          goto(
+            appHref(
+              `/data/${encodeURIComponent(en.entity_type)}/${encodeURIComponent(en.entity_id)}`
             )
-        })
-      )
+          )
+      }))
     );
     appendDynamic(seq, 'experiments', listExperiments(''), (experiments) =>
-      experiments.map(
-        (experiment): Cmd => ({
-          id: `experiment:${experiment.experiment_id}`,
-          section: 'Experiments',
-          label: experiment.spec.name,
-          hint: `${experiment.state} · cohort ${experiment.cohort}`,
-          icon: 'diagram',
-          keywords: `experiment cohort ${experiment.spec.name} ${experiment.spec.hypothesis} ${experiment.spec.owner}`,
-          run: () => goto(appHref(`/experiments/${experiment.experiment_id}`))
-        })
-      )
+      experiments.map((experiment): Cmd => ({
+        id: `experiment:${experiment.experiment_id}`,
+        section: 'Experiments',
+        label: experiment.spec.name,
+        hint: `${experiment.state} · cohort ${experiment.cohort}`,
+        icon: 'diagram',
+        keywords: `experiment cohort ${experiment.spec.name} ${experiment.spec.hypothesis} ${experiment.spec.owner}`,
+        run: () => goto(appHref(`/experiments/${experiment.experiment_id}`))
+      }))
     );
     appendDynamic(seq, 'population jobs', listPopulationJobs(''), (jobs) =>
-      jobs.map(
-        (job): Cmd => ({
-          id: `population:${job.job_id}`,
-          section: 'Population jobs',
-          label: `${job.slug} · ${job.kind}`,
-          hint: `${job.state} · ${job.total} items`,
-          icon: 'gauge',
-          keywords: `population job bulk backtest ${job.slug} ${job.kind} ${job.state}`,
-          run: () => goto(appHref(`/population/${job.job_id}`))
-        })
-      )
+      jobs.map((job): Cmd => ({
+        id: `population:${job.job_id}`,
+        section: 'Population jobs',
+        label: `${job.slug} · ${job.kind}`,
+        hint: `${job.state} · ${job.total} items`,
+        icon: 'gauge',
+        keywords: `population job bulk backtest ${job.slug} ${job.kind} ${job.state}`,
+        run: () => goto(appHref(`/population/${job.job_id}`))
+      }))
     );
     if (remainingRefreshes > 0) {
       window.setTimeout(() => {
@@ -471,8 +441,7 @@
         {#each filtered as c, i (c.id)}
           <button
             id={c.id}
-            class="cp-item"
-            class:sel={i === selected}
+            class={['cp-item', { sel: i === selected }]}
             role="option"
             aria-label={c.label}
             aria-selected={i === selected}

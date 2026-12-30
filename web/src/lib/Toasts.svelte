@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- App-wide toast container (announced to assistive tech via aria-live). -->
 <script lang="ts">
-  import Icon from '$lib/Icon.svelte';
-  import { toasts, dismiss } from '$lib/toast';
+  import Icon from '#lib/Icon.svelte';
+  import { toasts, dismiss } from '#lib/toast';
 
   const icon = (kind: string) =>
     kind === 'success' ? 'check' : kind === 'error' ? 'alert' : 'info';

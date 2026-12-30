@@ -5,11 +5,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
-  import Icon from '$lib/Icon.svelte';
-  import RelativeTime from '$lib/RelativeTime.svelte';
-  import { appHref } from '$lib/paths';
-  import { listNotifications, markNotificationRead, type Notification } from '$lib/api';
-  import { toast } from '$lib/toast';
+  import Icon from '#lib/Icon.svelte';
+  import RelativeTime from '#lib/RelativeTime.svelte';
+  import { appHref } from '#lib/paths';
+  import { listNotifications, markNotificationRead, type Notification } from '#lib/api';
+  import { toast } from '#lib/toast';
 
   const key = '';
   let items = $state<Notification[]>([]);
@@ -187,9 +187,9 @@
     <div class="head">
       <p class="head-title">Notifications</p>
       {#if !loadError && unread > 0}
-        <button class="markall" onclick={markAllRead} data-testid="notif-mark-all"
-          >Mark all read</button
-        >
+        <button class="markall" onclick={markAllRead} data-testid="notif-mark-all">
+          Mark all read
+        </button>
       {/if}
     </div>
     {#if loadError}
@@ -203,7 +203,7 @@
       <ul>
         {#each items as n (n.notification_id)}
           <li>
-            <button class="item" class:unread={!n.read} onclick={() => open(n)}>
+            <button class={['item', { unread: !n.read }]} onclick={() => open(n)}>
               <span class="meta">
                 {#if n.kind === 'task'}<b>Review task</b>
                 {:else if n.kind === 'mention'}<b>{n.author}</b> mentioned you on a {n.subject_type.replace(
@@ -214,8 +214,8 @@
                 {:else if n.kind === 'alert'}<b>Operational alert</b>
                 {:else}<b>{n.author}</b> · {n.kind.replace(/_/g, ' ')}
                 {/if}
-                · <RelativeTime value={n.created_at} /></span
-              >
+                · <RelativeTime value={n.created_at} />
+              </span>
               <span class="snip">{n.snippet}</span>
             </button>
           </li>

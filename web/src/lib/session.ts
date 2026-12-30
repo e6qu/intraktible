@@ -4,7 +4,7 @@
 // this store to know who is signed in.
 
 import { writable } from 'svelte/store';
-import { currentUser, logout as apiLogout, ApiError, type Identity } from '$lib/api';
+import { currentUser, logout as apiLogout, ApiError, type Identity } from '#lib/api';
 
 export const user = writable<Identity | null>(null);
 

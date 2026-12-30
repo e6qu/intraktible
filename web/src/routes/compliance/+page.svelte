@@ -6,13 +6,13 @@
      governance card appears only for admins (the erasure reads are admin-gated). -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
-  import EmptyState from '$lib/EmptyState.svelte';
-  import RelativeTime from '$lib/RelativeTime.svelte';
-  import { now } from '$lib/time';
-  import { appHref } from '$lib/paths';
-  import { user } from '$lib/session';
-  import { roleAtLeast } from '$lib/roles';
+  import Skeleton from '#lib/Skeleton.svelte';
+  import EmptyState from '#lib/EmptyState.svelte';
+  import RelativeTime from '#lib/RelativeTime.svelte';
+  import { now } from '#lib/time';
+  import { appHref } from '#lib/paths';
+  import { user } from '#lib/session';
+  import { roleAtLeast } from '#lib/roles';
   import {
     listAdverseActions,
     listReconsiderations,
@@ -38,8 +38,8 @@
     type SharingRecord,
     type Contest,
     type JurisdictionSetting
-  } from '$lib/api';
-  import { toast } from '$lib/toast';
+  } from '#lib/api';
+  import { toast } from '#lib/toast';
 
   const key = '';
 
@@ -310,9 +310,9 @@
       <section class="card">
         <h2>
           Adverse-action queue <span class="muted">({pending.length})</span>
-          <button class="export" onclick={() => exportRegister('adverse-actions')}
-            >Export register ↓</button
-          >
+          <button class="export" onclick={() => exportRegister('adverse-actions')}>
+            Export register ↓
+          </button>
         </h2>
         <p class="hint">
           Declined decisions awaiting their notice under the US Equal Credit Opportunity Act
@@ -333,11 +333,11 @@
               <tbody>
                 {#each pending.slice(0, 8) as a (a.decision_id)}
                   <tr>
-                    <td
-                      ><a href={appHref(`/decisions/${a.decision_id}`)}
-                        >{a.decision_id.slice(0, 12)}…</a
-                      ></td
-                    >
+                    <td>
+                      <a href={appHref(`/decisions/${a.decision_id}`)}>
+                        {a.decision_id.slice(0, 12)}…
+                      </a>
+                    </td>
                     <td class="muted">
                       {#if subjectHref(a.subject)}
                         <a href={subjectHref(a.subject)}>{a.subject}</a>
@@ -345,7 +345,7 @@
                         {a.subject || '—'}
                       {/if}
                     </td>
-                    <td class:overdue={a.age_days > 30}>{a.age_days}d</td>
+                    <td class={{ overdue: a.age_days > 30 }}>{a.age_days}d</td>
                   </tr>
                 {/each}
               </tbody>
@@ -358,9 +358,9 @@
       <section class="card">
         <h2>
           Human-review audit <span class="muted">({reviews.length})</span>
-          <button class="export" onclick={() => exportRegister('reconsiderations')}
-            >Export register ↓</button
-          >
+          <button class="export" onclick={() => exportRegister('reconsiderations')}>
+            Export register ↓
+          </button>
         </h2>
         <p class="hint">
           Solely-automated declines a person reviewed — Article 22 of the EU General Data Protection
@@ -375,12 +375,12 @@
             {#each contests.slice(0, 6) as contest (contest.decision_id)}
               <li>
                 <span class="badge warn">awaiting review</span>
-                <a href={appHref(`/decisions/${contest.decision_id}`)}
-                  >{contest.decision_id.slice(0, 10)}…</a
-                >
-                <span class="muted small"
-                  >{contest.channel.replace('_', ' ')} · {contest.received_by}</span
-                >
+                <a href={appHref(`/decisions/${contest.decision_id}`)}>
+                  {contest.decision_id.slice(0, 10)}…
+                </a>
+                <span class="muted small">
+                  {contest.channel.replace('_', ' ')} · {contest.received_by}
+                </span>
                 <span class="muted small ago"><RelativeTime value={contest.received_at} /></span>
               </li>
             {/each}
@@ -414,8 +414,9 @@
       <section class="card">
         <h2>
           Lawful basis <span class="muted">({consents.length})</span>
-          <button class="export" onclick={() => exportRegister('consent')}>Export register ↓</button
-          >
+          <button class="export" onclick={() => exportRegister('consent')}>
+            Export register ↓
+          </button>
         </h2>
         <p class="hint">
           The basis your organization has recorded for processing each subject. Consent is one

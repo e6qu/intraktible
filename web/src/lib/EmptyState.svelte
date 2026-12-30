@@ -2,7 +2,7 @@
 <!-- A designed empty state: an outlined icon, a headline, a hint, and an optional
      action slot. Replaces the bare "nothing here" muted text on list pages. -->
 <script lang="ts">
-  import Icon from '$lib/Icon.svelte';
+  import Icon from '#lib/Icon.svelte';
   import type { Snippet } from 'svelte';
 
   let {

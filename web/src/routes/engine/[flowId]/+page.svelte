@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-  import { page } from '$app/stores';
+  import { page } from '$app/state';
   import { beforeNavigate } from '$app/navigation';
   import {
     SvelteFlow,
@@ -110,31 +110,31 @@
     type Environment,
     ApiError,
     DraftConflictError
-  } from '$lib/api';
-  import { toast } from '$lib/toast';
-  import { appHref } from '$lib/paths';
-  import { diffGraphs, diffIsEmpty } from '$lib/diff';
-  import { layoutLanes, type XY } from '$lib/layout';
-  import { theme } from '$lib/theme';
-  import Icon from '$lib/Icon.svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
-  import FlowBridge from '$lib/FlowBridge.svelte';
-  import Badge from '$lib/Badge.svelte';
-  import Hint from '$lib/Hint.svelte';
-  import CodeSnippet from '$lib/CodeSnippet.svelte';
-  import { statusTone, dispositionTone } from '$lib/badge';
-  import CommentThread from '$lib/CommentThread.svelte';
-  import RelativeTime from '$lib/RelativeTime.svelte';
-  import FlowNode from '$lib/FlowNode.svelte';
-  import BpmnNode from '$lib/BpmnNode.svelte';
-  import LaneBand from '$lib/LaneBand.svelte';
+  } from '#lib/api';
+  import { toast } from '#lib/toast';
+  import { appHref } from '#lib/paths';
+  import { diffGraphs, diffIsEmpty } from '#lib/diff';
+  import { layoutLanes, type XY } from '#lib/layout';
+  import { theme } from '#lib/theme';
+  import Icon from '#lib/Icon.svelte';
+  import Skeleton from '#lib/Skeleton.svelte';
+  import FlowBridge from '#lib/FlowBridge.svelte';
+  import Badge from '#lib/Badge.svelte';
+  import Hint from '#lib/Hint.svelte';
+  import CodeSnippet from '#lib/CodeSnippet.svelte';
+  import { statusTone, dispositionTone } from '#lib/badge';
+  import CommentThread from '#lib/CommentThread.svelte';
+  import RelativeTime from '#lib/RelativeTime.svelte';
+  import FlowNode from '#lib/FlowNode.svelte';
+  import BpmnNode from '#lib/BpmnNode.svelte';
+  import LaneBand from '#lib/LaneBand.svelte';
   import {
     nodeSummary,
     telemetrySummary,
     nodeTypeLabel,
     NODE_TYPES,
     type NodeType
-  } from '$lib/nodevis';
+  } from '#lib/nodevis';
   import {
     asText,
     asNum,
@@ -144,9 +144,9 @@
     asCellText,
     parseCell,
     addUniqueEdge
-  } from '$lib/nodeconfig';
-  import { roleAtLeast } from '$lib/roles';
-  import { user } from '$lib/session';
+  } from '#lib/nodeconfig';
+  import { roleAtLeast } from '#lib/roles';
+  import { user } from '#lib/session';
 
   const ENVIRONMENTS = ['sandbox', 'staging', 'production'];
 
@@ -363,7 +363,7 @@
   // Honour a ?tab= deep link (e.g. an approver following a "review this deploy" link
   // lands directly on the Deploy tab), falling back to Test.
   function tabFromUrl(): Tab {
-    const t = $page.url.searchParams.get('tab') as Tab | null;
+    const t = page.url.searchParams.get('tab') as Tab | null;
     return t && TAB_IDS.includes(t) ? t : 'test';
   }
   let tab = $state<Tab>(tabFromUrl());
@@ -646,7 +646,7 @@
   let result = $state('');
 
   // Derive from the route param so navigating between sibling flows reloads.
-  const flowId = $derived($page.params.flowId ?? '');
+  const flowId = $derived(page.params.flowId ?? '');
   const selected = $derived(editNodes.find((n) => n.id === selectedId) ?? null);
   // Existing lane names, for the lane-input autocomplete.
   const laneNames = $derived([
@@ -1279,10 +1279,12 @@
       if (n.config.trim()) {
         try {
           config = JSON.parse(n.config);
-        } catch (_parseError) {
+        } catch (parseError) {
           // Name the offending node so the author can fix it, instead of a bare
           // "Unexpected token" with no clue which card is broken.
-          throw new Error(`Node "${n.name || n.id}" has invalid JSON config`);
+          throw new Error(`Node "${n.name || n.id}" has invalid JSON config`, {
+            cause: parseError
+          });
         }
         // A node config must be a JSON object — a bare number/array/string/null
         // parses fine but the engine drops it, silently losing the node's logic.
@@ -2701,7 +2703,7 @@
     // A notification can deep-link to #changeset-review while this exact flow page
     // is already mounted. Treat that same-route navigation as a refresh boundary so
     // newly approved or published review state is visible without a manual reload.
-    void $page.url.hash;
+    void page.url.hash;
     void $user?.actor; // demo/user switches must see that actor's grants and collaboration state
     resetFlowScopedState();
     void load();
@@ -2743,8 +2745,7 @@
       <h1>{flow.name}</h1>
       {#if draft}
         <span
-          class:unsaved={saveState !== 'saved'}
-          class="draft-state"
+          class={['draft-state', { unsaved: saveState !== 'saved' }]}
           title={`Draft ${draft.draft_id}, revision ${draft.revision}`}
           data-testid="draft-save-state"
         >
@@ -2771,9 +2772,9 @@
         >
           <Icon name="robot" size={17} />
         </button>
-        <button onclick={load} title="Re-fetch this flow and its versions"
-          ><Icon name="reload" size={15} /> Reload</button
-        >
+        <button onclick={load} title="Re-fetch this flow and its versions">
+          <Icon name="reload" size={15} /> Reload
+        </button>
         <button
           class="primary"
           onclick={requestReview}
@@ -2782,9 +2783,10 @@
             !draft ||
             !roleAtLeast($user?.role, 'editor')}
           title={!roleAtLeast($user?.role, 'editor') ? 'Requires the editor role' : undefined}
-          ><Icon name="check" size={15} />
-          {requestingReview ? 'Submitting…' : 'Request review'}</button
         >
+          <Icon name="check" size={15} />
+          {requestingReview ? 'Submitting…' : 'Request review'}
+        </button>
       </div>
     </div>
     {#if saveError && saveState !== 'conflict'}
@@ -2836,19 +2838,19 @@
             <details>
               <summary>Execution differences between local and remote</summary>
               <ul>
-                {#each conflictComparison.remoteToLocal.nodesAdded as node}
+                {#each conflictComparison.remoteToLocal.nodesAdded as node (node)}
                   <li>Local adds node <code>{node}</code></li>
                 {/each}
-                {#each conflictComparison.remoteToLocal.nodesRemoved as node}
+                {#each conflictComparison.remoteToLocal.nodesRemoved as node (node)}
                   <li>Local removes node <code>{node}</code></li>
                 {/each}
-                {#each conflictComparison.remoteToLocal.nodesChanged as node}
+                {#each conflictComparison.remoteToLocal.nodesChanged as node (node)}
                   <li>Local changes node <code>{node}</code></li>
                 {/each}
-                {#each conflictComparison.remoteToLocal.edgesAdded as edge}
+                {#each conflictComparison.remoteToLocal.edgesAdded as edge (edge)}
                   <li>Local adds edge <code>{edge}</code></li>
                 {/each}
-                {#each conflictComparison.remoteToLocal.edgesRemoved as edge}
+                {#each conflictComparison.remoteToLocal.edgesRemoved as edge (edge)}
                   <li>Local removes edge <code>{edge}</code></li>
                 {/each}
               </ul>
@@ -2858,9 +2860,9 @@
           {/if}
         {/if}
         <div class="row">
-          <button class="primary" onclick={keepLocalAsNextRevision}
-            >Keep my canvas as next revision</button
-          >
+          <button class="primary" onclick={keepLocalAsNextRevision}>
+            Keep my canvas as next revision
+          </button>
           <button onclick={acceptRemoteRevision}>Load remote revision</button>
         </div>
       </section>
@@ -2871,12 +2873,11 @@
           bind:value={descDraft}
           rows="2"
           aria-label="flow description"
-          placeholder="What this flow decides and for whom."
-        ></textarea>
+          placeholder="What this flow decides and for whom."></textarea>
         <div class="desc-actions">
-          <button class="primary" onclick={saveDescription} disabled={descSaving}
-            >{descSaving ? 'Saving…' : 'Save description'}</button
-          >
+          <button class="primary" onclick={saveDescription} disabled={descSaving}>
+            {descSaving ? 'Saving…' : 'Save description'}
+          </button>
           <button onclick={() => (descEditing = false)} disabled={descSaving}>Cancel</button>
         </div>
         {#if descError}<p class="err">{descError}</p>{/if}
@@ -2889,8 +2890,10 @@
             class="pencil"
             onclick={startDescEdit}
             title="Edit description"
-            aria-label="Edit description">✎</button
+            aria-label="Edit description"
           >
+            ✎
+          </button>
         {/if}
       </p>
     {/if}
@@ -2916,8 +2919,7 @@
               bind:value={reviewEvidence}
               disabled={!roleAtLeast($user?.role, 'editor')}
               rows="2"
-              placeholder="assertion-suite = run/result id or immutable reference"
-            ></textarea>
+              placeholder="assertion-suite = run/result id or immutable reference"></textarea>
           </label>
           <p class="muted">
             Link immutable evidence records here. Do not paste customer data, credentials, or raw
@@ -2969,9 +2971,9 @@
           {#if roleAtLeast($user?.role, 'editor')}
             {#if archiveConfirm}
               <div class="archive-confirm" role="group" aria-label="Confirm archive draft">
-                <span
-                  >Archive this working draft and start a fresh one from the published flow?</span
-                >
+                <span>
+                  Archive this working draft and start a fresh one from the published flow?
+                </span>
                 <button
                   class="danger"
                   onclick={archiveCurrentDraft}
@@ -3001,9 +3003,9 @@
               <article data-testid={`changeset-${change.state}`}>
                 <div class="changeset-head">
                   <b>{change.title}</b>
-                  <span class={`changeset-state ${change.state}`}
-                    >{change.state.replace('_', ' ')}</span
-                  >
+                  <span class={`changeset-state ${change.state}`}>
+                    {change.state.replace('_', ' ')}
+                  </span>
                 </div>
                 <p class="muted">
                   Revision {change.draft_revision} from v{change.base_version} · proposed by
@@ -3037,13 +3039,13 @@
                 {/if}
                 {#if differencesFor(change.changeset_id).length}
                   <details class="semantic-diff">
-                    <summary
-                      >{differencesFor(change.changeset_id).length} semantic change{differencesFor(
+                    <summary>
+                      {differencesFor(change.changeset_id).length} semantic change{differencesFor(
                         change.changeset_id
                       ).length === 1
                         ? ''
-                        : 's'}</summary
-                    >
+                        : 's'}
+                    </summary>
                     <ul>
                       {#each differencesFor(change.changeset_id) as difference (`${difference.kind}:${difference.object}`)}
                         <li>
@@ -3094,23 +3096,27 @@
                     <button
                       class="primary"
                       onclick={() => decideChangeSet(change.changeset_id, 'approve')}
-                      disabled={reviewBusy === change.changeset_id}>Approve</button
+                      disabled={reviewBusy === change.changeset_id}
                     >
+                      Approve
+                    </button>
                     <button
                       onclick={() => decideChangeSet(change.changeset_id, 'request_changes')}
                       disabled={reviewBusy === change.changeset_id || !reviewReason.trim()}
-                      >Request changes</button
                     >
+                      Request changes
+                    </button>
                   </div>
                 {:else if change.state === 'approved' && roleAtLeast($user?.role, 'approver')}
                   <button
                     class="primary"
                     onclick={() => releaseChangeSet(change.changeset_id)}
                     disabled={reviewBusy === change.changeset_id}
-                    >{reviewBusy === change.changeset_id
-                      ? 'Publishing…'
-                      : 'Publish reviewed version'}</button
                   >
+                    {reviewBusy === change.changeset_id
+                      ? 'Publishing…'
+                      : 'Publish reviewed version'}
+                  </button>
                 {/if}
               </article>
             {/each}
@@ -3122,9 +3128,9 @@
       <section class="analyze" data-testid="analyze-panel">
         <div class="analyze-head">
           <b><Icon name="robot" size={15} /> AI analysis</b>
-          <button class="linkbtn" onclick={() => (analyzeOpen = false)} aria-label="Close analysis"
-            >Close</button
-          >
+          <button class="linkbtn" onclick={() => (analyzeOpen = false)} aria-label="Close analysis">
+            Close
+          </button>
         </div>
         {#if analyzeBusy}
           <p class="muted" aria-busy="true">Analyzing the flow…</p>
@@ -3217,8 +3223,7 @@
           bind:value={importText}
           placeholder={'{"graph":{"nodes":[…],"edges":[…]}}'}
           aria-label="import flow json"
-          rows="4"
-        ></textarea>
+          rows="4"></textarea>
         <div class="row">
           <button onclick={() => importJSON(importText)} data-testid="import-load">
             <Icon name="download" size={14} /> Load into editor
@@ -3323,16 +3328,18 @@
             onclick={addMonitor}
             disabled={monBusy || !roleAtLeast($user?.role, 'editor')}
             title={!roleAtLeast($user?.role, 'editor') ? 'Requires the editor role' : undefined}
-            data-testid="add-monitor">Add monitor</button
+            data-testid="add-monitor"
           >
+            Add monitor
+          </button>
         </div>
         {#if monitors.length > 0}
           <ul class="mon-list">
             {#each monitors as m (m.monitor_id)}
-              <li class:firing={m.status.firing}>
-                <span class="mon-state" class:firing={m.status.firing}
-                  >{m.status.firing ? 'firing' : m.status.computable ? 'ok' : 'no data'}</span
-                >
+              <li class={{ firing: m.status.firing }}>
+                <span class={['mon-state', { firing: m.status.firing }]}>
+                  {m.status.firing ? 'firing' : m.status.computable ? 'ok' : 'no data'}
+                </span>
                 <span class="mon-rule"><b>{m.metric}</b> {fmtThreshold(m)}</span>
                 <span class="mon-actual">now: {fmtActual(m)}</span>
                 {#if m.description}<span class="muted">{m.description}</span>{/if}
@@ -3342,8 +3349,10 @@
                   disabled={!roleAtLeast($user?.role, 'editor')}
                   title={!roleAtLeast($user?.role, 'editor')
                     ? 'Requires the editor role'
-                    : undefined}>remove</button
+                    : undefined}
                 >
+                  remove
+                </button>
               </li>
             {/each}
           </ul>
@@ -3360,28 +3369,30 @@
           <div class="drift" data-testid="drift-panel">
             <span class="exportlabel"><Icon name="scorecard" size={15} /> Distribution drift</span>
             {#if !drift.has_baseline}
-              <span class="muted"
-                >No baseline captured — use <b>Capture baseline</b> to set one.</span
-              >
+              <span class="muted">
+                No baseline captured — use <b>Capture baseline</b> to set one.
+              </span>
             {:else if !drift.has_current}
               <span class="muted">Baseline set; no dispositioned decisions yet.</span>
             {:else}
-              <span class:err={drift.max_drift > 0.2} class:ok={drift.max_drift <= 0.2}
-                >max drift {pct(drift.max_drift)}</span
-              >
+              <span class={{ err: drift.max_drift > 0.2, ok: drift.max_drift <= 0.2 }}>
+                max drift {pct(drift.max_drift)}
+              </span>
               <span
-                class:err={drift.psi > 0.25}
-                class:ok={drift.psi <= 0.1}
-                title="population stability index">PSI {drift.psi.toFixed(3)}</span
+                class={{ err: drift.psi > 0.25, ok: drift.psi <= 0.1 }}
+                title="population stability index"
               >
-              <span class="muted" title="Kullback–Leibler divergence">KL {drift.kl.toFixed(3)}</span
-              >
+                PSI {drift.psi.toFixed(3)}
+              </span>
+              <span class="muted" title="Kullback–Leibler divergence">
+                KL {drift.kl.toFixed(3)}
+              </span>
               {#each drift.buckets ?? [] as b (b.disposition)}
-                <span class="muted"
-                  >{b.disposition}: {pct(b.baseline)}→{pct(b.current)} ({b.delta >= 0
+                <span class="muted">
+                  {b.disposition}: {pct(b.baseline)}→{pct(b.current)} ({b.delta >= 0
                     ? '+'
-                    : ''}{pct(b.delta)})</span
-                >
+                    : ''}{pct(b.delta)})
+                </span>
               {/each}
             {/if}
           </div>
@@ -3391,22 +3402,22 @@
           <div class="mon-deliveries" data-testid="check-deliveries">
             <span class="exportlabel">Last check delivered to:</span>
             {#each lastCheck.deliveries as d (d.webhook_id)}
-              <span class={d.ok ? 'ok' : 'err'}
-                ><span role="img" aria-label={d.ok ? 'delivered' : 'failed'}
-                  >{d.ok ? '✓' : '✗'}</span
-                >
-                {d.url}{d.status ? ` (${d.status})` : ''}</span
-              >
+              <span class={d.ok ? 'ok' : 'err'}>
+                <span role="img" aria-label={d.ok ? 'delivered' : 'failed'}>
+                  {d.ok ? '✓' : '✗'}
+                </span>
+                {d.url}{d.status ? ` (${d.status})` : ''}
+              </span>
             {/each}
           </div>
         {/if}
 
         <details class="webhooks">
-          <summary
-            >Notification webhooks <span class="muted"
-              >(shared across flows · {webhooks.length})</span
-            ></summary
-          >
+          <summary>
+            Notification webhooks <span class="muted">
+              (shared across flows · {webhooks.length})
+            </span>
+          </summary>
           <div class="row mon-form">
             <label class="grow">
               Endpoint URL
@@ -3432,12 +3443,15 @@
               onclick={addWebhook}
               disabled={hookBusy || !hookURL.trim() || !roleAtLeast($user?.role, 'editor')}
               title={!roleAtLeast($user?.role, 'editor') ? 'Requires the editor role' : undefined}
-              data-testid="add-webhook">Add webhook</button
+              data-testid="add-webhook"
             >
+              Add webhook
+            </button>
           </div>
           <label class="grow">
-            Message template <span class="muted">(optional Go template, e.g. {`{{.flow_id}}`})</span
-            >
+            Message template <span class="muted">
+              (optional Go template, e.g. {`{{.flow_id}}`})
+            </span>
             <input
               bind:value={hookTemplate}
               aria-label="webhook template"
@@ -3450,21 +3464,23 @@
                 <li>
                   <span class="mon-rule">{h.url}</span>
                   {#if h.note}<span class="muted">{h.note}</span>{/if}
-                  <span class="mon-actual"
-                    >{h.delivery_count} sent{h.delivery_count > 0
+                  <span class="mon-actual">
+                    {h.delivery_count} sent{h.delivery_count > 0
                       ? h.last_ok
                         ? ' · last ok'
                         : ' · last failed'
-                      : ''}</span
-                  >
+                      : ''}
+                  </span>
                   <button
                     class="link danger"
                     onclick={() => removeWebhook(h.webhook_id)}
                     disabled={!roleAtLeast($user?.role, 'editor')}
                     title={!roleAtLeast($user?.role, 'editor')
                       ? 'Requires the editor role'
-                      : undefined}>remove</button
+                      : undefined}
                   >
+                    remove
+                  </button>
                 </li>
               {/each}
             </ul>
@@ -3492,8 +3508,10 @@
                   disabled={deploying || !roleAtLeast($user?.role, 'editor')}
                   title={!roleAtLeast($user?.role, 'editor')
                     ? 'Requires the editor role'
-                    : 'Revert to the previous live version'}>rollback</button
-                >{:else}<span class="muted">—</span>{/if}
+                    : 'Revert to the previous live version'}
+                >
+                  rollback
+                </button>{:else}<span class="muted">—</span>{/if}
             </span>
           {/each}
         </div>
@@ -3530,13 +3548,15 @@
         <div class="row promote-row">
           <span class="exportlabel"><Icon name="split" size={14} /> Promote</span>
           <select bind:value={promoteFrom} aria-label="promote from">
-            {#each ['sandbox', 'staging', 'production'] as e (e)}<option value={e}>{e}</option
-              >{/each}
+            {#each ['sandbox', 'staging', 'production'] as e (e)}<option value={e}>
+                {e}
+              </option>{/each}
           </select>
           <span aria-hidden="true">→</span>
           <select bind:value={promoteTo} aria-label="promote to">
-            {#each ['sandbox', 'staging', 'production'] as e (e)}<option value={e}>{e}</option
-              >{/each}
+            {#each ['sandbox', 'staging', 'production'] as e (e)}<option value={e}>
+                {e}
+              </option>{/each}
           </select>
           <button
             class="primary"
@@ -3547,20 +3567,20 @@
           >
             {promoting ? 'Working…' : promoteTo === 'production' ? 'Promote (review)' : 'Promote'}
           </button>
-          <label class="force"
-            ><input type="checkbox" bind:checked={promoteForce} aria-label="force promote" /> force</label
-          >
-          <span class="hint muted"
-            >ships the live version up the chain; blocked if monitors are firing (prod via review).</span
-          >
+          <label class="force">
+            <input type="checkbox" bind:checked={promoteForce} aria-label="force promote" /> force
+          </label>
+          <span class="hint muted">
+            ships the live version up the chain; blocked if monitors are firing (prod via review).
+          </span>
         </div>
         <details class="promotion-policy" data-testid="promotion-policy">
           <summary><Icon name="shield" size={15} /> Promotion policy</summary>
           <div class="policy-grid">
             {#each ENVIRONMENTS as e (e)}
-              {@const p = promotionPolicyFor(e)}
-              {@const noPolicy = !roleAtLeast($user?.role, 'editor')}
-              {@const policyTitle = noPolicy ? 'Requires the editor role' : undefined}
+              {const p = $derived(promotionPolicyFor(e))}
+              {const noPolicy = $derived(!roleAtLeast($user?.role, 'editor'))}
+              {const policyTitle = $derived(noPolicy ? 'Requires the editor role' : undefined)}
               <div class="policy-stage">
                 <b>{e}</b>
                 <label title={policyTitle}>
@@ -3630,8 +3650,8 @@
           {/if}
           <div class="shadow-grid">
             {#each ENVIRONMENTS as e (e)}
-              {@const rep = shadowReportFor(e)}
-              {@const exactCohorts = shadowCohortsFor(e)}
+              {const rep = $derived(shadowReportFor(e))}
+              {const exactCohorts = $derived(shadowCohortsFor(e))}
               <div class="shadow-stage">
                 <b>{e}</b>
                 <select
@@ -3647,11 +3667,9 @@
                 >
                   <option value={0}>none</option>
                   {#each flow?.versions ?? [] as v (v.version)}
-                    <option value={v.version} disabled={v.version === championVersionFor(e)}
-                      >v{v.version}{v.version === championVersionFor(e)
-                        ? ' · live champion'
-                        : ''}</option
-                    >
+                    <option value={v.version} disabled={v.version === championVersionFor(e)}>
+                      v{v.version}{v.version === championVersionFor(e) ? ' · live champion' : ''}
+                    </option>
                   {/each}
                 </select>
                 {#if rep && rep.total > 0}
@@ -3677,9 +3695,9 @@
                       <ul class="shadow-samples" data-testid={`shadow-samples-${e}`}>
                         {#each rep.samples ?? [] as sample (sample.decision_id)}
                           <li>
-                            <a href={appHref(`/decisions/${sample.decision_id}`)}
-                              >decision {sample.decision_id.slice(0, 10)}…</a
-                            >
+                            <a href={appHref(`/decisions/${sample.decision_id}`)}>
+                              decision {sample.decision_id.slice(0, 10)}…
+                            </a>
                             {#if sample.error}
                               <span class="err">candidate error: {sample.error}</span>
                             {:else if rep.match_basis === 'policy'}
@@ -3693,18 +3711,19 @@
                                   : ''}
                               </span>
                               {#if sample.live_reason !== sample.shadow_reason}
-                                <span class="muted"
-                                  >reason: {sample.live_reason || 'none'} → {sample.shadow_reason ||
-                                    'none'}</span
-                                >
+                                <span class="muted">
+                                  reason: {sample.live_reason || 'none'} → {sample.shadow_reason ||
+                                    'none'}
+                                </span>
                               {/if}
                             {:else if (sample.changed_fields?.length ?? 0) > 0}
-                              <span class="muted">changed: {sample.changed_fields?.join(', ')}</span
-                              >
+                              <span class="muted">
+                                changed: {sample.changed_fields?.join(', ')}
+                              </span>
                             {:else}
-                              <span class="muted"
-                                >{sample.live_status} → {sample.shadow_status || 'not run'}</span
-                              >
+                              <span class="muted">
+                                {sample.live_status} → {sample.shadow_status || 'not run'}
+                              </span>
                             {/if}
                           </li>
                         {/each}
@@ -3744,25 +3763,25 @@
             <div class="table-wrap">
               <table>
                 <thead>
-                  <tr
-                    ><th>Env</th><th>Version / timing</th><th>Status</th><th>Proposed by</th><th
-                    ></th></tr
-                  >
+                  <tr>
+                    <th>Env</th><th>Version / timing</th><th>Status</th><th>Proposed by</th><th
+                    ></th>
+                  </tr>
                 </thead>
                 <tbody>
                   {#each allRequests as r (r.request_id)}
                     <tr>
                       <td>{r.environment}</td>
-                      <td
-                        >v{r.version}{#if r.challenger_version}
+                      <td>
+                        v{r.version}{#if r.challenger_version}
                           + v{r.challenger_version} @ {r.challenger_pct ?? 0}%{/if}
                         {#if r.at}
                           <span class="muted">
                             scheduled {new Date(r.at).toLocaleString()}{#if r.until}
-                              → {new Date(r.until).toLocaleString()}{/if}</span
-                          >
-                        {/if}</td
-                      >
+                              → {new Date(r.until).toLocaleString()}{/if}
+                          </span>
+                        {/if}
+                      </td>
                       <td><span class="reqstatus {r.status}">{r.status}</span></td>
                       <td>{r.requested_by}</td>
                       <td class="reqactions">
@@ -3774,9 +3793,9 @@
                               ? 'approval note (recorded with this decision)'
                               : 'reason for rejecting'}
                           />
-                          <button class="primary" onclick={confirmDecide}
-                            >Confirm {deciding.verb}</button
-                          >
+                          <button class="primary" onclick={confirmDecide}>
+                            Confirm {deciding.verb}
+                          </button>
                           <button onclick={() => (deciding = null)}>Cancel</button>
                         {:else if r.status === 'pending'}
                           <button
@@ -3788,19 +3807,23 @@
                               ? 'Requires the approver role'
                               : r.requested_by === $user?.actor
                                 ? 'Four-eyes: you requested this — a different approver must approve'
-                                : undefined}>Approve</button
+                                : undefined}
                           >
+                            Approve
+                          </button>
                           <button
                             onclick={() => startDecide(r.request_id, 'reject')}
                             disabled={!roleAtLeast($user?.role, 'approver')}
                             title={!roleAtLeast($user?.role, 'approver')
                               ? 'Requires the approver role'
-                              : undefined}>Reject</button
+                              : undefined}
                           >
+                            Reject
+                          </button>
                         {:else}
-                          <span class="muted"
-                            >{r.status} by {r.decided_by ?? '—'}{#if r.reason}: {r.reason}{/if}</span
-                          >
+                          <span class="muted">
+                            {r.status} by {r.decided_by ?? '—'}{#if r.reason}: {r.reason}{/if}
+                          </span>
                         {/if}
                       </td>
                     </tr>
@@ -3827,43 +3850,45 @@
             must approve before the scheduler can activate them.
           </p>
           <div class="row mon-form">
-            <label
-              >Env
+            <label>
+              Env
               <select bind:value={schEnv} aria-label="schedule environment">
                 <option value="sandbox">sandbox</option>
                 <option value="staging">staging</option>
                 <option value="production">production</option>
-              </select></label
-            >
-            <label
-              >Version
+              </select>
+            </label>
+            <label>
+              Version
               <input bind:value={schVersion} placeholder="latest" aria-label="schedule version" />
             </label>
-            <label
-              >At
+            <label>
+              At
               <input type="datetime-local" bind:value={schAt} aria-label="schedule at" />
             </label>
-            <label
-              >Until <input
+            <label>
+              Until <input
                 type="datetime-local"
                 bind:value={schUntil}
                 aria-label="until (optional, time-boxed)"
-              /></label
-            >
+              />
+            </label>
             <button
               onclick={addSchedule}
               disabled={schBusy || !schAt || !roleAtLeast($user?.role, 'editor')}
               title={!roleAtLeast($user?.role, 'editor') ? 'Requires the editor role' : undefined}
-              >Schedule</button
             >
+              Schedule
+            </button>
           </div>
           {#if schedules.length > 0}
             <ul class="mon-list">
               {#each schedules as sc (sc.schedule_id)}
                 <li>
                   <span>{sc.environment} v{sc.version} @ {new Date(sc.at).toLocaleString()}</span>
-                  {#if sc.until}<span class="muted">→ {new Date(sc.until).toLocaleString()}</span
-                    >{/if}
+                  {#if sc.until}<span class="muted">
+                      → {new Date(sc.until).toLocaleString()}
+                    </span>{/if}
                   <span class="reqstatus {sc.status}">{sc.status}</span>
                   {#if sc.status === 'pending' || sc.status === 'active'}
                     <button
@@ -3872,8 +3897,10 @@
                       disabled={!roleAtLeast($user?.role, 'editor')}
                       title={!roleAtLeast($user?.role, 'editor')
                         ? 'Requires the editor role'
-                        : undefined}>cancel</button
+                        : undefined}
                     >
+                      cancel
+                    </button>
                   {/if}
                 </li>
               {/each}
@@ -3899,18 +3926,18 @@
             </p>
           {/if}
           <div class="row mon-form">
-            <label class="grow"
-              >Actor <input bind:value={grantActor} placeholder="user id / email" /></label
-            >
-            <label
-              >Env
+            <label class="grow">
+              Actor <input bind:value={grantActor} placeholder="user id / email" />
+            </label>
+            <label>
+              Env
               <select bind:value={grantEnv}>
                 <option value="*">all (*)</option>
                 <option value="sandbox">sandbox</option>
                 <option value="staging">staging</option>
                 <option value="production">production</option>
-              </select></label
-            >
+              </select>
+            </label>
             <button
               onclick={grant}
               disabled={grantBusy ||
@@ -3918,8 +3945,9 @@
                 !grantActor.trim() ||
                 !roleAtLeast($user?.role, 'admin')}
               title={!roleAtLeast($user?.role, 'admin') ? 'Requires the admin role' : undefined}
-              >Grant</button
             >
+              Grant
+            </button>
           </div>
           {#if grants.length > 0}
             <ul class="mon-list">
@@ -3932,8 +3960,10 @@
                     disabled={!roleAtLeast($user?.role, 'admin')}
                     title={!roleAtLeast($user?.role, 'admin')
                       ? 'Requires the admin role'
-                      : undefined}>revoke</button
+                      : undefined}
                   >
+                    revoke
+                  </button>
                 </li>
               {/each}
             </ul>
@@ -3955,18 +3985,18 @@
           </div>
           {#if flow.versions.length >= 2}
             <div class="row">
-              <label
-                >diff <select bind:value={diffA} aria-label="diff base version">
-                  {#each flow.versions as v (v.version)}<option value={String(v.version)}
-                      >v{v.version}</option
-                    >{/each}
-                </select></label
-              >
+              <label>
+                diff <select bind:value={diffA} aria-label="diff base version">
+                  {#each flow.versions as v (v.version)}<option value={String(v.version)}>
+                      v{v.version}
+                    </option>{/each}
+                </select>
+              </label>
               <span>→</span>
               <select bind:value={diffB} aria-label="diff candidate version">
-                {#each flow.versions as v (v.version)}<option value={String(v.version)}
-                    >v{v.version}</option
-                  >{/each}
+                {#each flow.versions as v (v.version)}<option value={String(v.version)}>
+                    v{v.version}
+                  </option>{/each}
               </select>
             </div>
             {#if graphDiff}
@@ -4009,9 +4039,7 @@
     <div class="grid">
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
-        class="canvas"
-        class:focus={canvasMode === 'focus'}
-        class:collapsed={canvasMode === 'collapsed'}
+        class={['canvas', { focus: canvasMode === 'focus', collapsed: canvasMode === 'collapsed' }]}
         data-testid="flow-canvas"
         aria-label="design window"
         ondragover={(e) => e.preventDefault()}
@@ -4033,7 +4061,7 @@
           <div class="canvas-tools">
             <div class="view-toggle" aria-label="canvas view">
               <button
-                class:active={canvasView === 'cards'}
+                class={{ active: canvasView === 'cards' }}
                 aria-pressed={canvasView === 'cards'}
                 onclick={() => setCanvasView('cards')}
                 title="Show detailed node cards"
@@ -4042,7 +4070,7 @@
                 <Icon name="clipboard" size={14} /> Cards
               </button>
               <button
-                class:active={canvasView === 'bpmn'}
+                class={{ active: canvasView === 'bpmn' }}
                 aria-pressed={canvasView === 'bpmn'}
                 onclick={() => setCanvasView('bpmn')}
                 title="Render the canvas in BPMN process notation"
@@ -4054,7 +4082,7 @@
             </div>
             <div class="view-toggle" role="group" aria-label="pointer tool">
               <button
-                class:active={tool === 'select'}
+                class={{ active: tool === 'select' }}
                 aria-pressed={tool === 'select'}
                 onclick={() => (tool = 'select')}
                 title="Select (V) — drag to marquee-select nodes and edges; middle/right-drag pans"
@@ -4063,7 +4091,7 @@
                 <Icon name="cursor" size={14} /> Select
               </button>
               <button
-                class:active={tool === 'pan'}
+                class={{ active: tool === 'pan' }}
                 aria-pressed={tool === 'pan'}
                 onclick={() => (tool = 'pan')}
                 title="Pan (H) — drag anywhere to move the board"
@@ -4091,8 +4119,7 @@
               {panelOpen ? 'Hide panel' : 'Tools'}
             </button>
             <button
-              class="relax-btn"
-              class:active={heatOn}
+              class={['relax-btn', { active: heatOn }]}
               aria-pressed={heatOn}
               onclick={toggleHeat}
               disabled={heatBusy}
@@ -4112,9 +4139,9 @@
               <Icon name="play" size={14} />
               {replaying ? 'Replaying…' : 'Replay'}
             </button>
-            {#if heatOn}<span class="heat-legend" data-testid="heat-legend"
-                >{heatTotal} decision{heatTotal === 1 ? '' : 's'} · count = traversals</span
-              >{/if}
+            {#if heatOn}<span class="heat-legend" data-testid="heat-legend">
+                {heatTotal} decision{heatTotal === 1 ? '' : 's'} · count = traversals
+              </span>{/if}
             <div class="view-toggle mode-toggle" aria-label="design window size">
               {#if canvasMode === 'focus'}
                 <button
@@ -4168,7 +4195,7 @@
             panOnDrag={tool === 'pan' ? true : [1, 2]}
             selectionOnDrag={tool === 'select'}
             selectionMode={SelectionMode.Partial}
-            colorMode={$theme}
+            forceColorMode={$theme}
             proOptions={{ hideAttribution: true }}
             fitView
             fitViewOptions={{ padding: 0.15, maxZoom: 1 }}
@@ -4208,7 +4235,7 @@
               <h2>Nodes</h2>
               <ul class="nodes">
                 {#each editNodes as n (n.id)}
-                  <li class:sel={n.id === selectedId}>
+                  <li class={{ sel: n.id === selectedId }}>
                     <button class="link" onclick={() => (selectedId = n.id)}>
                       <span class="nodeicon" title={n.type}><Icon name={n.type} size={15} /></span>
                       <span>{n.name || n.id}</span>
@@ -4247,9 +4274,9 @@
                 {#each editEdges as e, i (i)}
                   <li>
                     {e.from} → {e.to}{e.branch ? ` (${e.branch})` : ''}
-                    <button class="x" aria-label={`delete edge ${i}`} onclick={() => deleteEdge(i)}
-                      >✕</button
-                    >
+                    <button class="x" aria-label={`delete edge ${i}`} onclick={() => deleteEdge(i)}>
+                      ✕
+                    </button>
                   </li>
                 {/each}
               </ul>
@@ -4266,17 +4293,19 @@
                   class="x"
                   aria-label="close inspector"
                   onclick={() => (selectedEdgeIdx = null)}
-                  title="Close (the edge stays)">✕</button
+                  title="Close (the edge stays)"
                 >
+                  ✕
+                </button>
               </div>
-              <label
-                >branch <input
+              <label>
+                branch <input
                   value={selectedEdge.branch ?? ''}
                   oninput={(e) => updateSelectedEdgeBranch(e.currentTarget.value)}
                   placeholder="e.g. yes / no — empty for an unconditional edge"
                   aria-label="edge branch label"
-                /></label
-              >
+                />
+              </label>
               <p class="muted">
                 A split takes the edge whose branch matches its recorded choice; other node types
                 follow their single unlabelled edge.
@@ -4287,8 +4316,8 @@
                   onclick={() => selectedEdgeIdx !== null && deleteEdge(selectedEdgeIdx)}
                   title="Remove this edge from the draft"
                 >
-                  <Icon name="trash" size={14} /> Delete edge</button
-                >
+                  <Icon name="trash" size={14} /> Delete edge
+                </button>
               </div>
             </aside>
           {/if}
@@ -4296,27 +4325,29 @@
           {#if selected}
             <aside class="inspector" data-testid="node-inspector" aria-label="node inspector">
               <div class="insp-head">
-                <span class="nodeicon" title={selected.type}
-                  ><Icon name={selected.type} size={16} /></span
-                >
+                <span class="nodeicon" title={selected.type}>
+                  <Icon name={selected.type} size={16} />
+                </span>
                 <b class="insp-title">{selected.name || selected.id}</b>
                 <span class="nodetype">{selected.type}</span>
                 <button
                   class="x"
                   aria-label="close inspector"
                   onclick={() => (selectedId = null)}
-                  title="Close (the node stays)">✕</button
+                  title="Close (the node stays)"
                 >
+                  ✕
+                </button>
               </div>
-              <label
-                >name <input
+              <label>
+                name <input
                   value={selected.name}
                   oninput={(e) => updateSelected({ name: e.currentTarget.value })}
                   aria-label="node name"
-                /></label
-              >
-              <label
-                >type
+                />
+              </label>
+              <label>
+                type
                 <select
                   value={selected.type}
                   onchange={(e) => updateSelected({ type: e.currentTarget.value as NodeType })}
@@ -4325,96 +4356,96 @@
                   {#each NODE_TYPES as t (t)}<option value={t}>{nodeTypeLabel(t)}</option>{/each}
                 </select>
               </label>
-              <label
-                >lane <input
+              <label>
+                lane <input
                   value={selected.lane ?? ''}
                   oninput={(e) => updateSelected({ lane: e.currentTarget.value || undefined })}
                   placeholder="Main"
                   aria-label="node lane"
                   list="lane-suggestions"
-                /></label
-              >
+                />
+              </label>
               <datalist id="lane-suggestions">
                 {#each laneNames as l (l)}<option value={l}></option>{/each}
               </datalist>
               {#if selected.type === 'split'}
-                <label
-                  >condition <input
+                <label>
+                  condition <input
                     value={asText(nodeCfg().condition)}
                     oninput={(e) => patchCfg({ condition: e.currentTarget.value })}
                     aria-label="condition"
-                  /></label
-                >
+                  />
+                </label>
               {:else if selected.type === 'connect'}
-                <label
-                  >connector <input
+                <label>
+                  connector <input
                     value={asText(nodeCfg().connector)}
                     oninput={(e) => patchCfg({ connector: e.currentTarget.value })}
                     aria-label="connector"
-                  /></label
-                >
-                <label
-                  >output key <input
+                  />
+                </label>
+                <label>
+                  output key <input
                     value={asText(nodeCfg().output)}
                     oninput={(e) => patchCfg({ output: e.currentTarget.value })}
                     aria-label="connect output"
-                  /></label
-                >
+                  />
+                </label>
               {:else if selected.type === 'ai'}
-                <label
-                  >agent <input
+                <label>
+                  agent <input
                     value={asText(nodeCfg().agent)}
                     oninput={(e) => patchCfg({ agent: e.currentTarget.value })}
                     aria-label="agent"
-                  /></label
-                >
-                <label
-                  >version <input
+                  />
+                </label>
+                <label>
+                  version <input
                     type="number"
                     min="0"
                     step="1"
                     value={Number(nodeCfg().version ?? 0)}
                     oninput={(e) => patchCfg({ version: Number(e.currentTarget.value) || 0 })}
                     aria-label="agent version"
-                  /></label
-                >
-                <label
-                  >output key <input
+                  />
+                </label>
+                <label>
+                  output key <input
                     value={asText(nodeCfg().output)}
                     oninput={(e) => patchCfg({ output: e.currentTarget.value })}
                     aria-label="ai output"
-                  /></label
-                >
-                <label
-                  >prompt <input
+                  />
+                </label>
+                <label>
+                  prompt <input
                     value={asText(nodeCfg().prompt)}
                     oninput={(e) => patchCfg({ prompt: e.currentTarget.value })}
                     aria-label="ai prompt"
-                  /></label
-                >
+                  />
+                </label>
                 <p class="muted">
-                  Staging and production require a positive immutable agent version. Use <code
-                    >0</code
-                  >
+                  Staging and production require a positive immutable agent version. Use <code>
+                    0
+                  </code>
                   only while iterating in sandbox.
                 </p>
               {:else if selected.type === 'predict'}
-                <label
-                  >model <input
+                <label>
+                  model <input
                     value={asText(nodeCfg().model)}
                     oninput={(e) => patchCfg({ model: e.currentTarget.value })}
                     aria-label="predict model"
                     placeholder="risk"
-                  /></label
-                >
-                <label
-                  >output key <input
+                  />
+                </label>
+                <label>
+                  output key <input
                     value={asText(nodeCfg().output)}
                     oninput={(e) => patchCfg({ output: e.currentTarget.value })}
                     aria-label="predict output"
                     placeholder="risk"
-                  /></label
-                >
+                  />
+                </label>
                 <p class="muted">
                   Reads <code>predict.&lt;output&gt;.probability</code> / <code>.score</code> downstream.
                 </p>
@@ -4443,12 +4474,16 @@
                       {/each}
                     </select>
                   </label>
-                  {@const selectedComponent = reusableComponents.find(
-                    (component) => component.component_id === asText(nodeCfg().component_id)
+                  {const selectedComponent = $derived(
+                    reusableComponents.find(
+                      (component) => component.component_id === asText(nodeCfg().component_id)
+                    )
                   )}
                   {#if selectedComponent}
-                    {@const selectedVersion = selectedComponent.versions?.find(
-                      (version) => String(version.version) === asNum(nodeCfg().version)
+                    {const selectedVersion = $derived(
+                      selectedComponent.versions?.find(
+                        (version) => String(version.version) === asNum(nodeCfg().version)
+                      )
                     )}
                     <label>
                       exact version
@@ -4458,9 +4493,9 @@
                         aria-label="reusable component version"
                       >
                         {#each selectedComponent.versions ?? [] as version (version.version)}
-                          <option value={version.version}
-                            >v{version.version} · {version.etag.slice(0, 8)}</option
-                          >
+                          <option value={version.version}>
+                            v{version.version} · {version.etag.slice(0, 8)}
+                          </option>
                         {/each}
                       </select>
                     </label>
@@ -4493,22 +4528,22 @@
                   </p>
                 {/if}
               {:else if selected.type === 'manual_review'}
-                <label
-                  >company_name expr <input
+                <label>
+                  company_name expr <input
                     value={asText(nodeCfg().company_name)}
                     oninput={(e) => patchCfg({ company_name: e.currentTarget.value })}
                     aria-label="company_name expr"
-                  /></label
-                >
-                <label
-                  >case_type expr <input
+                  />
+                </label>
+                <label>
+                  case_type expr <input
                     value={asText(nodeCfg().case_type)}
                     oninput={(e) => patchCfg({ case_type: e.currentTarget.value })}
                     aria-label="case_type expr"
-                  /></label
-                >
-                <label
-                  >sla_days <input
+                  />
+                </label>
+                <label>
+                  sla_days <input
                     type="number"
                     value={asText(nodeCfg().sla_days)}
                     oninput={(e) =>
@@ -4516,44 +4551,43 @@
                         sla_days: e.currentTarget.value === '' ? '' : Number(e.currentTarget.value)
                       })}
                     aria-label="sla_days"
-                  /></label
-                >
-                <label class="check"
-                  ><input
+                  />
+                </label>
+                <label class="check">
+                  <input
                     type="checkbox"
                     checked={Boolean(nodeCfg().suspend)}
                     onchange={(e) => patchCfg({ suspend: e.currentTarget.checked })}
                     aria-label="suspend as a durable human task"
                   /> Suspend — pause the decision here until a reviewer acts (a durable human task; it
-                  resumes from the decision's Resume control)</label
-                >
+                  resumes from the decision's Resume control)
+                </label>
                 {#if nodeCfg().suspend}
-                  <label
-                    >output_key (where the reviewer's outcome is injected on resume) <input
+                  <label>
+                    output_key (where the reviewer's outcome is injected on resume) <input
                       value={asText(nodeCfg().output_key)}
                       oninput={(e) => patchCfg({ output_key: e.currentTarget.value })}
                       placeholder="review"
                       aria-label="output_key"
-                    /></label
-                  >
+                    />
+                  </label>
                 {/if}
               {:else if selected.type === 'output'}
-                <label
-                  >fields (comma-separated; empty = whole context) <input
+                <label>
+                  fields (comma-separated; empty = whole context) <input
                     value={asCsv(nodeCfg().fields)}
                     oninput={(e) => patchCfg({ fields: fromCsv(e.currentTarget.value) })}
                     aria-label="output fields"
-                  /></label
-                >
+                  />
+                </label>
               {:else if selected.type === 'code'}
-                <label
-                  >code (Starlark)
+                <label>
+                  code (Starlark)
                   <textarea
                     value={asText(nodeCfg().code)}
                     oninput={(e) => patchCfg({ code: e.currentTarget.value })}
                     aria-label="code"
-                    rows="4"
-                  ></textarea>
+                    rows="4"></textarea>
                 </label>
               {:else if selected.type === 'assignment'}
                 <p class="muted">assignments</p>
@@ -4574,8 +4608,10 @@
                     <button
                       class="x"
                       aria-label={`remove assignment ${i}`}
-                      onclick={() => removeAssignment(i)}>✕</button
+                      onclick={() => removeAssignment(i)}
                     >
+                      ✕
+                    </button>
                   </div>
                 {/each}
                 <button onclick={addAssignment}>Add assignment</button>
@@ -4593,8 +4629,10 @@
                       <button
                         class="x"
                         aria-label={`remove rule ${i}`}
-                        onclick={() => removeRule(i)}>✕</button
+                        onclick={() => removeRule(i)}
                       >
+                        ✕
+                      </button>
                     </div>
                     {#each ruleThen(i) as t, k (k)}
                       <div class="row indent">
@@ -4613,8 +4651,10 @@
                         <button
                           class="x"
                           aria-label={`remove rule ${i} then ${k}`}
-                          onclick={() => removeRuleThen(i, k)}>✕</button
+                          onclick={() => removeRuleThen(i, k)}
                         >
+                          ✕
+                        </button>
                       </div>
                     {/each}
                     <button onclick={() => addRuleThen(i)}>Add then</button>
@@ -4622,13 +4662,13 @@
                 {/each}
                 <button onclick={addRule}>Add rule</button>
               {:else if selected.type === 'scorecard'}
-                <label
-                  >output key <input
+                <label>
+                  output key <input
                     value={asText(nodeCfg().output)}
                     oninput={(e) => patchCfg({ output: e.currentTarget.value })}
                     aria-label="scorecard output"
-                  /></label
-                >
+                  />
+                </label>
                 <p class="muted">factors (when → weight)</p>
                 {#each factors() as f, i (i)}
                   <div class="row">
@@ -4653,19 +4693,21 @@
                     <button
                       class="x"
                       aria-label={`remove factor ${i}`}
-                      onclick={() => removeFactor(i)}>✕</button
+                      onclick={() => removeFactor(i)}
                     >
+                      ✕
+                    </button>
                   </div>
                 {/each}
                 <button onclick={addFactor}>Add factor</button>
-                <label
-                  >band output key <input
+                <label>
+                  band output key <input
                     value={asText(nodeCfg().band)}
                     oninput={(e) => patchCfg({ band: e.currentTarget.value })}
                     aria-label="scorecard band output"
                     placeholder="band"
-                  /></label
-                >
+                  />
+                </label>
                 <p class="muted">bands (score ≥ min → grade + reason codes)</p>
                 {#each bands() as b, i (i)}
                   <div class="band">
@@ -4691,8 +4733,10 @@
                       <button
                         class="x"
                         aria-label={`remove band ${i}`}
-                        onclick={() => removeBand(i)}>✕</button
+                        onclick={() => removeBand(i)}
                       >
+                        ✕
+                      </button>
                     </div>
                     {#each bandCodes(i) as c, k (k)}
                       <div class="row bandcode">
@@ -4712,8 +4756,10 @@
                         <button
                           class="x"
                           aria-label={`remove band ${i} code ${k}`}
-                          onclick={() => removeBandCode(i, k)}>✕</button
+                          onclick={() => removeBandCode(i, k)}
                         >
+                          ✕
+                        </button>
                       </div>
                     {/each}
                     <button onclick={() => addBandCode(i)}>Add reason code</button>
@@ -4746,14 +4792,16 @@
                     <button
                       class="x"
                       aria-label={`remove reason ${i}`}
-                      onclick={() => removeReason(i)}>✕</button
+                      onclick={() => removeReason(i)}
                     >
+                      ✕
+                    </button>
                   </div>
                 {/each}
                 <button onclick={addReason}>Add reason</button>
               {:else if selected.type === 'decision_table'}
-                <label
-                  >hit policy
+                <label>
+                  hit policy
                   <select
                     value={asText(nodeCfg().hit) || 'first'}
                     onchange={(e) => patchCfg({ hit: e.currentTarget.value, mode: undefined })}
@@ -4767,8 +4815,8 @@
                   </select>
                 </label>
                 {#if (asText(nodeCfg().hit) || 'first') === 'collect'}
-                  <label
-                    >aggregate
+                  <label>
+                    aggregate
                     <select
                       value={asText(nodeCfg().aggregate) || ''}
                       onchange={(e) => patchCfg({ aggregate: e.currentTarget.value })}
@@ -4795,8 +4843,10 @@
                       <button
                         class="x"
                         aria-label={`remove row ${i}`}
-                        onclick={() => removeTableRow(i)}>✕</button
+                        onclick={() => removeTableRow(i)}
                       >
+                        ✕
+                      </button>
                     </div>
                     {#each rowOutputs(i) as o, k (k)}
                       <div class="row indent">
@@ -4815,8 +4865,10 @@
                         <button
                           class="x"
                           aria-label={`remove row ${i} output ${k}`}
-                          onclick={() => removeRowOutput(i, k)}>✕</button
+                          onclick={() => removeRowOutput(i, k)}
                         >
+                          ✕
+                        </button>
                       </div>
                     {/each}
                     <button onclick={() => addRowOutput(i)}>Add output</button>
@@ -4824,13 +4876,13 @@
                 {/each}
                 <button onclick={addTableRow}>Add row</button>
               {:else if selected.type === '2d_matrix'}
-                <label
-                  >output key <input
+                <label>
+                  output key <input
                     value={asText(nodeCfg().output)}
                     oninput={(e) => patchCfg({ output: e.currentTarget.value })}
                     aria-label="matrix output"
-                  /></label
-                >
+                  />
+                </label>
                 <p class="muted">row conditions</p>
                 {#each matrixRows() as r, i (i)}
                   <div class="row">
@@ -4873,14 +4925,13 @@
                   {/each}
                 {/if}
               {/if}
-              <label
-                >{STRUCTURED.includes(selected.type) ? 'config (JSON, advanced)' : 'config (JSON)'}
+              <label>
+                {STRUCTURED.includes(selected.type) ? 'config (JSON, advanced)' : 'config (JSON)'}
                 <textarea
                   value={selected.config}
                   oninput={(e) => updateSelected({ config: e.currentTarget.value })}
                   aria-label="node config"
-                  rows="4"
-                ></textarea>
+                  rows="4"></textarea>
               </label>
               <div class="row insp-foot">
                 <button
@@ -4894,8 +4945,8 @@
                   onclick={() => selectedId && deleteNode(selectedId)}
                   title="Remove this node and its edges from the draft"
                 >
-                  <Icon name="trash" size={14} /> Delete node</button
-                >
+                  <Icon name="trash" size={14} /> Delete node
+                </button>
               </div>
             </aside>
           {/if}
@@ -4906,12 +4957,14 @@
     <nav class="tabbar" aria-label="builder panels" bind:this={tabbarEl}>
       {#each TABS as t (t.id)}
         <button
-          class:active={tab === t.id}
+          class={{ active: tab === t.id }}
           aria-pressed={tab === t.id}
           onclick={() => selectTab(t.id)}
           title={t.hint}
-          data-testid={`tab-${t.id}`}>{t.label}</button
+          data-testid={`tab-${t.id}`}
         >
+          {t.label}
+        </button>
       {/each}
     </nav>
 
@@ -4919,11 +4972,11 @@
       <section data-testid="coverage-panel">
         <h2>
           Coverage / red-team
-          <Hint label="Coverage"
-            >Fuzzes hundreds of synthetic inputs through the published graph and reports which nodes
+          <Hint label="Coverage">
+            Fuzzes hundreds of synthetic inputs through the published graph and reports which nodes
             and branches were exercised — surfacing branches the fuzz never reached and the
-            disposition spread. A red-team for your policy.</Hint
-          >
+            disposition spread. A red-team for your policy.
+          </Hint>
         </h2>
         <button
           onclick={runCoverage}
@@ -4955,15 +5008,15 @@
             {/if}
             {#if coverageReport.dispositions.approve + coverageReport.dispositions.refer + coverageReport.dispositions.decline > 0}
               <div class="cov-dispo">
-                <Badge tone={dispositionTone('approve')}
-                  >{coverageReport.dispositions.approve} approve</Badge
-                >
-                <Badge tone={dispositionTone('refer')}
-                  >{coverageReport.dispositions.refer} refer</Badge
-                >
-                <Badge tone={dispositionTone('decline')}
-                  >{coverageReport.dispositions.decline} decline</Badge
-                >
+                <Badge tone={dispositionTone('approve')}>
+                  {coverageReport.dispositions.approve} approve
+                </Badge>
+                <Badge tone={dispositionTone('refer')}>
+                  {coverageReport.dispositions.refer} refer
+                </Badge>
+                <Badge tone={dispositionTone('decline')}>
+                  {coverageReport.dispositions.decline} decline
+                </Badge>
               </div>
             {:else}
               <p class="muted">
@@ -5006,12 +5059,12 @@
       <section>
         <h2>
           Test run
-          <Hint label="Test run"
-            >Executes the version published/deployed in the selected environment on the same engine
+          <Hint label="Test run">
+            Executes the version published/deployed in the selected environment on the same engine
             production uses. Shared draft edits autosave, then move through independent review
             before publication. The result links to the recorded trace (or tick Preview to record
-            nothing).</Hint
-          >
+            nothing).
+          </Hint>
         </h2>
         {#if dirty}
           <p class="warn" data-testid="published-test-warning">
@@ -5037,8 +5090,9 @@
                 ? 'Publish a version before running it'
                 : `Deploy a version to ${env} before running it`
               : `Runs v${testVersion} in ${env}`}
-            >{running ? 'Running…' : 'Run published version'}</button
           >
+            {running ? 'Running…' : 'Run published version'}
+          </button>
           <button
             type="button"
             class="link"
@@ -5047,8 +5101,9 @@
             title={hasInputSchema
               ? 'Prefill the input from the published input schema'
               : 'This version has no input schema — publish one to generate a sample'}
-            >Sample input</button
           >
+            Sample input
+          </button>
           {#if testVersion > 0}
             <span class="muted" data-testid="test-target">v{testVersion} in {env}</span>
           {:else}
@@ -5113,8 +5168,7 @@
                 bind:value={decisionMetadata}
                 aria-label="decision caller metadata"
                 rows="3"
-                class:invalid={!decisionMetadataValid}
-              ></textarea>
+                class={{ invalid: !decisionMetadataValid }}></textarea>
             </label>
             {#if !decisionMetadataValid}
               <p class="json-err">Caller metadata must be a valid JSON object.</p>
@@ -5129,8 +5183,11 @@
             </p>
           </details>
         {/if}
-        <textarea bind:value={dataText} aria-label="input data" rows="3" class:invalid={!dataValid}
-        ></textarea>
+        <textarea
+          bind:value={dataText}
+          aria-label="input data"
+          rows="3"
+          class={{ invalid: !dataValid }}></textarea>
         {#if !dataValid}<p class="json-err">Not valid JSON — fix it before running.</p>{/if}
         <details class="preview-mocks">
           <summary>Preview dependency mocks</summary>
@@ -5143,8 +5200,7 @@
             bind:value={previewMocks}
             aria-label="preview dependency mocks"
             rows="5"
-            class:invalid={!previewMocksValid}
-          ></textarea>
+            class={{ invalid: !previewMocksValid }}></textarea>
           {#if !previewMocksValid}
             <p class="json-err">Mocks must be a valid JSON object.</p>
           {/if}
@@ -5165,17 +5221,18 @@
                 <span
                   class="dur"
                   title="Served instantly from grant {runResult.preapproval_id} — the flow did not run"
-                  >honored · flow skipped</span
                 >
+                  honored · flow skipped
+                </span>
               {/if}
               {#each runReasonCodes as rc (rc.code)}
                 <span class="rcode" title={rc.description}>{rc.code}</span>
               {/each}
               {#if runMs != null}<span class="dur">{runMs} ms</span>{/if}
               {#if !lastDecisionId}
-                <span class="dur" title="Preview run — no decision was recorded"
-                  >preview · not recorded</span
-                >
+                <span class="dur" title="Preview run — no decision was recorded">
+                  preview · not recorded
+                </span>
               {/if}
             </div>
             {#if runResult.error}
@@ -5200,9 +5257,9 @@
         {/if}
         {#if lastDecisionId}
           <div class="row">
-            <a class="view-decision" href={appHref(`/decisions/${lastDecisionId}`)}
-              >View the recorded decision →</a
-            >
+            <a class="view-decision" href={appHref(`/decisions/${lastDecisionId}`)}>
+              View the recorded decision →
+            </a>
           </div>
           <div class="row">
             <span class="exportlabel"><Icon name="diagram" size={15} /> Run trace</span>
@@ -5254,15 +5311,16 @@
             title={hasInputSchema
               ? 'Prefill a varied 8-row dataset from the input schema'
               : 'This version has no input schema — publish one to generate a sample'}
-            data-testid="sample-backtest">Sample dataset</button
+            data-testid="sample-backtest"
           >
+            Sample dataset
+          </button>
         </div>
         <textarea
           bind:value={btDataset}
           aria-label="backtest dataset"
           rows="4"
-          placeholder={'[\n  {"score": 720},\n  {"score": 540}\n]'}
-        ></textarea>
+          placeholder={'[\n  {"score": 720},\n  {"score": 540}\n]'}></textarea>
         {#if btReport}
           <div class="metrics" data-testid="backtest-summary">
             <span>{btReport.summary.total} records</span>
@@ -5326,15 +5384,16 @@
             title={firstNumericField
               ? 'Prefill a sweep over the schema’s first numeric field'
               : 'Needs a numeric field in the published input schema'}
-            data-testid="sample-whatif">Sample sweep</button
+            data-testid="sample-whatif"
           >
+            Sample sweep
+          </button>
         </div>
         <textarea
           bind:value={wiBase}
           aria-label="whatif base input"
           rows="2"
-          placeholder={'{ "other_field": 1 }'}
-        ></textarea>
+          placeholder={'{ "other_field": 1 }'}></textarea>
         {#if wiReport}
           <div class="metrics" data-testid="whatif-summary">
             <span>{wiReport.points.length} values</span>
@@ -5347,7 +5406,7 @@
               </thead>
               <tbody>
                 {#each wiReport.points as pt, i (i)}
-                  <tr class:changed-row={pt.changed}>
+                  <tr class={{ 'changed-row': pt.changed }}>
                     <td>{JSON.stringify(pt.value)}</td>
                     <td>{pt.error || JSON.stringify(pt.output)}</td>
                   </tr>
@@ -5371,13 +5430,17 @@
             onclick={saveAssertions}
             disabled={!flow || assertBusy || !roleAtLeast($user?.role, 'editor')}
             title={!roleAtLeast($user?.role, 'editor') ? 'Requires the editor role' : undefined}
-            data-testid="save-assertions">Save tests</button
+            data-testid="save-assertions"
           >
+            Save tests
+          </button>
           <button
             onclick={runAssertionsNow}
             disabled={!flow || assertBusy}
-            data-testid="run-assertions">Run tests</button
+            data-testid="run-assertions"
           >
+            Run tests
+          </button>
         </div>
         <textarea bind:value={assertText} aria-label="assertion cases" rows="6" spellcheck="false"
         ></textarea>
@@ -5397,12 +5460,12 @@
                   <tr>
                     <td>{r.name}</td>
                     <td class={r.passed ? 'ok' : 'err'}>{r.passed ? 'pass' : 'fail'}</td>
-                    <td
-                      >{r.error ||
+                    <td>
+                      {r.error ||
                         (r.mismatch && r.mismatch.length
                           ? `mismatch: ${r.mismatch.join(', ')}`
-                          : 'ok')}</td
-                    >
+                          : 'ok')}
+                    </td>
                   </tr>
                 {/each}
               </tbody>
@@ -5438,30 +5501,31 @@
             title={hasInputSchema
               ? 'Prefill a varied 8-row dataset from the input schema'
               : 'This version has no input schema — publish one to generate a sample'}
-            data-testid="sample-batch">Sample dataset</button
+            data-testid="sample-batch"
           >
+            Sample dataset
+          </button>
         </div>
         <textarea
           bind:value={batchDataset}
           aria-label="batch dataset"
           rows="4"
-          placeholder={'[\n  {"score": 720},\n  {"score": 540}\n]'}
-        ></textarea>
+          placeholder={'[\n  {"score": 720},\n  {"score": 540}\n]'}></textarea>
         {#if batchReport}
           <div class="metrics" data-testid="batch-summary">
             <span>{batchReport.total} decided</span>
             <span class="ok">{batchReport.completed} completed</span>
             {#if batchReport.failed > 0}<span class="err">{batchReport.failed} failed</span>{/if}
-            {#if batchReport.rejected > 0}<span class="changed"
-                >{batchReport.rejected} rejected</span
-              >{/if}
+            {#if batchReport.rejected > 0}<span class="changed">
+                {batchReport.rejected} rejected
+              </span>{/if}
           </div>
           <div class="table-wrap">
             <table class="bt-table">
               <thead>
-                <tr
-                  ><th>#</th><th>Status</th><th>Disposition</th><th>Decision</th><th>Detail</th></tr
-                >
+                <tr>
+                  <th>#</th><th>Status</th><th>Disposition</th><th>Decision</th><th>Detail</th>
+                </tr>
               </thead>
               <tbody>
                 {#each batchReport.results as r (r.index)}
@@ -5472,12 +5536,15 @@
                         ? 'ok'
                         : r.status === 'failed'
                           ? 'err'
-                          : 'changed'}>{r.status}</td
+                          : 'changed'}
                     >
+                      {r.status}
+                    </td>
                     <td>{r.disposition ?? '—'}</td>
                     <td>
-                      {#if r.decision_id}<a href={appHref(`/decisions/${r.decision_id}`)}>view</a
-                        >{:else}—{/if}
+                      {#if r.decision_id}<a href={appHref(`/decisions/${r.decision_id}`)}>
+                          view
+                        </a>{:else}—{/if}
                     </td>
                     <td>{r.error || JSON.stringify(r.data)}</td>
                   </tr>
@@ -5551,14 +5618,16 @@
             <span class="ok">{paReport.granted} granted</span>
             {#if paReport.skipped > 0}<span class="changed">{paReport.skipped} skipped</span>{/if}
             {#if paReport.failed > 0}<span class="err">{paReport.failed} failed</span>{/if}
-            {#if paReport.rejected > 0}<span class="changed">{paReport.rejected} rejected</span
-              >{/if}
+            {#if paReport.rejected > 0}<span class="changed">
+                {paReport.rejected} rejected
+              </span>{/if}
           </div>
           <div class="table-wrap">
             <table class="bt-table">
               <thead>
-                <tr><th>#</th><th>Entity</th><th>Disposition</th><th>Granted</th><th>Detail</th></tr
-                >
+                <tr>
+                  <th>#</th><th>Entity</th><th>Disposition</th><th>Granted</th><th>Detail</th>
+                </tr>
               </thead>
               <tbody>
                 {#each paReport.results as r (r.index)}

@@ -15,7 +15,7 @@
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { refreshUser } from '$lib/session';
+  import { refreshUser } from '#lib/session';
 
   const demo = import.meta.env.VITE_DEMO;
   // The rendered docs live as a sibling of the demo under the Pages base
@@ -91,8 +91,10 @@
       class="src"
       href="https://github.com/e6qu/intraktible"
       target="_blank"
-      rel="noreferrer noopener">Source ↗</a
+      rel="noreferrer noopener"
     >
+      Source ↗
+    </a>
   </div>
 {/if}
 

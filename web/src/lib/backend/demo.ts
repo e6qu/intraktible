@@ -10,10 +10,10 @@
 // downloads and replays the seed, and any failure replaces it with a loud
 // full-page error — there is no degraded or mocked mode to fall back to.
 
-import { base } from '$app/paths';
+import { asset } from '$app/paths';
 import { bootEmbeddedBackend, bridgeFetch, clearEmbeddedDelta, hasEmbeddedDelta } from './bridge';
 import { installEmbeddedStreams } from './streams';
-import { createApiKey, login, type Role, type Scope } from '$lib/api';
+import { createApiKey, login, type Role, type Scope } from '#lib/api';
 
 // The dev admin key the wasm server is assembled with (cmd/intraktible-wasm) —
 // used once per boot to mint the roster's session keys, exactly like a local
@@ -76,10 +76,10 @@ export async function startEmbeddedDemo(): Promise<void> {
 
     ui.status('Downloading the decision engine…');
     const assets = {
-      wasmURL: `${base}/intraktible.wasm`,
-      wasmExecURL: `${base}/wasm_exec.js`,
-      seedURL: `${base}/demo-seed.json`,
-      stateURL: `${base}/demo-state.json`
+      wasmURL: asset('intraktible.wasm'),
+      wasmExecURL: asset('wasm_exec.js'),
+      seedURL: asset('demo-seed.json'),
+      stateURL: asset('demo-state.json')
     };
     try {
       await bootEmbeddedBackend(assets, ui.progress);
@@ -134,7 +134,7 @@ export async function startEmbeddedDemo(): Promise<void> {
 
 // loadRoster fetches the demo cast (a static asset, not an API route).
 async function loadRoster(): Promise<DemoUser[]> {
-  const res = await fetch(`${base}/demo-users.json`);
+  const res = await fetch(asset('demo-users.json'));
   if (!res.ok) throw new Error(`demo roster: HTTP ${res.status}`);
   const roster = (await res.json()) as DemoUser[];
   if (!Array.isArray(roster) || roster.length === 0) throw new Error('demo roster is empty');

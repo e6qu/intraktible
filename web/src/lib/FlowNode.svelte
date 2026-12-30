@@ -4,8 +4,8 @@
      node's last output. Registered as the 'flow' node type on the canvas. -->
 <script lang="ts">
   import { Handle, Position, type NodeProps } from '@xyflow/svelte';
-  import Icon from '$lib/Icon.svelte';
-  import { nodeAccent } from '$lib/nodevis';
+  import Icon from '#lib/Icon.svelte';
+  import { nodeAccent } from '#lib/nodevis';
 
   // Svelte Flow passes the node's data; we carry the type, name, config summary, an
   // optional last-run telemetry string, an optional heatmap stat (traversal count over
@@ -24,26 +24,32 @@
 </script>
 
 <div
-  class="node"
-  class:selected
-  class:cold
-  class:replay-head={data.replay === 'head'}
-  class:replay-trail={data.replay === 'trail'}
+  class={[
+    'node',
+    {
+      selected,
+      cold,
+      'replay-head': data.replay === 'head',
+      'replay-trail': data.replay === 'trail'
+    }
+  ]}
   style="--rail: {accent}"
 >
   {#if data.type !== 'input'}<Handle type="target" position={Position.Left} />{/if}
   <div class="strip">
     <span class="ic"><Icon name={data.type} size={15} /></span>
     <span class="type">{data.type}</span>
-    {#if data.heat}<span class="heat" title="{data.heat.count} traversals">{data.heat.count}</span
-      >{/if}
+    {#if data.heat}<span class="heat" title="{data.heat.count} traversals">
+        {data.heat.count}
+      </span>{/if}
   </div>
   <div class="body">
     <span class="name">{data.name || data.type}</span>
     <span class="sub">{data.summary}</span>
-    {#if data.telemetry}<span class="telem" title="last test-run output"
-        ><span aria-hidden="true">▸</span> {data.telemetry}</span
-      >{/if}
+    {#if data.telemetry}<span class="telem" title="last test-run output">
+        <span aria-hidden="true">▸</span>
+        {data.telemetry}
+      </span>{/if}
   </div>
   {#if data.heat}<div class="heatbar">
       <span style="width: {Math.round(data.heat.pct * 100)}%"></span>

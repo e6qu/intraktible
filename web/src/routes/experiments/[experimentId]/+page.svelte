@@ -1,10 +1,10 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { page } from '$app/stores';
-  import Badge from '$lib/Badge.svelte';
-  import RelativeTime from '$lib/RelativeTime.svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
+  import { page } from '$app/state';
+  import Badge from '#lib/Badge.svelte';
+  import RelativeTime from '#lib/RelativeTime.svelte';
+  import Skeleton from '#lib/Skeleton.svelte';
   import {
     correctOutcome,
     decideExperimentLaunch,
@@ -21,14 +21,14 @@
     type ExperimentAnalysis,
     type ExperimentExposure,
     type OutcomeKind
-  } from '$lib/api';
-  import { appHref } from '$lib/paths';
-  import { roleAtLeast } from '$lib/roles';
-  import { user } from '$lib/session';
-  import { toast } from '$lib/toast';
+  } from '#lib/api';
+  import { appHref } from '#lib/paths';
+  import { roleAtLeast } from '#lib/roles';
+  import { user } from '#lib/session';
+  import { toast } from '#lib/toast';
 
   const key = '';
-  const id = $derived($page.params.experimentId ?? '');
+  const id = $derived(page.params.experimentId ?? '');
   let experiment = $state<Experiment | null>(null);
   let analysis = $state<ExperimentAnalysis | null>(null);
   let exposures = $state<ExperimentExposure[]>([]);
@@ -274,8 +274,10 @@
           ? 'ok'
           : experiment.state === 'cancelled'
             ? 'danger'
-            : 'neutral'}>{experiment.state.replace('_', ' ')}</Badge
+            : 'neutral'}
       >
+        {experiment.state.replace('_', ' ')}
+      </Badge>
     </header>
 
     <section class="control">
@@ -308,11 +310,13 @@
             <button
               class="primary"
               disabled={busy || !reason.trim()}
-              onclick={() => launchDecision('approve')}>Approve launch</button
+              onclick={() => launchDecision('approve')}
             >
-            <button disabled={busy || !reason.trim()} onclick={() => launchDecision('reject')}
-              >Reject</button
-            >
+              Approve launch
+            </button>
+            <button disabled={busy || !reason.trim()} onclick={() => launchDecision('reject')}>
+              Reject
+            </button>
           {:else}
             <span class="muted">Waiting for an independent approver.</span>
           {/if}
@@ -324,8 +328,9 @@
           <button disabled={busy} onclick={() => lifecycle('complete')}>Stop & analyse</button>
           <button disabled={busy} onclick={() => lifecycle('cancel')}>Cancel</button>
         {:else if experiment.state === 'paused' && roleAtLeast($user?.role, 'operator')}
-          <button class="primary" disabled={busy} onclick={() => lifecycle('resume')}>Resume</button
-          >
+          <button class="primary" disabled={busy} onclick={() => lifecycle('resume')}>
+            Resume
+          </button>
           <button disabled={busy} onclick={() => lifecycle('complete')}>Complete</button>
           <button disabled={busy} onclick={() => lifecycle('cancel')}>Cancel</button>
         {/if}
@@ -356,7 +361,7 @@
         </div>
         <Badge tone={analysisTone(analysis.status)}>{analysis.status.replace('_', ' ')}</Badge>
       </div>
-      <div class="verdict" class:winner={analysis.status === 'winner'}>
+      <div class={['verdict', { winner: analysis.status === 'winner' }]}>
         {#if analysis.status === 'winner'}
           <strong>Winner: {analysis.winner_arm_key}</strong>
         {:else}
@@ -366,44 +371,44 @@
       </div>
       <div class="metrics">
         {#each experiment.spec.arms as arm (arm.key)}
-          {@const result = analysis.primary.arms.find((item) => item.arm_key === arm.key)}
+          {const result = $derived(analysis.primary.arms.find((item) => item.arm_key === arm.key))}
           <article>
             <span>{arm.name} · v{arm.version}</span>
-            <strong
-              >{result
+            <strong>
+              {result
                 ? analysis.primary.metric.kind === 'binary'
                   ? percent(result.mean)
                   : result.mean.toFixed(4)
-                : '—'}</strong
-            >
-            <small
-              >{result?.count ?? 0} outcomes · {analysis.exposure_counts[arm.key] ?? 0} exposures</small
-            >
+                : '—'}
+            </strong>
+            <small>
+              {result?.count ?? 0} outcomes · {analysis.exposure_counts[arm.key] ?? 0} exposures
+            </small>
           </article>
         {/each}
         <article>
-          <span>SRM p-value</span><strong>{analysis.srm_p_value.toPrecision(3)}</strong><small
-            >invalid below 0.01</small
-          >
+          <span>SRM p-value</span><strong>{analysis.srm_p_value.toPrecision(3)}</strong><small>
+            invalid below 0.01
+          </small>
         </article>
       </div>
       {#if analysis.primary.comparisons.length}
         <table>
-          <thead
-            ><tr
-              ><th>Arm vs champion</th><th>Effect</th><th>Confidence interval</th><th
-                >Effect size</th
-              ></tr
-            ></thead
-          >
+          <thead>
+            <tr>
+              <th>Arm vs champion</th><th>Effect</th><th>Confidence interval</th><th>
+                Effect size
+              </th>
+            </tr>
+          </thead>
           <tbody>
             {#each analysis.primary.comparisons as comparison (comparison.arm_key)}
               <tr>
                 <td>{comparison.arm_key}</td>
                 <td>{comparison.effect.toFixed(5)}</td>
-                <td
-                  >{comparison.interval.low.toFixed(5)} to {comparison.interval.high.toFixed(5)}</td
-                >
+                <td>
+                  {comparison.interval.low.toFixed(5)} to {comparison.interval.high.toFixed(5)}
+                </td>
                 <td>{comparison.effect_size.toFixed(3)}</td>
               </tr>
             {/each}
@@ -436,9 +441,9 @@
         </ul>
       </details>
       {#if experiment.state === 'completed' && analysis.status === 'winner' && roleAtLeast($user?.role, 'approver')}
-        <button class="primary promote" disabled={busy} onclick={promote}
-          >Open governed winner deployment</button
-        >
+        <button class="primary promote" disabled={busy} onclick={promote}>
+          Open governed winner deployment
+        </button>
       {/if}
     </section>
 
@@ -460,93 +465,86 @@
             void record();
           }}
         >
-          <label
-            ><span>Reached decision</span><select bind:value={outcomeDecision} required>
+          <label>
+            <span>Reached decision</span><select bind:value={outcomeDecision} required>
               <option value="" disabled>Select an exposure</option>
               {#each exposures as exposure (exposure.decision_id)}
-                <option value={exposure.decision_id}
-                  >{exposure.arm_name} · {exposure.decision_id.slice(0, 12)}</option
-                >
+                <option value={exposure.decision_id}>
+                  {exposure.arm_name} · {exposure.decision_id.slice(0, 12)}
+                </option>
               {/each}
-            </select></label
-          >
+            </select>
+          </label>
           <label><span>KPI key</span><input bind:value={outcomeKey} required /></label>
-          <label
-            ><span>Kind</span><select bind:value={outcomeKind}
-              ><option value="binary">binary</option><option value="continuous">continuous</option
-              ></select
-            ></label
-          >
-          <label
-            ><span>Observed value</span><input
-              type="number"
-              step="any"
-              bind:value={outcomeValue}
-            /></label
-          >
-          <label
-            ><span>Event time</span><input
-              type="datetime-local"
-              bind:value={outcomeTime}
-              required
-            /></label
-          >
-          <label
-            ><span>Window days</span><input
+          <label>
+            <span>Kind</span><select bind:value={outcomeKind}>
+              <option value="binary">binary</option><option value="continuous">continuous</option>
+            </select>
+          </label>
+          <label>
+            <span>Observed value</span><input type="number" step="any" bind:value={outcomeValue} />
+          </label>
+          <label>
+            <span>Event time</span><input type="datetime-local" bind:value={outcomeTime} required />
+          </label>
+          <label>
+            <span>Window days</span><input
               type="number"
               min="0"
               max="3650"
               bind:value={outcomeWindow}
-            /></label
-          >
-          <label
-            ><span>Source system</span><input
+            />
+          </label>
+          <label>
+            <span>Source system</span><input
               bind:value={sourceSystem}
               required
               placeholder="loan-core"
-            /></label
-          >
+            />
+          </label>
           <label><span>Source record ID</span><input bind:value={sourceRecord} required /></label>
-          <label
-            ><span>Source lineage</span><input
+          <label>
+            <span>Source lineage</span><input
               bind:value={sourceLineage}
               placeholder="settlement-v2"
-            /></label
-          >
+            />
+          </label>
           <label><span>Label version</span><input bind:value={labelVersion} required /></label>
           <button class="primary" disabled={busy || exposures.length === 0}>Record outcome</button>
         </form>
       {/if}
       {#if outcomes.length}
         <table>
-          <thead
-            ><tr
-              ><th>Decision / arm</th><th>Metric</th><th>Current value</th><th>Source</th><th
-                >Revision</th
-              ><th></th></tr
-            ></thead
-          >
+          <thead>
+            <tr>
+              <th>Decision / arm</th><th>Metric</th><th>Current value</th><th>Source</th><th>
+                Revision
+              </th><th></th>
+            </tr>
+          </thead>
           <tbody>
             {#each outcomes as outcome (outcome.outcome_id)}
               <tr>
-                <td
-                  ><a href={appHref(`/decisions/${outcome.decision_id}`)}
-                    >{outcome.decision_id.slice(0, 12)}</a
-                  ><small>{outcome.treatment?.arm_name}</small></td
-                >
-                <td>{outcome.key}<small>{outcome.kind} · {outcome.current.label_version}</small></td
-                >
+                <td>
+                  <a href={appHref(`/decisions/${outcome.decision_id}`)}>
+                    {outcome.decision_id.slice(0, 12)}
+                  </a><small>{outcome.treatment?.arm_name}</small>
+                </td>
+                <td>
+                  {outcome.key}<small>{outcome.kind} · {outcome.current.label_version}</small>
+                </td>
                 <td>{outcome.current.value}</td>
-                <td
-                  >{outcome.current.source.system}<small>{outcome.current.source.record_id}</small
-                  ></td
-                >
+                <td>
+                  {outcome.current.source.system}<small>{outcome.current.source.record_id}</small>
+                </td>
                 <td>{outcome.current.revision} / {outcome.history.length}</td>
-                <td
-                  >{#if roleAtLeast($user?.role, 'operator')}<button
-                      onclick={() => beginCorrection(outcome)}>Correct</button
-                    >{/if}</td
-                >
+                <td>
+                  {#if roleAtLeast($user?.role, 'operator')}<button
+                      onclick={() => beginCorrection(outcome)}
+                    >
+                      Correct
+                    </button>{/if}
+                </td>
               </tr>
             {/each}
           </tbody>
@@ -561,20 +559,16 @@
           }}
         >
           <strong>Correct {correction.key} for {correction.decision_id.slice(0, 12)}</strong>
-          <label
-            ><span>Corrected value</span><input
+          <label>
+            <span>Corrected value</span><input
               type="number"
               step="any"
               bind:value={correctionValue}
-            /></label
-          >
-          <label
-            ><span>Event time</span><input
-              type="datetime-local"
-              bind:value={outcomeTime}
-              required
-            /></label
-          >
+            />
+          </label>
+          <label>
+            <span>Event time</span><input type="datetime-local" bind:value={outcomeTime} required />
+          </label>
           <label><span>Source system</span><input bind:value={sourceSystem} required /></label>
           <label><span>Source record ID</span><input bind:value={sourceRecord} required /></label>
           <label><span>Label version</span><input bind:value={labelVersion} required /></label>
@@ -582,8 +576,10 @@
           <div class="buttons">
             <button class="primary" disabled={busy}>Append correction</button><button
               type="button"
-              onclick={() => (correction = null)}>Close</button
+              onclick={() => (correction = null)}
             >
+              Close
+            </button>
           </div>
         </form>
       {/if}
@@ -602,19 +598,17 @@
       </div>
       {#if exposures.length}
         <table>
-          <thead
-            ><tr
-              ><th>Decision</th><th>Arm</th><th>Version</th><th>Subject digest</th><th>Reached</th
-              ></tr
-            ></thead
-          >
+          <thead>
+            <tr>
+              <th>Decision</th><th>Arm</th><th>Version</th><th>Subject digest</th><th>Reached</th>
+            </tr>
+          </thead>
           <tbody>
             {#each exposures as exposure (exposure.decision_id)}
               <tr>
-                <td
-                  ><a href={appHref(`/decisions/${exposure.decision_id}`)}>{exposure.decision_id}</a
-                  ></td
-                >
+                <td>
+                  <a href={appHref(`/decisions/${exposure.decision_id}`)}>{exposure.decision_id}</a>
+                </td>
                 <td>{exposure.arm_name}</td><td>v{exposure.version}</td>
                 <td><code>{exposure.subject_hash.slice(0, 16)}…</code></td>
                 <td><RelativeTime value={exposure.reached_at} /></td>

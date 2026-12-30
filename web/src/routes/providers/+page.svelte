@@ -4,12 +4,12 @@
      plus health. Approval is four-eyes (an independent approver role). -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import EmptyState from '$lib/EmptyState.svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
-  import Badge from '$lib/Badge.svelte';
-  import RelativeTime from '$lib/RelativeTime.svelte';
-  import { roleAtLeast } from '$lib/roles';
-  import { user } from '$lib/session';
+  import EmptyState from '#lib/EmptyState.svelte';
+  import Skeleton from '#lib/Skeleton.svelte';
+  import Badge from '#lib/Badge.svelte';
+  import RelativeTime from '#lib/RelativeTime.svelte';
+  import { roleAtLeast } from '#lib/roles';
+  import { user } from '#lib/session';
   import {
     installProvider,
     listProviders,
@@ -19,7 +19,7 @@
     ApiError,
     type ProviderView,
     type ProviderHealth
-  } from '$lib/api';
+  } from '#lib/api';
 
   const key = '';
 
@@ -188,7 +188,7 @@
               </p>
               {#if p.deployments && Object.keys(p.deployments).length > 0}
                 <p class="muted">
-                  {#each Object.entries(p.deployments) as [env, stage]}
+                  {#each Object.entries(p.deployments) as [env, stage] (env)}
                     <span class="env">{env}: {stage}</span>
                   {/each}
                 </p>
@@ -198,55 +198,69 @@
                   <button
                     class="text-btn"
                     disabled={!!busy}
-                    onclick={() => void act('Test', p, 'test', 'sandbox')}>Test</button
+                    onclick={() => void act('Test', p, 'test', 'sandbox')}
                   >
+                    Test
+                  </button>
                 {/if}
                 {#if p.tested && !p.approved && roleAtLeast($user?.role, 'approver')}
                   <button
                     class="text-btn"
                     disabled={!!busy}
-                    onclick={() => void act('Approve', p, 'approve', 'production')}>Approve</button
+                    onclick={() => void act('Approve', p, 'approve', 'production')}
                   >
+                    Approve
+                  </button>
                 {/if}
                 {#if p.approved && roleAtLeast($user?.role, 'approver')}
                   <button
                     class="text-btn"
                     disabled={!!busy}
                     onclick={() => void act('Deploy', p, 'configure', 'production')}
-                    >Configure</button
                   >
+                    Configure
+                  </button>
                   <button
                     class="text-btn"
                     disabled={!!busy}
                     onclick={() => void act('Deploy', p, 'deploy', 'production')}
-                    >Deploy prod</button
                   >
+                    Deploy prod
+                  </button>
                   <button
                     class="text-btn"
                     disabled={!!busy}
-                    onclick={() => void upgrade(p, 'production')}>Upgrade</button
+                    onclick={() => void upgrade(p, 'production')}
                   >
+                    Upgrade
+                  </button>
                 {/if}
                 {#if p.deployments?.production === 'deployed'}
                   <button
                     class="text-btn"
                     disabled={!!busy}
-                    onclick={() => void act('Pause', p, 'pause', 'production')}>Pause</button
+                    onclick={() => void act('Pause', p, 'pause', 'production')}
                   >
+                    Pause
+                  </button>
                 {/if}
                 {#if p.deployments?.production === 'paused'}
                   <button
                     class="text-btn"
                     disabled={!!busy}
-                    onclick={() => void act('Resume', p, 'resume', 'production')}>Resume</button
+                    onclick={() => void act('Resume', p, 'resume', 'production')}
                   >
+                    Resume
+                  </button>
                 {/if}
                 {#if p.deployments?.production === 'deployed' || p.deployments?.production === 'paused'}
                   <button
                     class="text-btn danger-btn"
                     disabled={!!busy}
-                    onclick={() => void act('Retire', p, 'retire', 'production')}>Retire</button
+                    onclick={() => void act('Retire', p, 'retire', 'production')}
                   >
+                    Retire
+                  </button>
                 {/if}
               </div>
             </li>
@@ -264,9 +278,9 @@
         <h3>Install a provider version</h3>
         <label>Name<input bind:value={name} placeholder="bureau" /></label>
         <label>Connector type<input bind:value={connector} placeholder="credit-bureau" /></label>
-        <label
-          >Description<input bind:value={description} placeholder="Credit bureau provider" /></label
-        >
+        <label>
+          Description<input bind:value={description} placeholder="Credit bureau provider" />
+        </label>
         <label>Schema JSON<textarea rows="4" bind:value={schema}></textarea></label>
         <div class="grid3">
           <label>Timeout (s)<input type="number" min="1" bind:value={timeout} /></label>
@@ -292,13 +306,13 @@
       {:else}
         <div class="table-wrap">
           <table>
-            <thead
-              ><tr
-                ><th>Provider</th><th>Environment</th><th>Fetches</th><th>Errors</th><th
-                  >Last success</th
-                ><th>Last error</th></tr
-              ></thead
-            >
+            <thead>
+              <tr>
+                <th>Provider</th><th>Environment</th><th>Fetches</th><th>Errors</th><th>
+                  Last success
+                </th><th>Last error</th>
+              </tr>
+            </thead>
             <tbody>
               {#each health as h (h.name + h.environment)}
                 <tr>
@@ -306,12 +320,12 @@
                   <td>{h.environment}</td>
                   <td>{h.fetches}</td>
                   <td>{h.errors}</td>
-                  <td
-                    >{#if h.last_success}<RelativeTime value={h.last_success} />{:else}—{/if}</td
-                  >
-                  <td
-                    >{#if h.last_error}<RelativeTime value={h.last_error} />{:else}—{/if}</td
-                  >
+                  <td>
+                    {#if h.last_success}<RelativeTime value={h.last_success} />{:else}—{/if}
+                  </td>
+                  <td>
+                    {#if h.last_error}<RelativeTime value={h.last_error} />{:else}—{/if}
+                  </td>
                 </tr>
               {/each}
             </tbody>

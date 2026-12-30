@@ -3,7 +3,7 @@
 // binary (base ''), and under a sub-path for the public GitHub Pages demo (base
 // '/demo'). SvelteKit does not rewrite author-written hrefs, so internal links must
 // carry the base — appHref centralises that so every <a href> and goto() is portable.
-import { base } from '$app/paths';
+import { resolve } from '$app/paths';
 
 // appHref prefixes an in-app route with the SvelteKit base path. Anything that is
 // not an app route passes through unchanged: the backend API ('/v1/…'), the sibling
@@ -14,5 +14,7 @@ export function appHref(path: string): string {
   if (path === '/v1' || path.startsWith('/v1/')) return path; // backend API
   if (path === '/healthz') return path;
   if (path === '/docs' || path.startsWith('/docs/')) return path; // sibling docs site
-  return base + path;
+  // resolve() types its argument as one of the app's known routes; appHref takes any
+  // in-app path, including ones assembled at run time.
+  return (resolve as (pathname: string) => string)(path);
 }

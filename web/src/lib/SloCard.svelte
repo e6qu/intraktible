@@ -6,11 +6,11 @@
   (which keeps the object-injection lint happy and the page simple).
 -->
 <script lang="ts">
-  import Icon from '$lib/Icon.svelte';
-  import { pct1 } from '$lib/dashboard';
-  import { toast } from '$lib/toast';
-  import { getFlowSLO, putFlowSLO, type SLOResponse } from '$lib/api';
-  import { appHref } from '$lib/paths';
+  import Icon from '#lib/Icon.svelte';
+  import { pct1 } from '#lib/dashboard';
+  import { toast } from '#lib/toast';
+  import { getFlowSLO, putFlowSLO, type SLOResponse } from '#lib/api';
+  import { appHref } from '#lib/paths';
 
   let { flowId, name, initial }: { flowId: string; name: string; initial: SLOResponse } = $props();
 
@@ -96,33 +96,31 @@
   </div>
   {#if r.slo && r.attainment && !editing}
     <div class="attain">
-      <span class="stat"
-        >Success <b>{pct1(r.attainment.success_rate)}</b>
-        <small>/ target {pct1(r.attainment.success_target)}</small></span
-      >
-      <span class="stat"
-        >Error budget
-        <b class={r.attainment.budget_remaining < 0 ? 'over' : ''}
-          >{pct1(Math.max(0, r.attainment.budget_remaining))}</b
-        >
-        <small>left</small></span
-      >
+      <span class="stat">
+        Success <b>{pct1(r.attainment.success_rate)}</b>
+        <small>/ target {pct1(r.attainment.success_target)}</small>
+      </span>
+      <span class="stat">
+        Error budget
+        <b class={r.attainment.budget_remaining < 0 ? 'over' : ''}>
+          {pct1(Math.max(0, r.attainment.budget_remaining))}
+        </b>
+        <small>left</small>
+      </span>
       {#if r.slo.latency_target_ms > 0}
-        <span class="stat"
-          >Latency
+        <span class="stat">
+          Latency
           <b class={r.attainment.latency_met ? '' : 'over'}>{r.attainment.avg_latency_ms} ms</b>
-          <small>/ ≤ {r.slo.latency_target_ms} ms</small></span
-        >
+          <small>/ ≤ {r.slo.latency_target_ms} ms</small>
+        </span>
       {/if}
-      <span class="stat muted"
-        ><Icon name="diagram" />
+      <span class="stat muted">
+        <Icon name="diagram" />
         {r.attainment.decisions} decisions
-        <small
-          >{r.attainment.window_days > 0
-            ? `· last ${r.attainment.window_days}d`
-            : '· all-time'}</small
-        ></span
-      >
+        <small>
+          {r.attainment.window_days > 0 ? `· last ${r.attainment.window_days}d` : '· all-time'}
+        </small>
+      </span>
     </div>
     <div
       class="budget-bar"
@@ -146,28 +144,22 @@
     </div>
   {:else}
     <div class="slo-form">
-      <label
-        >Success target %
-        <input type="number" min="0" max="100" step="0.1" bind:value={targetPct} /></label
-      >
-      <label
-        >Latency target ms
-        <input type="number" min="0" bind:value={latencyMs} placeholder="0 = none" /></label
-      >
-      <label
-        >Rolling window (days)
-        <input
-          type="number"
-          min="0"
-          max="90"
-          bind:value={windowDays}
-          placeholder="0 = all-time"
-        /></label
-      >
+      <label>
+        Success target %
+        <input type="number" min="0" max="100" step="0.1" bind:value={targetPct} />
+      </label>
+      <label>
+        Latency target ms
+        <input type="number" min="0" bind:value={latencyMs} placeholder="0 = none" />
+      </label>
+      <label>
+        Rolling window (days)
+        <input type="number" min="0" max="90" bind:value={windowDays} placeholder="0 = all-time" />
+      </label>
       <button onclick={save} disabled={busy || !valid}>{busy ? 'Saving…' : 'Set objective'}</button>
-      {#if editing}<button class="link" onclick={() => (editing = false)} disabled={busy}
-          >Cancel</button
-        >{/if}
+      {#if editing}<button class="link" onclick={() => (editing = false)} disabled={busy}>
+          Cancel
+        </button>{/if}
     </div>
   {/if}
 </div>

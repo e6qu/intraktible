@@ -3,11 +3,11 @@
      dependency-pinned manifests with install → upgrade → rollback → retire. -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import EmptyState from '$lib/EmptyState.svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
-  import Badge from '$lib/Badge.svelte';
-  import RelativeTime from '$lib/RelativeTime.svelte';
-  import { definePack, listPacks, packAction, retirePack, ApiError, type PackView } from '$lib/api';
+  import EmptyState from '#lib/EmptyState.svelte';
+  import Skeleton from '#lib/Skeleton.svelte';
+  import Badge from '#lib/Badge.svelte';
+  import RelativeTime from '#lib/RelativeTime.svelte';
+  import { definePack, listPacks, packAction, retirePack, ApiError, type PackView } from '#lib/api';
 
   const key = '';
 
@@ -169,25 +169,33 @@
                   <button
                     class="text-btn"
                     disabled={!!busy}
-                    onclick={() => void act(pack, 'install')}>Install</button
+                    onclick={() => void act(pack, 'install')}
                   >
+                    Install
+                  </button>
                 {/if}
                 {#if pack.installed > 0}
                   <button
                     class="text-btn"
                     disabled={!!busy}
-                    onclick={() => void act(pack, 'upgrade')}>Upgrade</button
+                    onclick={() => void act(pack, 'upgrade')}
                   >
+                    Upgrade
+                  </button>
                   <button
                     class="text-btn"
                     disabled={!!busy}
-                    onclick={() => void act(pack, 'rollback')}>Roll back</button
+                    onclick={() => void act(pack, 'rollback')}
                   >
+                    Roll back
+                  </button>
                   <button
                     class="text-btn danger-btn"
                     disabled={!!busy}
-                    onclick={() => void retire(pack)}>Retire</button
+                    onclick={() => void retire(pack)}
                   >
+                    Retire
+                  </button>
                 {/if}
               </div>
             </li>
@@ -205,12 +213,12 @@
         <h3>Define a solution pack</h3>
         <label>Name<input bind:value={name} placeholder="credit" /></label>
         <label>Title<input bind:value={title} placeholder="Credit origination pack" /></label>
-        <label
-          >Description<input
+        <label>
+          Description<input
             bind:value={description}
             placeholder="Complete credit origination journey."
-          /></label
-        >
+          />
+        </label>
         <label>Signature<input bind:value={signature} placeholder="sig" /></label>
         <label>Bundled flow id<input bind:value={flowID} placeholder="credit-stp" /></label>
         <button disabled={busy === 'define'}>Define version</button>

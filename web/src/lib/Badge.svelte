@@ -2,12 +2,12 @@
 <!--
   Shared status pill. One badge style across the app (decision/case status,
   disposition, MRM coverage, key lifecycle) so the same state reads with the same
-  colour everywhere — see $lib/badge for the value→tone maps. Pass a tone + the label
+  colour everywhere — see #lib/badge for the value→tone maps. Pass a tone + the label
   as children: <Badge tone={statusTone(d.status)}>{d.status}</Badge>.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import type { Tone } from '$lib/badge';
+  import type { Tone } from '#lib/badge';
 
   let {
     tone = 'neutral',

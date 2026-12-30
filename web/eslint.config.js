@@ -42,7 +42,19 @@ export default defineConfig(
       '@typescript-eslint/no-unused-vars': [
         'error',
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' }
-      ]
+      ],
+      // Every in-app href and goto() goes through appHref (src/lib/paths.ts), which
+      // calls SvelteKit's resolve() and also passes API, docs and external URLs
+      // through untouched. The rule only recognises a direct resolve() call.
+      'svelte/no-navigation-without-resolve': 'off',
+      // The rule flags every `new Map/Set/URLSearchParams` in a component. Here they
+      // are scratch values that never reach the template, or copies assigned back to
+      // `$state` whole, so a reactive collection would add tracking nobody reads.
+      'svelte/prefer-svelte-reactivity': 'off',
+      // `{' '}` keeps a significant space next to a tag and `{'{'}` writes a literal
+      // brace; the formatter would otherwise drop the first and the compiler rejects
+      // the second.
+      'svelte/no-useless-mustaches': 'off'
     }
   },
   {

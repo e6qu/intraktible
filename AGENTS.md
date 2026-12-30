@@ -88,6 +88,12 @@ items deliberately left undone so they aren't "finished" by mistake).
   tool, service, or container-image dependency, tell the user what is proposed, why it is needed,
   who owns it, its license and security implications, and the in-repo alternative. Do not change
   dependencies until that announcement has been made.
+- **Dependency cooldown**: a Go module, Go tool, npm package, GitHub Action, or container image
+  is adopted only once it has been public for 72 hours, and every one is pinned to an exact
+  version. `make cooldown` and `make image-pins` enforce it; CI runs the cooldown before any
+  job installs anything. The only exception is an entry in `.dependency-cooldown.json` naming
+  a HIGH or CRITICAL advisory that the version fixes
+  ([docs/CONVENTIONS.md](docs/CONVENTIONS.md#dependency-cooldown)).
 - **One open PR at a time**: never keep more than one pull request open on this repo. Land (or
   close) the current PR before opening the next.
 - **Remote state is authoritative**: before editing or pushing, fetch the freshest `origin/main` and

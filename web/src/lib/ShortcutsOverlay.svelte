@@ -5,12 +5,12 @@
      held (so they never fight ⌘K or text entry). -->
 <script lang="ts">
   import { goto } from '$app/navigation';
-  import { theme, setTheme } from '$lib/theme';
-  import { shortcutsOpen, closeShortcuts, GO_NAV } from '$lib/shortcuts';
-  import { appHref } from '$lib/paths';
-  import { isAdminOnlyRoute } from '$lib/persona';
-  import { user } from '$lib/session';
-  import { roleAtLeast } from '$lib/roles';
+  import { theme, setTheme } from '#lib/theme';
+  import { shortcutsOpen, closeShortcuts, GO_NAV } from '#lib/shortcuts';
+  import { appHref } from '#lib/paths';
+  import { isAdminOnlyRoute } from '#lib/persona';
+  import { user } from '#lib/session';
+  import { roleAtLeast } from '#lib/roles';
 
   // Drop g-nav targets the signed-in role can't use (e.g. audit for a non-admin), so
   // a shortcut never lands on a restricted dead-end — matches the gated nav/palette.

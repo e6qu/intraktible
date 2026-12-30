@@ -2,25 +2,24 @@
 <script lang="ts">
   import { goto, afterNavigate } from '$app/navigation';
   import { onMount } from 'svelte';
-  import { page } from '$app/stores';
-  import { get } from 'svelte/store';
-  import Icon from '$lib/Icon.svelte';
-  import EmptyState from '$lib/EmptyState.svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
-  import RelativeTime from '$lib/RelativeTime.svelte';
+  import { page } from '$app/state';
+  import Icon from '#lib/Icon.svelte';
+  import EmptyState from '#lib/EmptyState.svelte';
+  import Skeleton from '#lib/Skeleton.svelte';
+  import RelativeTime from '#lib/RelativeTime.svelte';
   import {
     listDecisionsPage,
     type Decision,
     type DecisionStatus,
     type Environment,
     type Variant
-  } from '$lib/api';
-  import { resolvePersona, personaConfig, personaLens, type DecisionColumn } from '$lib/persona';
-  import { appHref } from '$lib/paths';
-  import { withOffset } from '$lib/paging';
-  import { toast } from '$lib/toast';
-  import Badge from '$lib/Badge.svelte';
-  import { statusTone, dispositionTone } from '$lib/badge';
+  } from '#lib/api';
+  import { resolvePersona, personaConfig, personaLens, type DecisionColumn } from '#lib/persona';
+  import { appHref } from '#lib/paths';
+  import { withOffset } from '#lib/paging';
+  import { toast } from '#lib/toast';
+  import Badge from '#lib/Badge.svelte';
+  import { statusTone, dispositionTone } from '#lib/badge';
 
   // API calls authenticate via the session cookie (empty key → no X-Api-Key).
   const key = '';
@@ -173,7 +172,7 @@
     if (fQuery.trim()) p.set('q', fQuery.trim());
     if (offset) p.set('offset', String(offset));
     const qs = p.toString();
-    goto(qs ? `?${qs}` : get(page).url.pathname, { keepFocus: true, noScroll: true });
+    goto(qs ? `?${qs}` : page.url.pathname, { reset: false });
   }
   function go(delta: number) {
     if (loading) return; // a double-click while a page is in flight would overshoot
@@ -182,8 +181,8 @@
     offset = next;
     // Page within the applied (URL) filter: rewrite only the offset param, so
     // draft filter edits stay un-applied until Apply is pressed.
-    const qs = withOffset(get(page).url.searchParams, offset);
-    goto(qs ? `?${qs}` : get(page).url.pathname, { keepFocus: true, noScroll: true });
+    const qs = withOffset(page.url.searchParams, offset);
+    goto(qs ? `?${qs}` : page.url.pathname, { reset: false });
   }
   function absTime(iso: string): string {
     const d = new Date(iso);
@@ -204,7 +203,7 @@
     total === 0 && noFilters ? DEFAULT_EMPTY_HINT : (lens.empty?.hint ?? NO_MATCH_HINT)
   );
   function hydrateFromURL(): void {
-    const sp = get(page).url.searchParams;
+    const sp = page.url.searchParams;
     // The persona lens only seeds a pristine URL (no filter params). Once any filter
     // is in the URL, an absent param means "explicitly cleared", not "use the default".
     const pristine = !['flow', 'env', 'status', 'variant', 'q'].some((k) => sp.has(k));
@@ -238,9 +237,9 @@
       <h1>{heading}</h1>
       <p class="subtitle">
         Every determination the engine recorded — replayable, node by node.
-        {#if !loading && total > 0}<span class="count-pill"
-            >{total} match{total === 1 ? '' : 'es'}</span
-          >{/if}
+        {#if !loading && total > 0}<span class="count-pill">
+            {total} match{total === 1 ? '' : 'es'}
+          </span>{/if}
       </p>
     </div>
     <div class="head-actions">
@@ -258,20 +257,20 @@
       applyFilters();
     }}
   >
-    <label
-      >Flow <input bind:value={fFlow} placeholder="slug" aria-label="filter by flow slug" /></label
-    >
-    <label
-      >Env
+    <label>
+      Flow <input bind:value={fFlow} placeholder="slug" aria-label="filter by flow slug" />
+    </label>
+    <label>
+      Env
       <select bind:value={fEnv} aria-label="filter by environment">
         <option value="">any</option>
         <option value="sandbox">sandbox</option>
         <option value="staging">staging</option>
         <option value="production">production</option>
-      </select></label
-    >
-    <label
-      >Status
+      </select>
+    </label>
+    <label>
+      Status
       <select bind:value={fStatus} aria-label="filter by status">
         <option value="">any</option>
         <option value="completed">completed</option>
@@ -280,23 +279,23 @@
         <option value="running">running</option>
         <option value="retrying">retrying</option>
         <option value="abandoned">abandoned</option>
-      </select></label
-    >
-    <label
-      >Variant
+      </select>
+    </label>
+    <label>
+      Variant
       <select bind:value={fVariant} aria-label="filter by variant">
         <option value="">any</option>
         <option value="champion">champion</option>
         <option value="challenger">challenger</option>
-      </select></label
-    >
-    <label
-      >Search <input
+      </select>
+    </label>
+    <label>
+      Search <input
         bind:value={fQuery}
         placeholder="ID, business ref, correlation, entity"
         aria-label="search decisions"
-      /></label
-    >
+      />
+    </label>
     <button type="submit" disabled={loading}><Icon name="search" size={14} /> Apply</button>
   </form>
 
@@ -315,9 +314,11 @@
       <table>
         <thead>
           <tr>
-            {#each columns as col (col)}<th class:num={col === 'version' || col === 'duration'}
-                >{columnLabel(col)}</th
-              >{/each}
+            {#each columns as col (col)}<th
+                class={{ num: col === 'version' || col === 'duration' }}
+              >
+                {columnLabel(col)}
+              </th>{/each}
           </tr>
         </thead>
         <tbody>
@@ -328,9 +329,9 @@
                   <td><Badge tone={statusTone(d.status)}>{d.status}</Badge></td>
                 {:else if col === 'disposition'}
                   <td>
-                    {#if d.disposition}<Badge tone={dispositionTone(d.disposition)}
-                        >{d.disposition}</Badge
-                      >{:else}<span class="muted">—</span>{/if}
+                    {#if d.disposition}<Badge tone={dispositionTone(d.disposition)}>
+                        {d.disposition}
+                      </Badge>{:else}<span class="muted">—</span>{/if}
                   </td>
                 {:else if col === 'flow'}
                   <td><a href={appHref(`/decisions/${d.decision_id}`)}>{d.slug}</a></td>
@@ -343,9 +344,9 @@
                 {:else if col === 'duration'}
                   <td class="num">{d.duration_ms != null ? `${d.duration_ms} ms` : '—'}</td>
                 {:else if col === 'when'}
-                  <td class="muted" title={absTime(d.started_at)}
-                    ><RelativeTime value={d.started_at} /></td
-                  >
+                  <td class="muted" title={absTime(d.started_at)}>
+                    <RelativeTime value={d.started_at} />
+                  </td>
                 {/if}
               {/each}
             </tr>

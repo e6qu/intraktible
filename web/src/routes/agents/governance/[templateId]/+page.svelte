@@ -1,13 +1,13 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-  import { page } from '$app/stores';
-  import Breadcrumb from '$lib/Breadcrumb.svelte';
-  import Badge from '$lib/Badge.svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
-  import RelativeTime from '$lib/RelativeTime.svelte';
-  import { roleAtLeast } from '$lib/roles';
-  import { user } from '$lib/session';
-  import { toast } from '$lib/toast';
+  import { page } from '$app/state';
+  import Breadcrumb from '#lib/Breadcrumb.svelte';
+  import Badge from '#lib/Badge.svelte';
+  import Skeleton from '#lib/Skeleton.svelte';
+  import RelativeTime from '#lib/RelativeTime.svelte';
+  import { roleAtLeast } from '#lib/roles';
+  import { user } from '#lib/session';
+  import { toast } from '#lib/toast';
   import {
     getAgentTemplate,
     listAgentReleases,
@@ -35,10 +35,10 @@
     type AgentTrialAdjudication,
     type AgentReleaseSpec,
     type Environment
-  } from '$lib/api';
+  } from '#lib/api';
 
   const key = '';
-  const templateID = $derived($page.params.templateId ?? '');
+  const templateID = $derived(page.params.templateId ?? '');
   let template = $state<AgentTemplate | null>(null);
   let releases = $state<AgentRelease[]>([]);
   let suites = $state<AgentEvalSuite[]>([]);
@@ -406,12 +406,9 @@
           {/each}
         </select>
       </label>
-      <label
-        >Assigned reviewer <input
-          bind:value={reviewer}
-          placeholder="checker actor (optional)"
-        /></label
-      >
+      <label>
+        Assigned reviewer <input bind:value={reviewer} placeholder="checker actor (optional)" />
+      </label>
       <button
         onclick={() => (releaseOpen = !releaseOpen)}
         disabled={!roleAtLeast($user?.role, 'editor')}
@@ -437,15 +434,15 @@
         </div>
         <textarea bind:value={specJSON} rows="24" aria-label="release specification JSON"
         ></textarea>
-        <button disabled={busy === 'release'}
-          >{busy === 'release' ? 'Creating…' : 'Create draft release'}</button
-        >
+        <button disabled={busy === 'release'}>
+          {busy === 'release' ? 'Creating…' : 'Create draft release'}
+        </button>
       </form>
     {/if}
 
     <h2>Release history</h2>
     {#each releases as release (release.release)}
-      {@const deployed = binding(release.release)}
+      {const deployed = $derived(binding(release.release))}
       <article class="release">
         <div class="release-head">
           <div>
@@ -460,11 +457,13 @@
                   ? 'danger'
                   : release.status === 'review_requested'
                     ? 'warn'
-                    : 'neutral'}>{release.status.replace('_', ' ')}</Badge
+                    : 'neutral'}
             >
-            {#if deployed}<Badge tone={deployed.status === 'active' ? 'ok' : 'warn'}
-                >{deployed.environment} · {deployed.status}</Badge
-              >{/if}
+              {release.status.replace('_', ' ')}
+            </Badge>
+            {#if deployed}<Badge tone={deployed.status === 'active' ? 'ok' : 'warn'}>
+                {deployed.environment} · {deployed.status}
+              </Badge>{/if}
           </div>
         </div>
         <div class="facts">
@@ -488,34 +487,33 @@
           <div class="review">
             <strong>Review evidence</strong>
             {#if release.review.expired_at}
-              <span class="err"
-                >Expired <RelativeTime value={release.review.expired_at} />. Fresh evaluation
-                evidence and a new review request are required.</span
-              >
+              <span class="err">
+                Expired <RelativeTime value={release.review.expired_at} />. Fresh evaluation
+                evidence and a new review request are required.
+              </span>
             {:else}
-              <span
-                >{release.review.campaign_ids.length} campaign(s) · expires <RelativeTime
+              <span>
+                {release.review.campaign_ids.length} campaign(s) · expires <RelativeTime
                   value={release.review.expires_at}
-                /></span
-              >
+                />
+              </span>
             {/if}
-            {#if release.review.reviewed_by}<span
-                >{release.review.decision} by {release.review.reviewed_by}: {release.review
-                  .reason}</span
-              >{/if}
+            {#if release.review.reviewed_by}<span>
+                {release.review.decision} by {release.review.reviewed_by}: {release.review.reason}
+              </span>{/if}
           </div>
         {/if}
         {#each campaignForRelease(release.release) as campaign (campaign.campaign_id)}
-          {@const assessment = campaign.assessment ?? campaign}
+          {const assessment = $derived(campaign.assessment ?? campaign)}
           <details class="campaign">
             <summary>
               <span>
                 Evaluation {campaign.suite_id}@{campaign.suite_version} ·
                 {assessment.passed}/{assessment.total} effective trials
               </span>
-              <Badge tone={assessment.blocking ? 'danger' : 'ok'}
-                >{assessment.blocking ? 'blocking' : 'passing'}</Badge
-              >
+              <Badge tone={assessment.blocking ? 'danger' : 'ok'}>
+                {assessment.blocking ? 'blocking' : 'passing'}
+              </Badge>
             </summary>
             <p class="muted">
               Original provider evidence: {campaign.passed}/{campaign.total}. Effective pass rate
@@ -525,26 +523,28 @@
               judgment over the immutable output hash; it never rewrites the trial.
             </p>
             <div class="actions">
-              <button onclick={() => exportCampaign(campaign, 'json')} disabled={busy !== ''}
-                >Export reproducible JSON</button
-              >
-              <button onclick={() => exportCampaign(campaign, 'csv')} disabled={busy !== ''}
-                >Export trial CSV</button
-              >
+              <button onclick={() => exportCampaign(campaign, 'json')} disabled={busy !== ''}>
+                Export reproducible JSON
+              </button>
+              <button onclick={() => exportCampaign(campaign, 'csv')} disabled={busy !== ''}>
+                Export trial CSV
+              </button>
             </div>
             <div class="trial-list">
               {#each campaign.trials as trial (`${trial.case_id}-${trial.trial}`)}
-                {@const adjudication = adjudicationFor(campaign, trial.case_id, trial.trial)}
+                {const adjudication = $derived(
+                  adjudicationFor(campaign, trial.case_id, trial.trial)
+                )}
                 <div class="trial">
                   <span>
                     <code>{trial.case_id}/{trial.trial}</code>
-                    <Badge tone={trial.passed ? 'ok' : 'danger'}
-                      >original {trial.status.replaceAll('_', ' ')}</Badge
-                    >
+                    <Badge tone={trial.passed ? 'ok' : 'danger'}>
+                      original {trial.status.replaceAll('_', ' ')}
+                    </Badge>
                     {#if adjudication}
-                      <Badge tone={adjudication.passed ? 'ok' : 'danger'}
-                        >adjudicated {adjudication.passed ? 'pass' : 'fail'}</Badge
-                      >
+                      <Badge tone={adjudication.passed ? 'ok' : 'danger'}>
+                        adjudicated {adjudication.passed ? 'pass' : 'fail'}
+                      </Badge>
                     {/if}
                   </span>
                   <small>
@@ -562,9 +562,9 @@
                         · ${(trial.grade.cost_usd ?? 0).toFixed(4)}
                       {/if}
                       · evidence
-                      <code title={trial.grade.grader_hash}
-                        >{trial.grade.grader_hash.slice(0, 12)}…</code
-                      >
+                      <code title={trial.grade.grader_hash}>
+                        {trial.grade.grader_hash.slice(0, 12)}…
+                      </code>
                     </small>
                   {/if}
                   {#if adjudication}
@@ -577,13 +577,15 @@
                       <button
                         onclick={() => adjudicate(campaign, trial, true)}
                         disabled={busy !== '' || !roleAtLeast($user?.role, 'approver')}
-                        >Adjudicate pass</button
                       >
+                        Adjudicate pass
+                      </button>
                       <button
                         onclick={() => adjudicate(campaign, trial, false)}
                         disabled={busy !== '' || !roleAtLeast($user?.role, 'approver')}
-                        >Adjudicate fail</button
                       >
+                        Adjudicate fail
+                      </button>
                     </span>
                   {/if}
                 </div>
@@ -596,15 +598,17 @@
             <button
               onclick={() => pause(deployed)}
               disabled={busy !== '' || !roleAtLeast($user?.role, 'approver')}
-              >Pause deployment</button
             >
+              Pause deployment
+            </button>
           {/if}
           {#if deployed?.status === 'paused'}
             <button
               onclick={() => resume(deployed)}
               disabled={busy !== '' || !roleAtLeast($user?.role, 'approver')}
-              >Resume after incident resolution</button
             >
+              Resume after incident resolution
+            </button>
           {/if}
           {#if release.status === 'draft' || release.status === 'evaluated'}
             <button
@@ -625,42 +629,49 @@
           {#if release.status === 'review_requested'}
             <button
               onclick={() => decide(release, 'approve')}
-              disabled={busy !== '' || !roleAtLeast($user?.role, 'approver')}>Approve</button
+              disabled={busy !== '' || !roleAtLeast($user?.role, 'approver')}
             >
+              Approve
+            </button>
             <button
               class="danger"
               onclick={() => decide(release, 'reject')}
-              disabled={busy !== '' || !roleAtLeast($user?.role, 'approver')}>Reject</button
+              disabled={busy !== '' || !roleAtLeast($user?.role, 'approver')}
             >
+              Reject
+            </button>
           {/if}
           {#if release.status !== 'retired' && (!deployed || deployed.status === 'paused')}
             <button
               class="danger"
               onclick={() => retire(release)}
-              disabled={busy !== '' || !roleAtLeast($user?.role, 'approver')}>Retire release</button
+              disabled={busy !== '' || !roleAtLeast($user?.role, 'approver')}
             >
+              Retire release
+            </button>
           {/if}
         </div>
         {#if release.status === 'approved' && !deployed}
           <div class="deploy">
-            <label
-              >Environment <select bind:value={environment}
-                ><option>sandbox</option><option>staging</option><option>production</option></select
-              ></label
-            >
+            <label>
+              Environment <select bind:value={environment}>
+                <option>sandbox</option><option>staging</option><option>production</option>
+              </select>
+            </label>
             <label>Activate at <input type="datetime-local" bind:value={activateAt} /></label>
             <label>Expire at <input type="datetime-local" bind:value={expiresAt} /></label>
-            <label class="reason"
-              >Reason <input
+            <label class="reason">
+              Reason <input
                 bind:value={deployReason}
                 placeholder="Why this exact release belongs here"
-              /></label
-            >
+              />
+            </label>
             <button
               onclick={() => deploy(release)}
               disabled={busy !== '' || !roleAtLeast($user?.role, 'approver')}
-              >Deploy exact release</button
             >
+              Deploy exact release
+            </button>
           </div>
         {/if}
       </article>
@@ -699,8 +710,9 @@
           <button
             onclick={compare}
             disabled={busy !== '' || baselineCampaignID === challengerCampaignID}
-            >Compare exact campaigns</button
           >
+            Compare exact campaigns
+          </button>
         </div>
         {#if comparison}
           <div class="facts">

@@ -1,13 +1,13 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import EmptyState from '$lib/EmptyState.svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
-  import SloCard from '$lib/SloCard.svelte';
-  import Badge from '$lib/Badge.svelte';
-  import { compact } from '$lib/dashboard';
-  import { statusTone } from '$lib/badge';
-  import { appHref } from '$lib/paths';
+  import EmptyState from '#lib/EmptyState.svelte';
+  import Skeleton from '#lib/Skeleton.svelte';
+  import SloCard from '#lib/SloCard.svelte';
+  import Badge from '#lib/Badge.svelte';
+  import { compact } from '#lib/dashboard';
+  import { statusTone } from '#lib/badge';
+  import { appHref } from '#lib/paths';
   import {
     listFlows,
     getRunSummary,
@@ -17,7 +17,7 @@
     type RunSummary,
     type DecisionExecutionSummary,
     type SLOResponse
-  } from '$lib/api';
+  } from '#lib/api';
 
   // API calls authenticate via the session cookie (empty key -> no X-Api-Key header).
   const key = '';
@@ -93,9 +93,9 @@
         <span class="stat">Suspended <b>{compact(decisionSummary.suspended)}</b></span>
         <span class="stat">Failed <b>{compact(decisionSummary.failed)}</b></span>
         <span class="stat danger">Abandoned <b>{compact(decisionSummary.abandoned)}</b></span>
-        <span class="stat"
-          >Recovery attempts <b>{compact(decisionSummary.recovery_attempts)}</b></span
-        >
+        <span class="stat">
+          Recovery attempts <b>{compact(decisionSummary.recovery_attempts)}</b>
+        </span>
       </div>
       {#if decisionSummary.attention.length > 0}
         <ul class="attention" data-testid="decision-execution-attention">

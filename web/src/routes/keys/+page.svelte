@@ -3,15 +3,15 @@
      API (no UI-only backdoor). A created/rotated secret is revealed exactly once. -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import Icon from '$lib/Icon.svelte';
-  import EmptyState from '$lib/EmptyState.svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
-  import RelativeTime from '$lib/RelativeTime.svelte';
-  import Badge from '$lib/Badge.svelte';
-  import CodeSnippet from '$lib/CodeSnippet.svelte';
-  import { lifecycleTone } from '$lib/badge';
-  import { user } from '$lib/session';
-  import { copyText } from '$lib/clipboard';
+  import Icon from '#lib/Icon.svelte';
+  import EmptyState from '#lib/EmptyState.svelte';
+  import Skeleton from '#lib/Skeleton.svelte';
+  import RelativeTime from '#lib/RelativeTime.svelte';
+  import Badge from '#lib/Badge.svelte';
+  import CodeSnippet from '#lib/CodeSnippet.svelte';
+  import { lifecycleTone } from '#lib/badge';
+  import { user } from '#lib/session';
+  import { copyText } from '#lib/clipboard';
   import {
     listApiKeys,
     createApiKey,
@@ -24,7 +24,7 @@
     type Role,
     type Scope,
     type CreateApiKeyRequest
-  } from '$lib/api';
+  } from '#lib/api';
 
   // Authenticates via the session cookie (empty key → no X-Api-Key header).
   // ROLES/SCOPES are the generated (Go-sourced) option lists — no hand-duplication.
@@ -191,45 +191,42 @@
       }}
     >
       <div class="row">
-        <label
-          >Name (required) <input
+        <label>
+          Name (required) <input
             bind:value={name}
             placeholder="ci-pipeline"
             aria-label="key name"
             required
-          /></label
-        >
-        <label
-          >Actor <input
-            bind:value={actor}
-            placeholder="svc-ci"
-            aria-label="key actor"
-            required
-          /></label
-        >
-        <label
-          >Role
+          />
+        </label>
+        <label>
+          Actor <input bind:value={actor} placeholder="svc-ci" aria-label="key actor" required />
+        </label>
+        <label>
+          Role
           <select bind:value={role} aria-label="key role">
             {#each ROLES as r (r)}<option value={r}>{r}</option>{/each}
-          </select></label
-        >
-        <label
-          >Scope
+          </select>
+        </label>
+        <label>
+          Scope
           <select bind:value={scope} aria-label="key scope">
             {#each SCOPES as s (s)}<option value={s}>{s === '*' ? '* (any env)' : s}</option>{/each}
-          </select></label
-        >
-        <label
-          >Expires (optional)
-          <input type="date" bind:value={expires} aria-label="key expiry" /></label
-        >
+          </select>
+        </label>
+        <label>
+          Expires (optional)
+          <input type="date" bind:value={expires} aria-label="key expiry" />
+        </label>
         <button
           type="submit"
           disabled={busy || !name.trim() || !actor.trim()}
           title={!name.trim() || !actor.trim()
             ? 'A key needs a name and an owner (actor)'
-            : undefined}>{busy ? 'Creating…' : 'Create key'}</button
+            : undefined}
         >
+          {busy ? 'Creating…' : 'Create key'}
+        </button>
       </div>
     </form>
   {/if}
@@ -273,14 +270,14 @@
     <div class="table-wrap">
       <table>
         <thead>
-          <tr
-            ><th>Name</th><th>Actor</th><th>Role</th><th>Scope</th><th>Created</th><th>Status</th
-            ><th></th></tr
-          >
+          <tr>
+            <th>Name</th><th>Actor</th><th>Role</th><th>Scope</th><th>Created</th><th>Status</th><th
+            ></th>
+          </tr>
         </thead>
         <tbody>
           {#each keys as k (k.id)}
-            <tr class:revoked={status(k) !== 'active'}>
+            <tr class={{ revoked: status(k) !== 'active' }}>
               <td>{k.name}</td>
               <td class="mono">{k.identity.actor}</td>
               <td>{k.role}</td>
@@ -290,14 +287,16 @@
               <td>
                 <div class="actions">
                   {#if status(k) === 'active'}
-                    <button class="link" onclick={() => rotate(k.id)} disabled={mutating !== null}
-                      >Rotate</button
-                    >
+                    <button class="link" onclick={() => rotate(k.id)} disabled={mutating !== null}>
+                      Rotate
+                    </button>
                     <button
                       class="link danger"
                       onclick={() => revoke(k.id)}
-                      disabled={mutating !== null}>Revoke</button
+                      disabled={mutating !== null}
                     >
+                      Revoke
+                    </button>
                   {:else}
                     <span class="muted">—</span>
                   {/if}

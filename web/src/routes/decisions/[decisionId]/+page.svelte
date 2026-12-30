@@ -1,11 +1,11 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-  import { page } from '$app/stores';
-  import Icon from '$lib/Icon.svelte';
-  import Copyable from '$lib/Copyable.svelte';
-  import Breadcrumb from '$lib/Breadcrumb.svelte';
-  import CommentThread from '$lib/CommentThread.svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
+  import { page } from '$app/state';
+  import Icon from '#lib/Icon.svelte';
+  import Copyable from '#lib/Copyable.svelte';
+  import Breadcrumb from '#lib/Breadcrumb.svelte';
+  import CommentThread from '#lib/CommentThread.svelte';
+  import Skeleton from '#lib/Skeleton.svelte';
   import {
     getDecision,
     exportDecision,
@@ -32,20 +32,20 @@
     type Contest,
     type BusinessOutcome,
     type OutcomeKind
-  } from '$lib/api';
-  import { toast } from '$lib/toast';
-  import { appHref } from '$lib/paths';
-  import { user } from '$lib/session';
-  import { roleAtLeast } from '$lib/roles';
-  import Badge from '$lib/Badge.svelte';
-  import { statusTone, dispositionTone } from '$lib/badge';
-  import { nodeAccent } from '$lib/nodevis';
-  import Hint from '$lib/Hint.svelte';
+  } from '#lib/api';
+  import { toast } from '#lib/toast';
+  import { appHref } from '#lib/paths';
+  import { user } from '#lib/session';
+  import { roleAtLeast } from '#lib/roles';
+  import Badge from '#lib/Badge.svelte';
+  import { statusTone, dispositionTone } from '#lib/badge';
+  import { nodeAccent } from '#lib/nodevis';
+  import Hint from '#lib/Hint.svelte';
 
   // API calls authenticate via the session cookie (empty key → no X-Api-Key).
   const key = '';
   // Derive from the route param so navigating between sibling decisions reloads.
-  const id = $derived($page.params.decisionId ?? '');
+  const id = $derived(page.params.decisionId ?? '');
   let d = $state<Decision | null>(null);
   let error = $state('');
   // A missing decision (real 404) gets the "stale link" copy; any other failure
@@ -449,7 +449,7 @@
     {/if}
 
     {#if d.status === 'suspended'}
-      {@const cannotResume = resuming || !roleAtLeast($user?.role, 'operator')}
+      {const cannotResume = $derived(resuming || !roleAtLeast($user?.role, 'operator'))}
       <div class="resume" data-testid="resume-panel">
         <div class="resume-body">
           <b><Icon name="manual_review" size={16} /> Paused for human review</b>
@@ -466,9 +466,9 @@
         >
           <button disabled={cannotResume} onclick={() => resume('approve')}>Approve</button>
           <button disabled={cannotResume} onclick={() => resume('decline')}>Decline</button>
-          <button class="ghost" disabled={cannotResume} onclick={() => resume('refer')}
-            >Refer</button
-          >
+          <button class="ghost" disabled={cannotResume} onclick={() => resume('refer')}>
+            Refer
+          </button>
         </div>
       </div>
     {/if}
@@ -507,9 +507,9 @@
       {#if d.experiment_id}
         <dt>experiment</dt>
         <dd>
-          <a href={appHref(`/experiments/${d.experiment_id}`)}
-            >{d.experiment_arm_name ?? d.experiment_arm} · cohort #{d.experiment_cohort} →</a
-          >
+          <a href={appHref(`/experiments/${d.experiment_id}`)}>
+            {d.experiment_arm_name ?? d.experiment_arm} · cohort #{d.experiment_cohort} →
+          </a>
         </dd>
       {/if}
       <dt>generation</dt>
@@ -535,9 +535,9 @@
       {#if d.policy_id}
         <dt>policy</dt>
         <dd>
-          <a href={appHref('/policies')}
-            >{d.policy_id}{d.policy_version ? ` v${d.policy_version}` : ''} →</a
-          >
+          <a href={appHref('/policies')}>
+            {d.policy_id}{d.policy_version ? ` v${d.policy_version}` : ''} →
+          </a>
         </dd>
       {/if}
       {#if d.case_id}
@@ -561,28 +561,28 @@
       </div>
       {#if outcomes.length}
         <table class="outcome-table">
-          <thead
-            ><tr
-              ><th>Metric</th><th>Current</th><th>Source</th><th>Label</th><th>Revision</th><th
-              ></th></tr
-            ></thead
-          >
+          <thead>
+            <tr>
+              <th>Metric</th><th>Current</th><th>Source</th><th>Label</th><th>Revision</th><th></th>
+            </tr>
+          </thead>
           <tbody>
             {#each outcomes as outcome (outcome.outcome_id)}
               <tr>
                 <td>{outcome.key}<small>{outcome.kind}</small></td>
                 <td>{outcome.current.value}</td>
-                <td
-                  >{outcome.current.source.system}<small>{outcome.current.source.record_id}</small
-                  ></td
-                >
+                <td>
+                  {outcome.current.source.system}<small>{outcome.current.source.record_id}</small>
+                </td>
                 <td>{outcome.current.label_version}</td>
                 <td>{outcome.current.revision} / {outcome.history.length}</td>
-                <td
-                  >{#if roleAtLeast($user?.role, 'operator')}<button
-                      onclick={() => editOutcome(outcome)}>Correct</button
-                    >{/if}</td
-                >
+                <td>
+                  {#if roleAtLeast($user?.role, 'operator')}<button
+                      onclick={() => editOutcome(outcome)}
+                    >
+                      Correct
+                    </button>{/if}
+                </td>
               </tr>
             {/each}
           </tbody>
@@ -596,69 +596,59 @@
             void submitOutcome();
           }}
         >
-          <strong
-            >{outcomeEditing
-              ? `Append correction to ${outcomeEditing.key}`
-              : 'Record observed fact'}</strong
-          >
+          <strong>
+            {outcomeEditing ? `Append correction to ${outcomeEditing.key}` : 'Record observed fact'}
+          </strong>
           {#if !outcomeEditing}
-            <label
-              ><span>Metric key</span><input
+            <label>
+              <span>Metric key</span><input
                 bind:value={outcomeKey}
                 required
                 placeholder="converted"
-              /></label
-            >
-            <label
-              ><span>Kind</span><select bind:value={outcomeKind}
-                ><option value="binary">binary</option><option value="continuous">continuous</option
-                ></select
-              ></label
-            >
+              />
+            </label>
+            <label>
+              <span>Kind</span><select bind:value={outcomeKind}>
+                <option value="binary">binary</option><option value="continuous">continuous</option>
+              </select>
+            </label>
           {/if}
-          <label
-            ><span>Value</span><input type="number" step="any" bind:value={outcomeValue} /></label
-          >
-          <label
-            ><span>Event time</span><input
-              type="datetime-local"
-              bind:value={outcomeTime}
-              required
-            /></label
-          >
-          <label
-            ><span>Observation window days</span><input
+          <label>
+            <span>Value</span><input type="number" step="any" bind:value={outcomeValue} />
+          </label>
+          <label>
+            <span>Event time</span><input type="datetime-local" bind:value={outcomeTime} required />
+          </label>
+          <label>
+            <span>Observation window days</span><input
               type="number"
               min="0"
               max="3650"
               bind:value={outcomeWindow}
-            /></label
-          >
-          <label
-            ><span>Source system</span><input
+            />
+          </label>
+          <label>
+            <span>Source system</span><input
               bind:value={outcomeSystem}
               required
               placeholder="loan-core"
-            /></label
-          >
+            />
+          </label>
           <label><span>Source record ID</span><input bind:value={outcomeRecord} required /></label>
           <label><span>Source lineage</span><input bind:value={outcomeLineage} /></label>
-          <label
-            ><span>Label version</span><input bind:value={outcomeLabelVersion} required /></label
-          >
-          {#if outcomeEditing}<label
-              ><span>Correction reason</span><input bind:value={outcomeReason} required /></label
-            >{/if}
+          <label>
+            <span>Label version</span><input bind:value={outcomeLabelVersion} required />
+          </label>
+          {#if outcomeEditing}<label>
+              <span>Correction reason</span><input bind:value={outcomeReason} required />
+            </label>{/if}
           <div class="outcome-actions">
-            <button class="primary" disabled={outcomeBusy}
-              >{outcomeBusy
-                ? 'Saving…'
-                : outcomeEditing
-                  ? 'Append correction'
-                  : 'Record outcome'}</button
-            >
-            {#if outcomeEditing}<button type="button" onclick={resetOutcomeForm}>Cancel</button
-              >{/if}
+            <button class="primary" disabled={outcomeBusy}>
+              {outcomeBusy ? 'Saving…' : outcomeEditing ? 'Append correction' : 'Record outcome'}
+            </button>
+            {#if outcomeEditing}<button type="button" onclick={resetOutcomeForm}>
+                Cancel
+              </button>{/if}
           </div>
         </form>
       {/if}
@@ -674,10 +664,10 @@
 
     <h2>
       Reason codes
-      <Hint label="Reason codes"
-        >The machine-readable reasons behind this outcome — emitted by reason nodes, a manual-review
-        step, or the policy. They make a decision explainable and auditable after the fact.</Hint
-      >
+      <Hint label="Reason codes">
+        The machine-readable reasons behind this outcome — emitted by reason nodes, a manual-review
+        step, or the policy. They make a decision explainable and auditable after the fact.
+      </Hint>
     </h2>
     {#if d.reason_codes && d.reason_codes.length}
       <ul class="reasons" data-testid="reason-codes">
@@ -694,24 +684,24 @@
           <Icon name="shield" />
           {explaining ? 'Generating…' : 'Decision explanation'}
         </button>
-        <span class="muted small"
-          >How this decision was made and the data subject's rights — to obtain human intervention,
+        <span class="muted small">
+          How this decision was made and the data subject's rights — to obtain human intervention,
           to contest the outcome, and to an explanation — as required by Article 22 of the European
           Union's General Data Protection Regulation (and Articles 22A to 22D of the UK Data (Use
-          and Access) Act 2025).</span
-        >
+          and Access) Act 2025).
+        </span>
       </div>
     {/if}
     {#if d.disposition === 'decline'}
       <h2>
         Adverse-action notice
-        <Hint label="Adverse action"
-          >A declined applicant must be served a notice under the US Equal Credit Opportunity Act
+        <Hint label="Adverse action">
+          A declined applicant must be served a notice under the US Equal Credit Opportunity Act
           (Regulation B) stating the specific principal reasons — and, if a consumer report was
           used, the Section 615 disclosures of the US Fair Credit Reporting Act. Recording the
           issuance is the durable proof — who served it, when, how, and the exact immutable document
-          with its integrity hash.</Hint
-        >
+          with its integrity hash.
+        </Hint>
       </h2>
       <div class="aa-row">
         <button
@@ -727,9 +717,9 @@
               : 'Download current preview'}
         </button>
         {#if issuance?.content_type}
-          <button class="notice-btn" onclick={() => downloadNotice(false)} disabled={notifying}
-            >Download current preview</button
-          >
+          <button class="notice-btn" onclick={() => downloadNotice(false)} disabled={notifying}>
+            Download current preview
+          </button>
         {/if}
         {#if regulatoryLoading}
           <span class="badge">checking issuance…</span>
@@ -802,12 +792,12 @@
 
       <h2>
         Human review
-        <Hint label="Human review"
-          >A decline reached with no person in the loop can be contested: a human reviewer upholds
-          or overturns it, with a stated rationale. This is the right to human intervention under
+        <Hint label="Human review">
+          A decline reached with no person in the loop can be contested: a human reviewer upholds or
+          overturns it, with a stated rationale. This is the right to human intervention under
           Article 22 of the EU General Data Protection Regulation, and the reconsideration record
-          under the US Equal Credit Opportunity Act — the original decision stays immutable.</Hint
-        >
+          under the US Equal Credit Opportunity Act — the original decision stays immutable.
+        </Hint>
       </h2>
       {#if regulatoryLoading}
         <p class="muted small">Checking contest and human-review records…</p>
@@ -817,9 +807,9 @@
         </p>
       {:else if contest}
         <p class="muted small">
-          <span class="badge {contest.resolved ? 'ok' : ''}"
-            >{contest.resolved ? 'contest resolved' : 'contest — awaiting review'}</span
-          >
+          <span class="badge {contest.resolved ? 'ok' : ''}">
+            {contest.resolved ? 'contest resolved' : 'contest — awaiting review'}
+          </span>
           Lodged via {contest.channel.replace('_', ' ')} on {contest.received_at?.slice(
             0,
             10
@@ -827,9 +817,9 @@
         </p>
       {:else if solelyAutomated && !review && canIssue}
         <div class="aa-issue">
-          <span class="muted small"
-            >Log a contest the subject lodged (a later review resolves it):</span
-          >
+          <span class="muted small">
+            Log a contest the subject lodged (a later review resolves it):
+          </span>
           <div class="aa-controls">
             <select bind:value={contestChannel} aria-label="contest channel">
               <option value="phone">phone</option>
@@ -887,8 +877,7 @@
             <textarea
               bind:value={reviewRationale}
               rows="2"
-              placeholder="Rationale — what the human reviewer weighed (required)"
-            ></textarea>
+              placeholder="Rationale — what the human reviewer weighed (required)"></textarea>
             <button class="notice-btn" onclick={submitReview} disabled={reviewing}>
               {reviewing ? 'Recording…' : 'Record human review'}
             </button>
@@ -902,11 +891,11 @@
     {#if d.disposition === 'decline' || d.disposition === 'refer'}
       <h2>
         What would change this?
-        <Hint label="Counterfactual"
-          >The smallest single-field change to the input that would flip this decision to a more
+        <Hint label="Counterfactual">
+          The smallest single-field change to the input that would flip this decision to a more
           favorable outcome — a counterfactual that complements the adverse-action reason codes
-          ("you'd be approved if…").</Hint
-        >
+          ("you'd be approved if…").
+        </Hint>
       </h2>
       {#if !cf}
         <button
@@ -926,9 +915,9 @@
               <span class="flip-field">{f.field}</span>
               <span class="flip-change">
                 {fmtNum(f.from)}
-                <span class="arrow" aria-hidden="true"
-                  >{f.direction === 'increase' ? '↑' : '↓'}</span
-                >
+                <span class="arrow" aria-hidden="true">
+                  {f.direction === 'increase' ? '↑' : '↓'}
+                </span>
                 <b>{fmtNum(f.to)}</b>
               </span>
               <Badge tone={dispositionTone(f.disposition)}>{f.disposition}</Badge>
@@ -948,11 +937,11 @@
 
     <h2>
       Effect evidence
-      <Hint label="Effect evidence"
-        >Every reached connector, agent, or model call records its stable logical identity, delivery
+      <Hint label="Effect evidence">
+        Every reached connector, agent, or model call records its stable logical identity, delivery
         guarantee, attempt, and outcome. “At least once” calls are never replayed after an
-        indeterminate crash; provider-idempotent calls reuse the same key.</Hint
-      >
+        indeterminate crash; provider-idempotent calls reuse the same key.
+      </Hint>
     </h2>
     {#if d.effects && d.effects.length}
       <ol class="effects" data-testid="effect-evidence">
@@ -966,7 +955,7 @@
             </div>
             <div class="effect-meta">
               <code>{deliveryLabel(effect.delivery)}</code>
-              <span class:danger={effect.delivery === 'at_least_once'}>
+              <span class={{ danger: effect.delivery === 'at_least_once' }}>
                 {effect.delivery === 'at_least_once'
                   ? 'manual reconciliation if outcome is indeterminate'
                   : 'automatic recovery supported'}
@@ -983,10 +972,10 @@
 
     <h2>
       Node trace
-      <Hint label="Node trace"
-        >The node-by-node path the engine walked for this decision: each step is a node, its output,
-        and (at a split) the branch taken. This is the recorded execution — replayed, not re-run.</Hint
-      >
+      <Hint label="Node trace">
+        The node-by-node path the engine walked for this decision: each step is a node, its output,
+        and (at a split) the branch taken. This is the recorded execution — replayed, not re-run.
+      </Hint>
     </h2>
     {#if d.nodes && d.nodes.length}
       <ol class="trace">
@@ -997,9 +986,9 @@
               <div class="step-head">
                 <span class="nid">{n.node_id}</span>
                 <span class="ntype">{n.type}</span>
-                {#if branchOf(n.output)}<span class="branch" data-testid="trace-branch"
-                    >→ {branchOf(n.output)}</span
-                  >{/if}
+                {#if branchOf(n.output)}<span class="branch" data-testid="trace-branch">
+                    → {branchOf(n.output)}
+                  </span>{/if}
               </div>
               {#if n.output !== undefined}<code class="nout">{pretty(n.output)}</code>{/if}
             </div>

@@ -63,9 +63,9 @@ func TestVerdict(t *testing.T) {
 	}{
 		{"current pin served by the mirror", pinned, old, pinned, nil, "ok"},
 		{"tag moved inside the quarantine", moved, young, pinned, nil, "HELD"},
-		{"tag moved 24 hours ago", moved, old, pinned, nil, "DRIFT"},
+		{"tag moved 72 hours ago", moved, old, pinned, nil, "DRIFT"},
 		{"newer release inside the quarantine", pinned, old, pinned, []release{{"17.12-alpine", young}}, "HELD"},
-		{"newer release 24 hours old", pinned, old, pinned, []release{{"17.12-alpine", old}}, "DRIFT"},
+		{"newer release 72 hours old", pinned, old, pinned, []release{{"17.12-alpine", old}}, "DRIFT"},
 		{"mirror serves another digest", pinned, old, moved, nil, "DRIFT"},
 	}
 	for _, c := range cases {

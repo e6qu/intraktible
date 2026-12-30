@@ -2,10 +2,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
-  import Icon from '$lib/Icon.svelte';
-  import EmptyState from '$lib/EmptyState.svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
-  import { toast } from '$lib/toast';
+  import Icon from '#lib/Icon.svelte';
+  import EmptyState from '#lib/EmptyState.svelte';
+  import Skeleton from '#lib/Skeleton.svelte';
+  import { toast } from '#lib/toast';
   import {
     listFlows,
     createFlow,
@@ -13,12 +13,12 @@
     importFlowBundle,
     copilotGenerate,
     type Flow
-  } from '$lib/api';
-  import { TEMPLATES, type FlowTemplate } from '$lib/templates';
-  import { nodeTypeLabel, isNodeType } from '$lib/nodevis';
-  import { appHref } from '$lib/paths';
-  import { roleAtLeast } from '$lib/roles';
-  import { user } from '$lib/session';
+  } from '#lib/api';
+  import { TEMPLATES, type FlowTemplate } from '#lib/templates';
+  import { nodeTypeLabel, isNodeType } from '#lib/nodevis';
+  import { appHref } from '#lib/paths';
+  import { roleAtLeast } from '#lib/roles';
+  import { user } from '#lib/session';
 
   // API calls authenticate via the session cookie (empty key -> no X-Api-Key header).
   const key = '';
@@ -265,8 +265,8 @@
   >
     <label>Slug <input bind:value={slug} placeholder="loan-origination" aria-label="slug" /></label>
     <label>Name <input bind:value={name} placeholder="Loan Origination" aria-label="name" /></label>
-    <label class="desc-field"
-      >Description (optional)
+    <label class="desc-field">
+      Description (optional)
       <textarea
         bind:value={description}
         rows="2"
@@ -281,8 +281,10 @@
         ? 'Requires the editor role'
         : !slug.trim()
           ? 'A slug is required'
-          : undefined}>{busy ? 'Creating…' : 'Create flow'}</button
+          : undefined}
     >
+      {busy ? 'Creating…' : 'Create flow'}
+    </button>
   </form>
 
   <details class="copilot" data-testid="copilot-panel" open>
@@ -300,8 +302,7 @@
       bind:value={copilotPrompt}
       aria-label="describe the flow"
       placeholder="Approve loans under $50k when DTI is below 40% and there are no recent delinquencies; refer the rest to a human."
-      rows="3"
-    ></textarea>
+      rows="3"></textarea>
     <div class="copilot-actions">
       <button
         class="primary"
@@ -324,9 +325,9 @@
           {/each}
         </ol>
         <div class="copilot-actions">
-          <button class="primary" onclick={openDraft} data-testid="open-draft"
-            >Open in builder →</button
-          >
+          <button class="primary" onclick={openDraft} data-testid="open-draft">
+            Open in builder →
+          </button>
           <button onclick={() => (draftGraph = null)}>Discard</button>
         </div>
       </div>
@@ -372,8 +373,7 @@
       bind:value={importText}
       aria-label="flow document"
       placeholder={'{ "slug": "…", "name": "…", "graph": { … } }'}
-      rows="6"
-    ></textarea>
+      rows="6"></textarea>
     <div class="import-actions">
       <input
         type="file"
@@ -436,18 +436,19 @@
                 <td><code>{f.slug}</code></td>
                 <td>v{f.latest}</td>
                 <td>
-                  {#if liveVersion(f, 'sandbox')}<span class="badge live"
-                      >v{liveVersion(f, 'sandbox')}</span
-                    >{:else}<span class="badge none">not deployed</span>{/if}
+                  {#if liveVersion(f, 'sandbox')}<span class="badge live">
+                      v{liveVersion(f, 'sandbox')}
+                    </span>{:else}<span class="badge none">not deployed</span>{/if}
                 </td>
                 <td>
-                  {#if liveVersion(f, 'production')}<span class="badge live"
-                      >v{liveVersion(f, 'production')}</span
-                    >{#if prodLagsLatest(f)}<span
+                  {#if liveVersion(f, 'production')}<span class="badge live">
+                      v{liveVersion(f, 'production')}
+                    </span>{#if prodLagsLatest(f)}<span
                         class="lag"
                         title={`Production runs v${liveVersion(f, 'production')} but v${f.latest} is published — deploy to catch up`}
-                        >↑ v{f.latest} ready</span
-                      >{/if}{:else}<span class="badge none">not deployed</span>{/if}
+                      >
+                        ↑ v{f.latest} ready
+                      </span>{/if}{:else}<span class="badge none">not deployed</span>{/if}
                 </td>
               </tr>
             {/each}

@@ -3,15 +3,15 @@
      composition (a bespoke deck for the original archetypes, else the config-driven
      PersonaHome). The persona is a client-side preference anyone can switch (lib/persona). -->
 <script lang="ts">
-  import { persona, personaConfig } from '$lib/persona';
-  import { user } from '$lib/session';
-  import { loadDashboard, type DashboardData } from '$lib/dashboard';
-  import BuilderDeck from '$lib/dashboards/BuilderDeck.svelte';
-  import OperatorDeck from '$lib/dashboards/OperatorDeck.svelte';
-  import ShowcaseDeck from '$lib/dashboards/ShowcaseDeck.svelte';
-  import PersonaHome from '$lib/dashboards/PersonaHome.svelte';
-  import EvaluatorTour from '$lib/dashboards/EvaluatorTour.svelte';
-  import Welcome from '$lib/dashboards/Welcome.svelte';
+  import { persona, personaConfig } from '#lib/persona';
+  import { user } from '#lib/session';
+  import { loadDashboard, type DashboardData } from '#lib/dashboard';
+  import BuilderDeck from '#lib/dashboards/BuilderDeck.svelte';
+  import OperatorDeck from '#lib/dashboards/OperatorDeck.svelte';
+  import ShowcaseDeck from '#lib/dashboards/ShowcaseDeck.svelte';
+  import PersonaHome from '#lib/dashboards/PersonaHome.svelte';
+  import EvaluatorTour from '#lib/dashboards/EvaluatorTour.svelte';
+  import Welcome from '#lib/dashboards/Welcome.svelte';
 
   // The persona's config picks its home composition — the three original
   // archetypes keep bespoke decks; role personas use the config-driven home.

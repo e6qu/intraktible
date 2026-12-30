@@ -1,24 +1,24 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { page } from '$app/stores';
-  import Badge from '$lib/Badge.svelte';
-  import RelativeTime from '$lib/RelativeTime.svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
+  import { page } from '$app/state';
+  import Badge from '#lib/Badge.svelte';
+  import RelativeTime from '#lib/RelativeTime.svelte';
+  import Skeleton from '#lib/Skeleton.svelte';
   import {
     downloadPopulationResults,
     getPopulationJob,
     retryPopulationJob,
     transitionPopulationJob,
     type PopulationJob
-  } from '$lib/api';
-  import { appHref } from '$lib/paths';
-  import { roleAtLeast } from '$lib/roles';
-  import { user } from '$lib/session';
-  import { toast } from '$lib/toast';
+  } from '#lib/api';
+  import { appHref } from '#lib/paths';
+  import { roleAtLeast } from '#lib/roles';
+  import { user } from '#lib/session';
+  import { toast } from '#lib/toast';
 
   const key = '';
-  const id = $derived($page.params.jobId ?? '');
+  const id = $derived(page.params.jobId ?? '');
   let job = $state<PopulationJob | null>(null);
   let loading = $state(true);
   let busy = $state(false);
@@ -150,20 +150,17 @@
 
     {#if roleAtLeast($user?.role, 'operator')}
       <section class="controls">
-        <label
-          ><span>Action reason</span><input
-            bind:value={reason}
-            placeholder="Operational reason"
-          /></label
-        >
+        <label>
+          <span>Action reason</span><input bind:value={reason} placeholder="Operational reason" />
+        </label>
         <div class="buttons">
           {#if job.state === 'queued' || job.state === 'running'}
             <button disabled={busy} onclick={() => transition('pause')}>Pause</button>
             <button disabled={busy} onclick={() => transition('cancel')}>Cancel</button>
           {:else if job.state === 'paused'}
-            <button class="primary" disabled={busy} onclick={() => transition('resume')}
-              >Resume</button
-            >
+            <button class="primary" disabled={busy} onclick={() => transition('resume')}>
+              Resume
+            </button>
             <button disabled={busy} onclick={() => transition('cancel')}>Cancel</button>
           {:else if job.state === 'completed_with_errors'}
             <button class="primary" disabled={busy} onclick={retry}>Retry failed items</button>
@@ -187,50 +184,52 @@
       </div>
       <div class="table-wrap">
         <table>
-          <thead
-            ><tr
-              ><th>#</th><th>State</th><th>Version / cohort</th><th>Attempt</th><th>Decision</th><th
-                >Disposition / output</th
-              ><th>Error</th></tr
-            ></thead
-          >
+          <thead>
+            <tr>
+              <th>#</th><th>State</th><th>Version / cohort</th><th>Attempt</th><th>Decision</th><th>
+                Disposition / output
+              </th><th>Error</th>
+            </tr>
+          </thead>
           <tbody>
             {#each job.items as item (item.index)}
-              {@const manifest = job.manifest.items[item.index]}
+              {const manifest = $derived(job.manifest.items[item.index])}
               <tr>
                 <td>{item.index + 1}</td>
-                <td
-                  ><Badge
+                <td>
+                  <Badge
                     tone={item.state === 'succeeded'
                       ? 'ok'
                       : item.state === 'failed'
                         ? 'danger'
                         : item.state === 'claimed'
                           ? 'warn'
-                          : 'neutral'}>{item.state}</Badge
-                  ></td
-                >
+                          : 'neutral'}
+                  >
+                    {item.state}
+                  </Badge>
+                </td>
                 <td>
                   v{manifest?.version}
                   {#if manifest?.assignment}
-                    <small
-                      >{manifest.assignment.arm_name} · cohort #{manifest.assignment.cohort}</small
-                    >
+                    <small>
+                      {manifest.assignment.arm_name} · cohort #{manifest.assignment.cohort}
+                    </small>
                   {/if}
                 </td>
-                <td
-                  >{item.attempt}{#if item.worker}<small>{item.worker}</small>{/if}</td
-                >
                 <td>
-                  {#if item.decision_id}<a href={appHref(`/decisions/${item.decision_id}`)}
-                      >{item.decision_id.slice(0, 12)}</a
-                    >{:else}—{/if}
+                  {item.attempt}{#if item.worker}<small>{item.worker}</small>{/if}
                 </td>
-                <td
-                  >{item.disposition ?? item.status ?? '—'}{#if item.output}<small
-                      ><code>{JSON.stringify(item.output)}</code></small
-                    >{/if}</td
-                >
+                <td>
+                  {#if item.decision_id}<a href={appHref(`/decisions/${item.decision_id}`)}>
+                      {item.decision_id.slice(0, 12)}
+                    </a>{:else}—{/if}
+                </td>
+                <td>
+                  {item.disposition ?? item.status ?? '—'}{#if item.output}<small>
+                      <code>{JSON.stringify(item.output)}</code>
+                    </small>{/if}
+                </td>
                 <td class="failure">{item.error ?? '—'}</td>
               </tr>
             {/each}

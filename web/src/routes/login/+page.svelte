@@ -2,9 +2,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
-  import { login, listSsoProviders, listSamlProviders } from '$lib/api';
-  import { user } from '$lib/session';
-  import { appHref } from '$lib/paths';
+  import { login, listSsoProviders, listSamlProviders } from '#lib/api';
+  import { user } from '#lib/session';
+  import { appHref } from '#lib/paths';
 
   // Prefill the sandbox key only in the public demo (VITE_DEMO), where the seed key is
   // public and there is no real secret to protect — a real deployment shows an empty

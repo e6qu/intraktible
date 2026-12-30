@@ -1,11 +1,11 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import EmptyState from '$lib/EmptyState.svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
-  import Badge from '$lib/Badge.svelte';
-  import Hint from '$lib/Hint.svelte';
-  import { pct } from '$lib/dashboard';
+  import EmptyState from '#lib/EmptyState.svelte';
+  import Skeleton from '#lib/Skeleton.svelte';
+  import Badge from '#lib/Badge.svelte';
+  import Hint from '#lib/Hint.svelte';
+  import { pct } from '#lib/dashboard';
   import {
     listFlows,
     listExperiments,
@@ -24,9 +24,9 @@
     type FairLendingParams,
     type AdverseActionSettings,
     type AdverseActionItem
-  } from '$lib/api';
-  import { toast } from '$lib/toast';
-  import { appHref } from '$lib/paths';
+  } from '#lib/api';
+  import { toast } from '#lib/toast';
+  import { appHref } from '#lib/paths';
 
   const key = '';
   let flows = $state<Flow[]>([]);
@@ -215,8 +215,8 @@
     <Hint label="adverse-impact ratio">
       Each protected-class group's favorable-outcome rate divided by the highest group's rate. The
       <b>four-fifths rule</b> (US Equal Credit Opportunity Act, Regulation B) treats a ratio below 0.80
-      as the conventional trigger for a disparate-impact review — it is a screen, not a legal conclusion.</Hint
-    >
+      as the conventional trigger for a disparate-impact review — it is a screen, not a legal conclusion.
+    </Hint>
     across a protected-class attribute. You choose which input field encodes the protected class; the
     system does not infer one. Only completed decisions with a favorable or decline outcome are scored.
   </p>
@@ -272,9 +272,9 @@
         <select bind:value={experimentID} onchange={selectExperiment}>
           <option value="">all decisions</option>
           {#each flowExperiments as experiment (experiment.experiment_id)}
-            <option value={experiment.experiment_id}
-              >{experiment.spec.name} · cohort {experiment.cohort}</option
-            >
+            <option value={experiment.experiment_id}>
+              {experiment.spec.name} · cohort {experiment.cohort}
+            </option>
           {/each}
         </select>
       </label>
@@ -311,14 +311,14 @@
         <div class="verdict">
           <Badge tone={verdict.tone}>{verdict.label}</Badge>
           <span class="stat">Scored <b>{report.decisions}</b></span>
-          <span class="stat" class:warn={report.excluded > 0}
-            >Excluded <b>{report.excluded}</b></span
-          >
+          <span class={['stat', { warn: report.excluded > 0 }]}>
+            Excluded <b>{report.excluded}</b>
+          </span>
           {#if report.experiment_id}
-            <span class="stat"
-              >Cohort <b>#{report.cohort}</b>{#if report.arm}
-                · <b>{report.arm}</b>{/if}</span
-            >
+            <span class="stat">
+              Cohort <b>#{report.cohort}</b>{#if report.arm}
+                · <b>{report.arm}</b>{/if}
+            </span>
           {/if}
           {#if report.reference}
             <span class="stat">Reference <b>{report.reference}</b></span>
@@ -349,14 +349,14 @@
           <table>
             <thead>
               <tr>
-                <th>Group</th><th>Decisions</th><th>Favorable</th><th>Rate</th><th>AIR</th><th
-                  >Note</th
-                >
+                <th>Group</th><th>Decisions</th><th>Favorable</th><th>Rate</th><th>AIR</th><th>
+                  Note
+                </th>
               </tr>
             </thead>
             <tbody>
               {#each report.groups as g (g.value)}
-                <tr class:flagged={g.flagged} class:reference={g.reference}>
+                <tr class={{ flagged: g.flagged, reference: g.reference }}>
                   <td>{g.value}</td>
                   <td>{g.total}</td>
                   <td>{g.favorable}</td>
@@ -365,9 +365,9 @@
                   <td>
                     {#if g.reference}<Badge tone="neutral">reference</Badge>{/if}
                     {#if g.flagged}<Badge tone="danger">flagged</Badge>{/if}
-                    {#if g.small_sample}<span class="muted" title="fewer than 30 scored decisions"
-                        >small sample</span
-                      >{/if}
+                    {#if g.small_sample}<span class="muted" title="fewer than 30 scored decisions">
+                        small sample
+                      </span>{/if}
                     {#if !noteFor(g)}<span class="muted">—</span>{/if}
                   </td>
                 </tr>
@@ -446,13 +446,13 @@
             <tbody>
               {#each pending as a (a.decision_id)}
                 <tr>
-                  <td
-                    ><a href={appHref(`/decisions/${a.decision_id}`)}
-                      >{a.decision_id.slice(0, 12)}…</a
-                    ></td
-                  >
+                  <td>
+                    <a href={appHref(`/decisions/${a.decision_id}`)}>
+                      {a.decision_id.slice(0, 12)}…
+                    </a>
+                  </td>
                   <td class="muted">{a.subject || '—'}</td>
-                  <td class:overdue={a.age_days > 30}>{a.age_days}</td>
+                  <td class={{ overdue: a.age_days > 30 }}>{a.age_days}</td>
                   <td>
                     {#if a.issued}
                       <span class="badge ok">issued</span>

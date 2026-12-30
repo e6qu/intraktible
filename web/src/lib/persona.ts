@@ -109,14 +109,7 @@ export type CaseSort = 'urgency' | 'recent';
 // ordered subset (and order) so the same rows lead with what that role debugs by —
 // a developer leads with status/duration, product with the experiment variant.
 export type DecisionColumn =
-  | 'status'
-  | 'disposition'
-  | 'flow'
-  | 'env'
-  | 'version'
-  | 'variant'
-  | 'duration'
-  | 'when';
+  'status' | 'disposition' | 'flow' | 'env' | 'version' | 'variant' | 'duration' | 'when';
 
 // EmptyCopy overrides a list surface's empty state for a persona, so the message
 // speaks the role's vocabulary and job (a developer's empty "Traces" reads very

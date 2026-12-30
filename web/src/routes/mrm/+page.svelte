@@ -1,15 +1,15 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import EmptyState from '$lib/EmptyState.svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
-  import Badge from '$lib/Badge.svelte';
-  import Hint from '$lib/Hint.svelte';
-  import { coverageTone } from '$lib/badge';
-  import { pct } from '$lib/dashboard';
-  import { getMrmReport, mrmReportText, ApiError, type MrmReport } from '$lib/api';
-  import { appHref } from '$lib/paths';
-  import { toast } from '$lib/toast';
+  import EmptyState from '#lib/EmptyState.svelte';
+  import Skeleton from '#lib/Skeleton.svelte';
+  import Badge from '#lib/Badge.svelte';
+  import Hint from '#lib/Hint.svelte';
+  import { coverageTone } from '#lib/badge';
+  import { pct } from '#lib/dashboard';
+  import { getMrmReport, mrmReportText, ApiError, type MrmReport } from '#lib/api';
+  import { appHref } from '#lib/paths';
+  import { toast } from '#lib/toast';
 
   const key = '';
   let report = $state<MrmReport | null>(null);
@@ -107,9 +107,9 @@
     <p class="err">{error}</p>
   {:else if report}
     <p class="asof">
-      As of <time datetime={report.generated_at}
-        >{new Date(report.generated_at).toLocaleString()}</time
-      >
+      As of <time datetime={report.generated_at}>
+        {new Date(report.generated_at).toLocaleString()}
+      </time>
     </p>
     <div class="summary" aria-label="inventory summary">
       <span class="stat">Models <b>{report.summary.total}</b></span>
@@ -117,12 +117,12 @@
         <span class="stat sub">{k.label} <b>{k.n}</b></span>
       {/each}
       <span class="stat">Deployed <b>{report.summary.deployed}</b></span>
-      <span class="stat" class:warn={report.summary.unvalidated > 0}
-        >Unvalidated <b>{report.summary.unvalidated}</b></span
-      >
-      <span class="stat" class:warn={report.summary.with_issues > 0}
-        >Open issues <b>{report.summary.with_issues}</b></span
-      >
+      <span class={['stat', { warn: report.summary.unvalidated > 0 }]}>
+        Unvalidated <b>{report.summary.unvalidated}</b>
+      </span>
+      <span class={['stat', { warn: report.summary.with_issues > 0 }]}>
+        Open issues <b>{report.summary.with_issues}</b>
+      </span>
     </div>
 
     <div class="row">
@@ -142,20 +142,20 @@
           <thead>
             <tr>
               <th>Kind</th><th>Model</th><th>Ver</th><th>Owner</th><th>Validation</th>
-              <th>Decisions</th><th>Success</th><th
-                ><Hint label="Monitoring"
-                  >Live health signals per model: <b>PSI</b> (Population Stability Index — how far
+              <th>Decisions</th><th>Success</th><th>
+                <Hint label="Monitoring">
+                  Live health signals per model: <b>PSI</b> (Population Stability Index — how far
                   the recent score distribution has drifted from its baseline; &gt;0.2 fires), any
                   <b>firing</b>
                   custom monitors, and whether the <b>SLO</b>
-                  (success-rate / latency target) is met.</Hint
-                ></th
-              ><th>Issues</th>
+                  (success-rate / latency target) is met.
+                </Hint>
+              </th><th>Issues</th>
             </tr>
           </thead>
           <tbody>
             {#each report.models as m (`${m.kind}/${m.governed_agent ? 'governed/' : ''}${m.id}`)}
-              <tr class:flagged={m.issues && m.issues.length > 0}>
+              <tr class={{ flagged: m.issues && m.issues.length > 0 }}>
                 <td>{kindLabel[m.kind] ?? m.kind}</td>
                 <td>
                   {#if entityHref(m)}
@@ -166,48 +166,49 @@
                 <td>{m.owner || '—'}</td>
                 <td>
                   <Badge tone={coverageTone(m.validation.coverage)}>{m.validation.coverage}</Badge>
-                  {#if m.validation.has_assertions}<span class="muted"
-                      >{m.validation.assertions_passed}/{m.validation.assertions_total} assert</span
-                    >{/if}
-                  {#if m.validation.has_eval_cases}<span class="muted"
-                      >{m.validation.eval_cases} eval</span
-                    >{/if}
+                  {#if m.validation.has_assertions}<span class="muted">
+                      {m.validation.assertions_passed}/{m.validation.assertions_total} assert
+                    </span>{/if}
+                  {#if m.validation.has_eval_cases}<span class="muted">
+                      {m.validation.eval_cases} eval
+                    </span>{/if}
                   {#if m.validation.shadow_diverged}<span
                       class="muted"
                       title="shadow runs that diverged from production"
-                      >{m.validation.shadow_diverged} shadow Δ</span
-                    >{/if}
+                    >
+                      {m.validation.shadow_diverged} shadow Δ
+                    </span>{/if}
                 </td>
                 <td>{m.monitoring.decisions}</td>
                 <td>{m.monitoring.decisions > 0 ? pct(m.monitoring.success_rate) : '—'}</td>
                 <td>
                   <div class="mon">
                     {#if m.monitoring.drift_psi !== undefined}
-                      <span class="metric" title="population stability index"
-                        >PSI {m.monitoring.drift_psi.toFixed(2)}</span
-                      >
+                      <span class="metric" title="population stability index">
+                        PSI {m.monitoring.drift_psi.toFixed(2)}
+                      </span>
                       {#if m.monitoring.drift_firing}<Badge tone="danger">drift</Badge>{/if}
                     {/if}
                     {#if m.monitoring.firing_monitors && m.monitoring.firing_monitors.length > 0}
-                      <Badge tone="danger" title={m.monitoring.firing_monitors.join(', ')}
-                        >{m.monitoring.firing_monitors.length} firing</Badge
-                      >
+                      <Badge tone="danger" title={m.monitoring.firing_monitors.join(', ')}>
+                        {m.monitoring.firing_monitors.length} firing
+                      </Badge>
                     {/if}
                     {#if m.monitoring.slo_met !== undefined}
-                      <Badge tone={m.monitoring.slo_met ? 'ok' : 'danger'}
-                        >SLO {m.monitoring.slo_met ? 'met' : 'breach'}</Badge
-                      >
+                      <Badge tone={m.monitoring.slo_met ? 'ok' : 'danger'}>
+                        SLO {m.monitoring.slo_met ? 'met' : 'breach'}
+                      </Badge>
                     {/if}
                     {#if m.governed_agent}
-                      <span class="metric"
-                        >${(m.monitoring.cost_usd ?? 0).toFixed(4)} · {(m.monitoring
-                          .prompt_tokens ?? 0) + (m.monitoring.output_tokens ?? 0)} tokens</span
-                      >
-                      <span class="metric"
-                        >{m.monitoring.assist_accepted ?? 0} accept · {m.monitoring.assist_edited ??
+                      <span class="metric">
+                        ${(m.monitoring.cost_usd ?? 0).toFixed(4)} · {(m.monitoring.prompt_tokens ??
+                          0) + (m.monitoring.output_tokens ?? 0)} tokens
+                      </span>
+                      <span class="metric">
+                        {m.monitoring.assist_accepted ?? 0} accept · {m.monitoring.assist_edited ??
                           0} edit · {m.monitoring.assist_rejected ?? 0} reject · {m.monitoring
-                          .assist_escalated ?? 0} escalate</span
-                      >
+                          .assist_escalated ?? 0} escalate
+                      </span>
                       {#if (m.monitoring.open_incidents ?? 0) > 0}
                         <Badge tone="danger">{m.monitoring.open_incidents} incident(s)</Badge>
                       {/if}

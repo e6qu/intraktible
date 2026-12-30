@@ -4,8 +4,8 @@
      exact `decide` request a developer would make — so "API-first" is demonstrated,
      not just stated. -->
 <script lang="ts">
-  import Icon from '$lib/Icon.svelte';
-  import { copyText } from '$lib/clipboard';
+  import Icon from '#lib/Icon.svelte';
+  import { copyText } from '#lib/clipboard';
 
   let { code, label = 'snippet' }: { code: string; label?: string } = $props();
   let copied = $state(false);

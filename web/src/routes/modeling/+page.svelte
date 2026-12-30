@@ -1,13 +1,13 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import Badge from '$lib/Badge.svelte';
-  import EmptyState from '$lib/EmptyState.svelte';
-  import RelativeTime from '$lib/RelativeTime.svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
-  import { toast } from '$lib/toast';
-  import { roleAtLeast } from '$lib/roles';
-  import { user } from '$lib/session';
+  import Badge from '#lib/Badge.svelte';
+  import EmptyState from '#lib/EmptyState.svelte';
+  import RelativeTime from '#lib/RelativeTime.svelte';
+  import Skeleton from '#lib/Skeleton.svelte';
+  import { toast } from '#lib/toast';
+  import { roleAtLeast } from '#lib/roles';
+  import { user } from '#lib/session';
   import {
     listSourceSchemas,
     defineSourceSchema,
@@ -55,7 +55,7 @@
     type Materialization,
     type BinaryEvaluation,
     type EventAck
-  } from '$lib/api';
+  } from '#lib/api';
 
   const key = '';
   let loading = $state(true);
@@ -284,9 +284,9 @@
   });
 </script>
 
-<svelte:head
-  ><meta name="description" content="Governed model-data science control plane" /></svelte:head
->
+<svelte:head>
+  <meta name="description" content="Governed model-data science control plane" />
+</svelte:head>
 
 <main class="page-shell" data-testid="modeling-page">
   <header class="page-head">
@@ -298,23 +298,24 @@
         independent validation, and complete production lineage.
       </p>
     </div>
-    <button class="secondary" disabled={loading} onclick={() => void load()}>Reload evidence</button
-    >
+    <button class="secondary" disabled={loading} onclick={() => void load()}>
+      Reload evidence
+    </button>
   </header>
 
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 
   <section class="kpis" aria-label="Modeling health">
     <article>
-      <span>Active schemas</span><strong
-        >{schemas.filter((s) => s.active_version > 0).length}</strong
-      >
+      <span>Active schemas</span><strong>
+        {schemas.filter((s) => s.active_version > 0).length}
+      </strong>
     </article>
-    <article class:danger={openIncidents.length > 0}>
+    <article class={{ danger: openIncidents.length > 0 }}>
       <span>Open quality incidents</span><strong>{openIncidents.length}</strong>
     </article>
     <article><span>Available snapshots</span><strong>{availableSnapshots.length}</strong></article>
-    <article class:warn={runningJobs.length > 0}>
+    <article class={{ warn: runningJobs.length > 0 }}>
       <span>Jobs in flight</span><strong>{runningJobs.length}</strong>
     </article>
     <article><span>Signed artifacts</span><strong>{artifacts.length}</strong></article>
@@ -342,7 +343,7 @@
           {:else}
             <div class="cards">
               {#each schemas as schema (schema.ref.kind + schema.ref.entity_type + (schema.ref.event_name ?? ''))}
-                {@const active = activeVersion(schema)}
+                {const active = $derived(activeVersion(schema))}
                 <article class="card">
                   <div class="row">
                     <strong>{schema.ref.event_name ?? schema.ref.entity_type}</strong>
@@ -354,33 +355,35 @@
                     {schema.ref.kind} · {active?.spec.owner_team ??
                       schema.versions.at(-1)?.spec.owner_team}
                   </p>
-                  <small
-                    >{active?.hash.slice(0, 16) ??
-                      schema.versions.at(-1)?.hash.slice(0, 16)}…</small
-                  >
+                  <small>
+                    {active?.hash.slice(0, 16) ?? schema.versions.at(-1)?.hash.slice(0, 16)}…
+                  </small>
                   {#if schema.pending && roleAtLeast($user?.role, 'approver')}
                     <div class="actions">
                       <button
                         disabled={!!busy}
                         onclick={() =>
                           void act('Schema approved', () => decidePending(schema, true))}
-                        >Approve</button
                       >
+                        Approve
+                      </button>
                       <button
                         class="danger-btn"
                         disabled={!!busy}
                         onclick={() =>
                           void act('Schema rejected', () => decidePending(schema, false))}
-                        >Reject</button
                       >
+                        Reject
+                      </button>
                     </div>
                   {:else if !schema.pending && schema.versions.length > 0 && roleAtLeast($user?.role, 'editor')}
                     <button
                       class="text-btn"
                       disabled={!!busy}
                       onclick={() => void act('Schema sent to review', () => requestLatest(schema))}
-                      >Request review for v{schema.versions.at(-1)?.version}</button
                     >
+                      Request review for v{schema.versions.at(-1)?.version}
+                    </button>
                   {/if}
                   {#if active && roleAtLeast($user?.role, 'approver')}
                     <button
@@ -394,8 +397,10 @@
                             active.version,
                             'Superseded source contract'
                           )
-                        )}>Retire active version</button
+                        )}
                     >
+                      Retire active version
+                    </button>
                   {/if}
                 </article>
               {/each}
@@ -432,8 +437,10 @@
                 <article class="card danger-edge">
                   <div class="row">
                     <strong>{incident.ref.event_name ?? incident.ref.entity_type}</strong><Badge
-                      tone="danger">{incident.incident_type}</Badge
+                      tone="danger"
                     >
+                      {incident.incident_type}
+                    </Badge>
                   </div>
                   <p>{incident.violations.map((item) => item.message).join(' · ')}</p>
                   <p class="muted">
@@ -443,12 +450,12 @@
                       ? ''
                       : 's'}
                   </p>
-                  <small
-                    ><Badge tone={incident.severity === 'critical' ? 'danger' : 'warn'}
-                      >{incident.severity}</Badge
-                    >
-                    observed <RelativeTime value={incident.observed_at} /> · {incident.status}</small
-                  >
+                  <small>
+                    <Badge tone={incident.severity === 'critical' ? 'danger' : 'warn'}>
+                      {incident.severity}
+                    </Badge>
+                    observed <RelativeTime value={incident.observed_at} /> · {incident.status}
+                  </small>
                   {#if roleAtLeast($user?.role, 'operator')}
                     {#if incident.status === 'open'}
                       <button
@@ -461,8 +468,10 @@
                               incident.observation_id,
                               'Operator accepted ownership and began triage'
                             )
-                          )}>Acknowledge ownership</button
+                          )}
                       >
+                        Acknowledge ownership
+                      </button>
                     {:else}
                       <button
                         class="text-btn"
@@ -474,8 +483,10 @@
                               incident.observation_id,
                               'Operator verified remediation and downstream impact'
                             )
-                          )}>Resolve with evidence</button
+                          )}
                       >
+                        Resolve with evidence
+                      </button>
                     {/if}
                   {/if}
                 </article>
@@ -487,11 +498,11 @@
           <h3>Source watermarks</h3>
           <div class="table-wrap">
             <table>
-              <thead
-                ><tr
-                  ><th>Source</th><th>Records</th><th>Late</th><th>Corrections</th><th>Lag</th></tr
-                ></thead
-              >
+              <thead>
+                <tr>
+                  <th>Source</th><th>Records</th><th>Late</th><th>Corrections</th><th>Lag</th>
+                </tr>
+              </thead>
               <tbody>
                 {#each health as source (source.ref.kind + source.ref.entity_type + (source.ref.event_name ?? ''))}
                   <tr>
@@ -523,16 +534,16 @@
             {#each datasets as dataset (dataset.name)}
               <article class="card">
                 <div class="row">
-                  <strong>{dataset.name}</strong><Badge tone="neutral"
-                    >v{dataset.versions.at(-1)?.version}</Badge
-                  >
+                  <strong>{dataset.name}</strong><Badge tone="neutral">
+                    v{dataset.versions.at(-1)?.version}
+                  </Badge>
                 </div>
                 <p>{dataset.versions.at(-1)?.spec.purpose}</p>
-                <small
-                  >{dataset.versions.at(-1)?.spec.features.length} features · {dataset.versions.at(
+                <small>
+                  {dataset.versions.at(-1)?.spec.features.length} features · {dataset.versions.at(
                     -1
-                  )?.spec.retention_days}d retention</small
-                >
+                  )?.spec.retention_days}d retention
+                </small>
               </article>
             {/each}
           </div>
@@ -565,19 +576,22 @@
                 );
               }}
             >
-              <label
-                >Dataset<select bind:value={snapshotDataset}
-                  ><option value="">Choose…</option>{#each datasets as dataset}<option
-                      value={dataset.name}>{dataset.name}</option
-                    >{/each}</select
-                ></label
-              >
+              <label>
+                Dataset<select bind:value={snapshotDataset}>
+                  <option value="">Choose…</option>{#each datasets as dataset (dataset.name)}<option
+                      value={dataset.name}
+                    >
+                      {dataset.name}
+                    </option>{/each}
+                </select>
+              </label>
               <label>Version<input type="number" min="1" bind:value={snapshotVersion} /></label>
-              <label
-                >Observation time<input type="datetime-local" bind:value={observationAt} /></label
-              >
-              <label>Knowledge cutoff<input type="datetime-local" bind:value={knowledgeAt} /></label
-              >
+              <label>
+                Observation time<input type="datetime-local" bind:value={observationAt} />
+              </label>
+              <label>
+                Knowledge cutoff<input type="datetime-local" bind:value={knowledgeAt} />
+              </label>
               <button disabled={!!busy || !snapshotDataset}>Queue snapshot</button>
             </form>
           {/if}
@@ -586,11 +600,11 @@
             {#each snapshots as snapshot (snapshot.manifest.snapshot_id)}
               <article class="card">
                 <div class="row">
-                  <strong
-                    >{snapshot.manifest.dataset_name} v{snapshot.manifest.dataset_version}</strong
-                  ><Badge tone={snapshot.state === 'expired' ? 'danger' : 'ok'}
-                    >{snapshot.state}</Badge
-                  >
+                  <strong>
+                    {snapshot.manifest.dataset_name} v{snapshot.manifest.dataset_version}
+                  </strong><Badge tone={snapshot.state === 'expired' ? 'danger' : 'ok'}>
+                    {snapshot.state}
+                  </Badge>
                 </div>
                 <p>
                   {snapshot.manifest.row_count} / {snapshot.manifest.candidate_count} candidates ·
@@ -602,11 +616,11 @@
                   {Math.round(snapshot.manifest.feature_completeness * 100)}% feature completeness ·
                   {snapshot.manifest.quality_finding_count} governed quality findings
                 </p>
-                <small
-                  >{snapshot.manifest.rows_hash.slice(0, 18)}… · expires <RelativeTime
+                <small>
+                  {snapshot.manifest.rows_hash.slice(0, 18)}… · expires <RelativeTime
                     value={snapshot.manifest.expires_at}
-                  /></small
-                >
+                  />
+                </small>
                 {#if snapshot.state === 'available' && roleAtLeast($user?.role, 'admin')}
                   <div class="row">
                     <button
@@ -619,8 +633,10 @@
                             snapshot.manifest.dataset_name,
                             'json'
                           )
-                        )}>JSON</button
+                        )}
                     >
+                      JSON
+                    </button>
                     <button
                       class="text-btn"
                       disabled={!!busy}
@@ -631,8 +647,10 @@
                             snapshot.manifest.dataset_name,
                             'csv'
                           )
-                        )}>CSV</button
+                        )}
                     >
+                      CSV
+                    </button>
                   </div>
                 {/if}
               </article>
@@ -650,13 +668,13 @@
         {:else}
           <div class="table-wrap">
             <table>
-              <thead
-                ><tr
-                  ><th>Feature</th><th>Source</th><th>Materialization</th><th>Rows / bytes</th><th
-                    >Compute / cost</th
-                  ><th>Consumers</th></tr
-                ></thead
-              >
+              <thead>
+                <tr>
+                  <th>Feature</th><th>Source</th><th>Materialization</th><th>Rows / bytes</th><th>
+                    Compute / cost
+                  </th><th>Consumers</th>
+                </tr>
+              </thead>
               <tbody>
                 {#each governedFeatures as feature (feature.definition.entity_type + feature.definition.name)}
                   <tr>
@@ -675,8 +693,10 @@
                           ? 'ok'
                           : feature.materialization_status === 'failed'
                             ? 'danger'
-                            : 'neutral'}>{feature.materialization_status}</Badge
+                            : 'neutral'}
                       >
+                        {feature.materialization_status}
+                      </Badge>
                       {#if feature.last_error}<small>{feature.last_error}</small>{/if}
                     </td>
                     <td>{feature.cardinality} / {feature.storage_bytes}</td>
@@ -709,11 +729,13 @@
               );
             }}
           >
-            <label>Entity type<input bind:value={backfillEntity} /></label><label
-              >Features (comma separated)<input bind:value={backfillFeatures} /></label
-            ><label>As-of<input type="datetime-local" bind:value={backfillAsOf} /></label><label
-              >Knowledge cutoff<input type="datetime-local" bind:value={backfillKnowledge} /></label
-            ><button disabled={!!busy}>Queue backfill</button>
+            <label>Entity type<input bind:value={backfillEntity} /></label><label>
+              Features (comma separated)<input bind:value={backfillFeatures} />
+            </label><label>
+              As-of<input type="datetime-local" bind:value={backfillAsOf} />
+            </label><label>
+              Knowledge cutoff<input type="datetime-local" bind:value={backfillKnowledge} />
+            </label><button disabled={!!busy}>Queue backfill</button>
           </form>
         {/if}
         <p class="muted">{materializations.length} verified materializations published.</p>
@@ -747,22 +769,19 @@
             }}
           >
             <h3>Reproducible training</h3>
-            <label>Model name<input bind:value={trainingModel} /></label><label
-              >Snapshot<select bind:value={trainingSnapshot}
-                ><option value="">Choose…</option>{#each availableSnapshots as snapshot}<option
+            <label>Model name<input bind:value={trainingModel} /></label><label>
+              Snapshot<select bind:value={trainingSnapshot}>
+                <option value="">
+                  Choose…
+                </option>{#each availableSnapshots as snapshot (snapshot.manifest.snapshot_id)}<option
                     value={snapshot.manifest.snapshot_id}
-                    >{snapshot.manifest.dataset_name} · {snapshot.manifest.snapshot_id.slice(
-                      0,
-                      8
-                    )}</option
-                  >{/each}</select
-              ></label
-            ><label
-              >Code revision<input
-                bind:value={codeRevision}
-                placeholder="git:0123456789ab"
-              /></label
-            ><button disabled={!!busy || !trainingSnapshot}>Queue deterministic fit</button>
+                  >
+                    {snapshot.manifest.dataset_name} · {snapshot.manifest.snapshot_id.slice(0, 8)}
+                  </option>{/each}
+              </select>
+            </label><label>
+              Code revision<input bind:value={codeRevision} placeholder="git:0123456789ab" />
+            </label><button disabled={!!busy || !trainingSnapshot}>Queue deterministic fit</button>
           </form>
           <form
             onsubmit={(event) => {
@@ -779,26 +798,29 @@
             }}
           >
             <h3>Independent validation run</h3>
-            <label
-              >Signed artifact<select bind:value={evaluationArtifact}
-                ><option value="">Choose…</option>{#each trainedArtifacts as artifact}<option
+            <label>
+              Signed artifact<select bind:value={evaluationArtifact}>
+                <option value="">
+                  Choose…
+                </option>{#each trainedArtifacts as artifact (artifact.artifact_id)}<option
                     value={artifact.artifact_id}
-                    >{artifact.model_name} · {artifact.artifact_hash.slice(0, 8)}</option
-                  >{/each}</select
-              ></label
-            ><label
-              >Evaluation snapshot<select bind:value={evaluationSnapshot}
-                ><option value="">Choose…</option>{#each availableSnapshots as snapshot}<option
+                  >
+                    {artifact.model_name} · {artifact.artifact_hash.slice(0, 8)}
+                  </option>{/each}
+              </select>
+            </label><label>
+              Evaluation snapshot<select bind:value={evaluationSnapshot}>
+                <option value="">
+                  Choose…
+                </option>{#each availableSnapshots as snapshot (snapshot.manifest.snapshot_id)}<option
                     value={snapshot.manifest.snapshot_id}
-                    >{snapshot.manifest.dataset_name} · {snapshot.manifest.snapshot_id.slice(
-                      0,
-                      8
-                    )}</option
-                  >{/each}</select
-              ></label
-            ><button disabled={!!busy || !evaluationArtifact || !evaluationSnapshot}
-              >Queue independent evaluation</button
-            >
+                  >
+                    {snapshot.manifest.dataset_name} · {snapshot.manifest.snapshot_id.slice(0, 8)}
+                  </option>{/each}
+              </select>
+            </label><button disabled={!!busy || !evaluationArtifact || !evaluationSnapshot}>
+              Queue independent evaluation
+            </button>
           </form>
         </div>
       {:else}
@@ -810,28 +832,29 @@
 
       <div class="table-wrap">
         <table>
-          <thead
-            ><tr
-              ><th>Job</th><th>Kind</th><th>State</th><th>Progress</th><th>Attempt</th><th
-                >Updated</th
-              ><th></th></tr
-            ></thead
-          ><tbody>
+          <thead>
+            <tr>
+              <th>Job</th><th>Kind</th><th>State</th><th>Progress</th><th>Attempt</th><th>
+                Updated
+              </th><th></th>
+            </tr>
+          </thead><tbody>
             {#each jobs.slice(0, 12) as job (job.job_id)}
-              <tr
-                ><td><code>{job.job_id.slice(0, 12)}</code></td><td>{job.kind}</td><td
-                  ><Badge
+              <tr>
+                <td><code>{job.job_id.slice(0, 12)}</code></td><td>{job.kind}</td><td>
+                  <Badge
                     tone={job.state === 'completed'
                       ? 'ok'
                       : job.state === 'failed'
                         ? 'danger'
-                        : 'warn'}>{job.state}</Badge
-                  ></td
-                ><td
-                  ><strong>{Math.round(job.progress_percent ?? 0)}%</strong>
-                  <small>{job.phase ?? 'queued'} · {job.compute_units ?? 0} compute units</small
-                  ></td
-                ><td>{job.attempt}</td><td><RelativeTime value={job.updated_at} /></td><td>
+                        : 'warn'}
+                  >
+                    {job.state}
+                  </Badge>
+                </td><td>
+                  <strong>{Math.round(job.progress_percent ?? 0)}%</strong>
+                  <small>{job.phase ?? 'queued'} · {job.compute_units ?? 0} compute units</small>
+                </td><td>{job.attempt}</td><td><RelativeTime value={job.updated_at} /></td><td>
                   {#if roleAtLeast($user?.role, 'operator')}
                     {#if ['queued', 'running'].includes(job.state)}
                       <button
@@ -844,8 +867,10 @@
                               job.job_id,
                               'Operator paused from modeling cockpit'
                             )
-                          )}>Pause</button
+                          )}
                       >
+                        Pause
+                      </button>
                     {:else if job.state === 'paused'}
                       <button
                         class="text-btn"
@@ -857,8 +882,10 @@
                               job.job_id,
                               'Operator resumed from modeling cockpit'
                             )
-                          )}>Resume</button
+                          )}
                       >
+                        Resume
+                      </button>
                     {:else if job.state === 'failed'}
                       <button
                         class="text-btn"
@@ -870,8 +897,10 @@
                               job.job_id,
                               'Operator reviewed failure and requested retry'
                             )
-                          )}>Retry</button
+                          )}
                       >
+                        Retry
+                      </button>
                     {/if}
                     {#if ['queued', 'running', 'paused', 'failed'].includes(job.state)}
                       <button
@@ -884,12 +913,14 @@
                               job.job_id,
                               'Operator cancelled from modeling cockpit'
                             )
-                          )}>Cancel</button
+                          )}
                       >
+                        Cancel
+                      </button>
                     {/if}
-                  {/if}</td
-                ></tr
-              >
+                  {/if}
+                </td>
+              </tr>
             {/each}
           </tbody>
         </table>
@@ -906,14 +937,16 @@
                       ? 'ok'
                       : artifact.stage === 'archived'
                         ? 'danger'
-                        : 'warn'}>{artifact.stage}</Badge
+                        : 'warn'}
                   >
+                    {artifact.stage}
+                  </Badge>
                 </div>
                 <p><code>{artifact.artifact_hash.slice(0, 22)}…</code></p>
-                <small
-                  >{artifact.origin === 'external' ? 'external' : 'platform trained'} ·
-                  {artifact.format} · {artifact.runtime} · {artifact.size_bytes} bytes</small
-                >
+                <small>
+                  {artifact.origin === 'external' ? 'external' : 'platform trained'} ·
+                  {artifact.format} · {artifact.runtime} · {artifact.size_bytes} bytes
+                </small>
                 <p>{artifact.explanation.limitations}</p>
                 <button
                   class="text-btn"
@@ -921,8 +954,10 @@
                   onclick={() =>
                     void act('Artifact signature verified', () =>
                       verifyModelArtifact(key, artifact.artifact_id)
-                    )}>Verify signature & provenance</button
+                    )}
                 >
+                  Verify signature & provenance
+                </button>
                 {#if roleAtLeast($user?.role, 'approver') && artifact.stage === 'registered'}
                   <button
                     class="text-btn"
@@ -935,8 +970,10 @@
                           'validated',
                           'Independent supply-chain evidence review passed'
                         )
-                      )}>Validate</button
+                      )}
                   >
+                    Validate
+                  </button>
                 {:else if roleAtLeast($user?.role, 'approver') && artifact.stage === 'validated'}
                   <button
                     class="text-btn"
@@ -949,8 +986,10 @@
                           'production',
                           'Production artifact gate passed'
                         )
-                      )}>Promote</button
+                      )}
                   >
+                    Promote
+                  </button>
                 {/if}
                 {#if roleAtLeast($user?.role, 'approver') && artifact.stage !== 'archived'}
                   <button
@@ -964,8 +1003,10 @@
                           'archived',
                           'Artifact retired from active use'
                         )
-                      )}>Archive</button
+                      )}
                   >
+                    Archive
+                  </button>
                 {/if}
               </article>{/each}
           </div>
@@ -988,10 +1029,9 @@
               <p class="muted">
                 Supply-chain evidence is verified without fetching or deserializing model bytes.
               </p>
-              <label
-                >Registration JSON<textarea rows="14" bind:value={externalArtifactJSON}
-                ></textarea></label
-              ><button disabled={!!busy}>Verify & register</button>
+              <label>
+                Registration JSON<textarea rows="14" bind:value={externalArtifactJSON}></textarea>
+              </label><button disabled={!!busy}>Verify & register</button>
             </form>
           {/if}
         </div>
@@ -1004,19 +1044,20 @@
                 <div class="row">
                   <strong>{evaluation.manifest.model_name}</strong><Badge
                     tone={evaluation.manifest.report.passed_leakage_checks ? 'ok' : 'danger'}
-                    >AUC {evaluation.manifest.report.auc.toFixed(3)}</Badge
                   >
+                    AUC {evaluation.manifest.report.auc.toFixed(3)}
+                  </Badge>
                 </div>
                 <p>
                   Accuracy {evaluation.manifest.report.accuracy.toFixed(3)} · Brier {evaluation.manifest.report.brier.toFixed(
                     3
                   )}
                 </p>
-                <small
-                  >{evaluation.manifest.purpose} · <RelativeTime
+                <small>
+                  {evaluation.manifest.purpose} · <RelativeTime
                     value={evaluation.manifest.evaluated_at}
-                  /></small
-                >
+                  />
+                </small>
               </article>{/each}
           </div>
         </div>
@@ -1049,8 +1090,10 @@
         >
           <h3>Trace one production model</h3>
           <label>Model name<input bind:value={lineageModel} /></label><button
-            disabled={!!busy || !lineageModel}>Load complete lineage</button
-          >{#if lineage}<pre>{JSON.stringify(lineage, null, 2)}</pre>{/if}
+            disabled={!!busy || !lineageModel}
+          >
+            Load complete lineage
+          </button>{#if lineage}<pre>{JSON.stringify(lineage, null, 2)}</pre>{/if}
         </form>
         <form
           onsubmit={(event) => {
@@ -1069,13 +1112,14 @@
           }}
         >
           <h3>Champion / challenger</h3>
-          <label>Champion<input bind:value={champion} /></label><label
-            >Challenger<input bind:value={challenger} /></label
-          ><button disabled={!!busy || !champion || !challenger}>Compare signed evidence</button
-          >{#if comparison}<div class="comparison">
-              <Badge tone={comparison.same_snapshot ? 'ok' : 'warn'}
-                >{comparison.same_snapshot ? 'same snapshot' : 'different snapshots'}</Badge
-              >
+          <label>Champion<input bind:value={champion} /></label><label>
+            Challenger<input bind:value={challenger} />
+          </label><button disabled={!!busy || !champion || !challenger}>
+            Compare signed evidence
+          </button>{#if comparison}<div class="comparison">
+              <Badge tone={comparison.same_snapshot ? 'ok' : 'warn'}>
+                {comparison.same_snapshot ? 'same snapshot' : 'different snapshots'}
+              </Badge>
               <dl>
                 <div>
                   <dt>Δ AUC</dt>

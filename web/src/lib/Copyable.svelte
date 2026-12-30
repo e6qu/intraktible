@@ -3,8 +3,8 @@
      check for a moment after copying. For the IDs/etags developers grab to hit
      the API or correlate the event log. -->
 <script lang="ts">
-  import Icon from '$lib/Icon.svelte';
-  import { copyText } from '$lib/clipboard';
+  import Icon from '#lib/Icon.svelte';
+  import { copyText } from '#lib/clipboard';
 
   let { value, label }: { value: string; label?: string } = $props();
   let copied = $state(false);
@@ -27,9 +27,9 @@
   data-testid="copyable"
 >
   <span class="val">{value}</span>
-  <span class="ic" class:done={copied}
-    ><Icon name={copied ? 'check' : 'clipboard'} size={13} /></span
-  >
+  <span class={['ic', { done: copied }]}>
+    <Icon name={copied ? 'check' : 'clipboard'} size={13} />
+  </span>
 </button>
 
 <style>

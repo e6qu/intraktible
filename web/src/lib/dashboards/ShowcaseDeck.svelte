@@ -3,15 +3,15 @@
      and executives — a serif hero, oversized count-up headline metrics, and a
      narrative of the platform's surfaces. Atmosphere + staggered reveals. -->
 <script lang="ts">
-  import Icon from '$lib/Icon.svelte';
-  import { appHref } from '$lib/paths';
+  import Icon from '#lib/Icon.svelte';
+  import { appHref } from '#lib/paths';
   import {
     decisionStats,
     deployStats,
     decisionsByDay,
     pct,
     type DashboardData
-  } from '$lib/dashboard';
+  } from '#lib/dashboard';
 
   let { data }: { data: DashboardData } = $props();
 
@@ -78,35 +78,26 @@
   ];
 
   // Count-up on mount; snaps to the final value under reduced-motion.
-  function countUp(node: HTMLElement, params: { to: number; fmt: (n: number) => string }) {
-    let raf = 0;
-    function run(p: { to: number; fmt: (n: number) => string }) {
-      const reduce =
-        typeof window !== 'undefined' &&
-        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      if (reduce || p.to === 0) {
-        node.textContent = p.fmt(p.to);
+  // countUp is an attachment: it animates the element's text from zero to the target
+  // and re-runs (cancelling the running animation) whenever the target changes.
+  function countUp(to: number, fmt: (n: number) => string) {
+    return (node: HTMLElement) => {
+      const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (reduce || to === 0) {
+        node.textContent = fmt(to);
         return;
       }
       const dur = 1100;
       const start = performance.now();
+      let raf = 0;
       const step = (now: number) => {
         const t = Math.min(1, (now - start) / dur);
         const eased = 1 - Math.pow(1 - t, 3);
-        node.textContent = p.fmt(p.to * eased);
+        node.textContent = fmt(to * eased);
         if (t < 1) raf = requestAnimationFrame(step);
       };
       raf = requestAnimationFrame(step);
-    }
-    run(params);
-    return {
-      update(p: { to: number; fmt: (n: number) => string }) {
-        cancelAnimationFrame(raf);
-        run(p);
-      },
-      destroy() {
-        cancelAnimationFrame(raf);
-      }
+      return () => cancelAnimationFrame(raf);
     };
   }
 </script>
@@ -125,7 +116,7 @@
     <section class="metrics">
       {#each metrics as m, i (m.label)}
         <figure class="metric" style="--i:{i}">
-          <span class="value" use:countUp={{ to: m.to, fmt: m.fmt }}>{m.fmt(0)}</span>
+          <span class="value" {@attach countUp(m.to, m.fmt)}>{m.fmt(0)}</span>
           <figcaption>
             <span class="m-label">{m.label}</span>
             <span class="m-sub">{m.sub}</span>

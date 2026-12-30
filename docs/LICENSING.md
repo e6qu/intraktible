@@ -22,7 +22,7 @@ A dependency may only be used if its license permits inclusion in an AGPL-3.0-or
 
 ### ✅ Allowed (compatible) licenses
 Public-domain-equivalent and permissive: **MIT, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, Unlicense,
-Zlib, Apache-2.0, PostgreSQL, MPL-2.0**. Copyleft compatible: **LGPL-2.1-or-later, LGPL-3.0,
+Zlib, BlueOak-1.0.0, Apache-2.0, PostgreSQL, MPL-2.0**. Copyleft compatible: **LGPL-2.1-or-later, LGPL-3.0,
 GPL-2.0-or-later, GPL-3.0-or-later, AGPL-3.0-(or-later)**.
 
 ### ❌ Disallowed (incompatible or non-free)
@@ -40,6 +40,11 @@ GPL-2.0-or-later, GPL-3.0-or-later, AGPL-3.0-(or-later)**.
 Tools that are **not linked into or distributed with** the binary (linters, generators, CI) don't
 constrain our distributable license. (e.g. `golangci-lint` is GPL-3.0-or-later — fine to *use*, and
 GPL-3.0 is AGPL-compatible regardless.)
+
+One dev-only tool is under a license the list above disallows for dependencies: the
+**Terraform CLI** (BUSL-1.1) that the `terraform` CI job uses to validate
+`deploy/terraform/`. It is run, not linked or distributed. OpenTofu (MPL-2.0) would remove
+the exception and has not been evaluated against the module's tests.
 
 ## Direct dependencies
 
@@ -62,21 +67,26 @@ The CI gate, not this table, is authoritative; the table records what each depen
 | golang.org/x/time | rate limiting | BSD-3-Clause |
 | @xyflow/svelte | flow canvas (the only runtime web dependency) | MIT |
 | Svelte · SvelteKit · Vite · Vitest · Playwright · marked · ESLint · Prettier | web build and test (dev-only) | MIT · Apache-2.0 (Playwright) |
-| golangci-lint · gosec · deadcode · dupl · govulncheck · go-licenses | Go tooling (dev-only) | GPL-3.0-or-later (golangci-lint) · Apache-2.0 · BSD-3-Clause · MIT |
+| golangci-lint · gosec · deadcode · dupl · govulncheck · go-licenses | Go tooling (dev-only), pinned in the `Makefile` | GPL-3.0-or-later (golangci-lint) · Apache-2.0 · BSD-3-Clause · MIT |
 
 The AI provider is reached over HTTP with no vendor SDK.
 
 ## Enforcement
 
-- **Go:** `make licenses` runs `go-licenses check` against the allowlist and fails on any
-  disallowed or unknown license. It runs in `make ci` and the pre-push hook.
+- **Go:** `make licenses` runs `go-licenses check` (pinned in the `Makefile`) against the
+  allowlist and fails on any disallowed or unknown license. It runs in `make ci`, the CI
+  `go` job, and the pre-push hook.
   - **Manually vetted exception:** `modernc.org/mathutil` (a transitive dependency of the pure-Go
     SQLite driver) is `--ignore`d. Its `LICENSE` is plainly **BSD-3-Clause**, but the classifier
     cannot match its wording and reports "Unknown". Every other modernc / SQLite dependency
     classifies cleanly as BSD-3-Clause or MIT.
-- **Web:** there is **no automated license gate for npm dependencies yet** (tracked in
-  [BUGS.md](https://github.com/e6qu/intraktible/blob/main/BUGS.md)). Until there is, an npm
-  dependency is checked by hand when it is added.
+- **Web:** the same `make licenses` runs `cmd/npmlicenses` over `web/package-lock.json`.
+  Every installed package, development tools included, must declare an SPDX expression that
+  the allowlist (`NPM_ALLOWED_LICENSES` in the `Makefile`) satisfies: `A OR B` needs one side
+  allowed, `A AND B` both. A package with no license or an unreadable one fails. The check
+  reads what each package declares, not its license text.
+- **Age:** a dependency is also refused until it has been public for 72 hours
+  (`make cooldown`; [CONVENTIONS.md](CONVENTIONS.md#dependency-cooldown)).
 - **Adding a dependency:** announce it first — what it is for, who owns it, its license and security
   posture, and the in-repo alternative (see [AGENTS.md](../AGENTS.md)). Confirm its SPDX license is on
   the allowlist and add it to the table above.

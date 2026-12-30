@@ -5,14 +5,14 @@
      champion vs challenger; else recent decisions). Personas without a bespoke deck
      (Developer, Manager, Product) land here, so adding a persona needs only config. -->
 <script lang="ts">
-  import Icon from '$lib/Icon.svelte';
-  import Badge from '$lib/Badge.svelte';
-  import RelativeTime from '$lib/RelativeTime.svelte';
-  import { statusTone } from '$lib/badge';
-  import { persona, personaConfig, actionsFor } from '$lib/persona';
-  import { user } from '$lib/session';
-  import { personaHomeStats, DEFAULT_HOME_STATS, type DashboardData } from '$lib/dashboard';
-  import { appHref } from '$lib/paths';
+  import Icon from '#lib/Icon.svelte';
+  import Badge from '#lib/Badge.svelte';
+  import RelativeTime from '#lib/RelativeTime.svelte';
+  import { statusTone } from '#lib/badge';
+  import { persona, personaConfig, actionsFor } from '#lib/persona';
+  import { user } from '#lib/session';
+  import { personaHomeStats, DEFAULT_HOME_STATS, type DashboardData } from '#lib/dashboard';
+  import { appHref } from '#lib/paths';
 
   let { data }: { data: DashboardData } = $props();
 
@@ -115,7 +115,7 @@
       <h2>Start here</h2>
       <div class="actions">
         {#each actions as a (a.href)}
-          {@const external = a.href.startsWith('http')}
+          {const external = $derived(a.href.startsWith('http'))}
           <a
             class="action"
             href={appHref(a.href)}
@@ -184,9 +184,9 @@
             {#each activeExperiments as experiment (experiment.experiment_id)}
               <li>
                 <Badge tone={statusTone(experiment.state)}>{experiment.state}</Badge>
-                <a class="slug" href={appHref(`/experiments/${experiment.experiment_id}`)}
-                  >{experiment.spec.name}</a
-                >
+                <a class="slug" href={appHref(`/experiments/${experiment.experiment_id}`)}>
+                  {experiment.spec.name}
+                </a>
                 <span class="env">cohort {experiment.cohort}</span>
                 <span class="when">{exposureCount(experiment.experiment_id)} exposures</span>
               </li>

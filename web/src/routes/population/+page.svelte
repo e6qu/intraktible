@@ -2,10 +2,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
-  import Badge from '$lib/Badge.svelte';
-  import EmptyState from '$lib/EmptyState.svelte';
-  import RelativeTime from '$lib/RelativeTime.svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
+  import Badge from '#lib/Badge.svelte';
+  import EmptyState from '#lib/EmptyState.svelte';
+  import RelativeTime from '#lib/RelativeTime.svelte';
+  import Skeleton from '#lib/Skeleton.svelte';
   import {
     createPopulationJob,
     listFlows,
@@ -16,11 +16,11 @@
     type PopulationJobKind,
     type PopulationJobState,
     type PopulationJobSummary
-  } from '$lib/api';
-  import { appHref } from '$lib/paths';
-  import { roleAtLeast } from '$lib/roles';
-  import { user } from '$lib/session';
-  import { toast } from '$lib/toast';
+  } from '#lib/api';
+  import { appHref } from '#lib/paths';
+  import { roleAtLeast } from '#lib/roles';
+  import { user } from '#lib/session';
+  import { toast } from '#lib/toast';
 
   const key = '';
   let jobs = $state<PopulationJobSummary[]>([]);
@@ -143,51 +143,50 @@
       }}
     >
       <div class="form-grid">
-        <label
-          ><span>Job kind</span><select bind:value={kind}
-            ><option value="backtest">Backtest — records no decisions</option><option
-              value="decision">Decision — durable production-like records</option
-            ></select
-          ></label
-        >
-        <label
-          ><span>Flow</span><select aria-label="Flow" bind:value={slug} required
-            >{#each flows as flow (flow.flow_id)}<option value={flow.slug}
-                >{flow.name} · {flow.slug}</option
-              >{/each}</select
-          ></label
-        >
-        <label
-          ><span>Environment</span><select bind:value={environment}
-            ><option value="sandbox">sandbox</option><option value="staging">staging</option><option
-              value="production">production</option
-            ></select
-          ></label
-        >
-        <label
-          ><span>Concurrency</span><input
-            type="number"
-            min="1"
-            max="32"
-            bind:value={concurrency}
-          /></label
-        >
-        <label
-          ><span>Maximum attempts</span><input
+        <label>
+          <span>Job kind</span><select bind:value={kind}>
+            <option value="backtest">Backtest — records no decisions</option><option
+              value="decision"
+            >
+              Decision — durable production-like records
+            </option>
+          </select>
+        </label>
+        <label>
+          <span>Flow</span><select aria-label="Flow" bind:value={slug} required>
+            {#each flows as flow (flow.flow_id)}<option value={flow.slug}>
+                {flow.name} · {flow.slug}
+              </option>{/each}
+          </select>
+        </label>
+        <label>
+          <span>Environment</span><select bind:value={environment}>
+            <option value="sandbox">sandbox</option><option value="staging">staging</option><option
+              value="production"
+            >
+              production
+            </option>
+          </select>
+        </label>
+        <label>
+          <span>Concurrency</span><input type="number" min="1" max="32" bind:value={concurrency} />
+        </label>
+        <label>
+          <span>Maximum attempts</span><input
             type="number"
             min="1"
             max="10"
             bind:value={maxAttempts}
-          /></label
-        >
-        <label
-          ><span>Result retention days</span><input
+          />
+        </label>
+        <label>
+          <span>Result retention days</span><input
             type="number"
             min="1"
             max="3650"
             bind:value={retentionDays}
-          /></label
-        >
+          />
+        </label>
       </div>
       <label class="dataset">
         <span>Dataset</span>
@@ -198,9 +197,9 @@
           arm for every row before work starts.
         </small>
       </label>
-      <button class="primary" disabled={creating || !slug}
-        >{creating ? 'Queueing…' : 'Create durable job'}</button
-      >
+      <button class="primary" disabled={creating || !slug}>
+        {creating ? 'Queueing…' : 'Create durable job'}
+      </button>
     </form>
   {/if}
 
@@ -221,9 +220,9 @@
           </div>
           <div class="bar"><i style={`width:${progress(job)}%`}></i></div>
           <div class="counts">
-            <span>{job.succeeded} succeeded</span><span>{job.failed} failed</span><span
-              >{job.running} running</span
-            ><span>{job.pending} pending</span>
+            <span>{job.succeeded} succeeded</span><span>{job.failed} failed</span><span>
+              {job.running} running
+            </span><span>{job.pending} pending</span>
           </div>
           <small>{job.total} inputs · updated <RelativeTime value={job.updated_at} /></small>
         </a>

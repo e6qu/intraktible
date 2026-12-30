@@ -10,7 +10,7 @@
 // The closed enums that mirror Go one-to-one are GENERATED from the Go consts
 // (enums.generated.ts, via `make tsenums`) — the Go enum is the single source of
 // truth, so the TS values cannot drift (a drift-check test fails CI otherwise). We
-// re-export them here so callers keep importing from `$lib/api`. A typo'd or
+// re-export them here so callers keep importing from `#lib/api`. A typo'd or
 // unhandled value fails type-check rather than silently rendering, and exhaustive
 // switches use assertNever to flag a missing case at compile time.
 import type {
@@ -1420,12 +1420,7 @@ export async function publishVersion(
 
 export type DraftState = 'active' | 'archived';
 export type ChangeSetState =
-  | 'draft'
-  | 'in_review'
-  | 'changes_requested'
-  | 'approved'
-  | 'publishing'
-  | 'published';
+  'draft' | 'in_review' | 'changes_requested' | 'approved' | 'publishing' | 'published';
 
 export interface AuthoringDraft {
   draft_id: string;
@@ -7353,8 +7348,7 @@ export interface DatasetSpec {
   exclusion_rules?: PopulationRule[];
   purpose: string;
   consent_requirement:
-    | { mode: 'not_required'; purpose?: never }
-    | { mode: 'active'; purpose: string };
+    { mode: 'not_required'; purpose?: never } | { mode: 'active'; purpose: string };
   retention_days: number;
   partitions: { train_bps: number; validation_bps: number; test_bps: number };
 }

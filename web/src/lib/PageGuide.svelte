@@ -1,34 +1,34 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
   Per-page guide: a right slide-over that explains the current page — what it's for,
-  what you can do here, and the key flows — keyed by the route id ($page.route.id).
+  what you can do here, and the key flows — keyed by the route id (page.route.id).
   A slide-over (not a centered modal) so the content reads alongside the UI it
-  describes. Content lives in $lib/help/registry; pages need no per-page markup.
-  Opened from the header guide button or the command palette ($lib/guide store).
+  describes. Content lives in #lib/help/registry; pages need no per-page markup.
+  Opened from the header guide button or the command palette (#lib/guide store).
 -->
 <script lang="ts">
-  import { page } from '$app/stores';
-  import Icon from '$lib/Icon.svelte';
-  import { appHref } from '$lib/paths';
-  import { guideOpen, closeGuide } from '$lib/guide';
-  import { helpFor } from '$lib/help/registry';
-  import { buildCurrentPageExport, exportFilename } from '$lib/aiexport';
-  import { copyText } from '$lib/clipboard';
-  import { toast } from '$lib/toast';
+  import { page } from '$app/state';
+  import Icon from '#lib/Icon.svelte';
+  import { appHref } from '#lib/paths';
+  import { guideOpen, closeGuide } from '#lib/guide';
+  import { helpFor } from '#lib/help/registry';
+  import { buildCurrentPageExport, exportFilename } from '#lib/aiexport';
+  import { copyText } from '#lib/clipboard';
+  import { toast } from '#lib/toast';
 
-  const help = $derived(helpFor($page.route.id));
+  const help = $derived(helpFor(page.route.id));
 
   // "Export for AI": the same guide content plus the page's recorded API calls
   // and a summary of what it currently shows, as one markdown document.
   async function copyForAI(): Promise<void> {
-    await copyText(buildCurrentPageExport($page.route.id, $page.url.pathname), 'Copied for AI');
+    await copyText(buildCurrentPageExport(page.route.id, page.url.pathname), 'Copied for AI');
   }
   function downloadForAI(): void {
-    const text = buildCurrentPageExport($page.route.id, $page.url.pathname);
+    const text = buildCurrentPageExport(page.route.id, page.url.pathname);
     const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = exportFilename($page.route.id ?? '');
+    a.download = exportFilename(page.route.id ?? '');
     a.click();
     // Revoke on a later tick — a synchronous revoke can race the browser's blob
     // fetch and abort the download.
@@ -40,10 +40,10 @@
   let restoreFocusEl: HTMLElement | null = null;
 
   // Auto-close on navigation so the guide never shows the wrong page's content.
-  let lastPath = $state($page.url.pathname);
+  let lastPath = $state(page.url.pathname);
   $effect(() => {
-    if ($page.url.pathname !== lastPath) {
-      lastPath = $page.url.pathname;
+    if (page.url.pathname !== lastPath) {
+      lastPath = page.url.pathname;
       closeGuide();
     }
   });

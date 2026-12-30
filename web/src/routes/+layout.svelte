@@ -5,10 +5,10 @@
   import '../app.css';
   import { onMount } from 'svelte';
   import { get } from 'svelte/store';
-  import { page } from '$app/stores';
+  import { page } from '$app/state';
   import { afterNavigate, goto } from '$app/navigation';
-  import Icon from '$lib/Icon.svelte';
-  import { initTheme, toggleTheme, theme as themeStore } from '$lib/theme';
+  import Icon from '#lib/Icon.svelte';
+  import { initTheme, toggleTheme, theme as themeStore } from '#lib/theme';
   import {
     initPersona,
     setPersona,
@@ -16,24 +16,24 @@
     PERSONAS,
     personaConfig,
     navFor
-  } from '$lib/persona';
-  import { user, refreshUser, signOut } from '$lib/session';
-  import { listSsoProviders } from '$lib/api';
-  import { appHref } from '$lib/paths';
-  import { openPalette } from '$lib/palette';
-  import { openGuide } from '$lib/guide';
-  import { helpFor } from '$lib/help/registry';
-  import { resetRecorder } from '$lib/recorder';
-  import { buildCurrentPageExport } from '$lib/aiexport';
-  import { copyText } from '$lib/clipboard';
-  import { toast } from '$lib/toast';
-  import Toasts from '$lib/Toasts.svelte';
-  import CommandPalette from '$lib/CommandPalette.svelte';
-  import ShortcutsOverlay from '$lib/ShortcutsOverlay.svelte';
-  import PageGuide from '$lib/PageGuide.svelte';
-  import NotificationsBell from '$lib/NotificationsBell.svelte';
-  import DemoBanner from '$lib/DemoBanner.svelte';
-  import BuildInfo from '$lib/BuildInfo.svelte';
+  } from '#lib/persona';
+  import { user, refreshUser, signOut } from '#lib/session';
+  import { listSsoProviders } from '#lib/api';
+  import { appHref } from '#lib/paths';
+  import { openPalette } from '#lib/palette';
+  import { openGuide } from '#lib/guide';
+  import { helpFor } from '#lib/help/registry';
+  import { resetRecorder } from '#lib/recorder';
+  import { buildCurrentPageExport } from '#lib/aiexport';
+  import { copyText } from '#lib/clipboard';
+  import { toast } from '#lib/toast';
+  import Toasts from '#lib/Toasts.svelte';
+  import CommandPalette from '#lib/CommandPalette.svelte';
+  import ShortcutsOverlay from '#lib/ShortcutsOverlay.svelte';
+  import PageGuide from '#lib/PageGuide.svelte';
+  import NotificationsBell from '#lib/NotificationsBell.svelte';
+  import DemoBanner from '#lib/DemoBanner.svelte';
+  import BuildInfo from '#lib/BuildInfo.svelte';
 
   let { children } = $props();
   let theme = $state<'light' | 'dark'>('light');
@@ -95,7 +95,7 @@
 
   // One-click "copy this page for AI" — the same document the guide panel offers.
   async function copyForAI(): Promise<void> {
-    await copyText(buildCurrentPageExport($page.route.id, $page.url.pathname), 'Copied for AI');
+    await copyText(buildCurrentPageExport(page.route.id, page.url.pathname), 'Copied for AI');
   }
 
   // Signing out clears the session server-side and in the store. Every path ends
@@ -122,16 +122,16 @@
   // surfaces for non-admins, so a manager/executive never lands on a 403 dead-end.
   const nav = $derived(navFor(persona, $user?.role));
 
-  const path = $derived($page.url.pathname);
+  const path = $derived(page.url.pathname);
   // A per-page browser title from the help registry (which already names every page),
   // so tabs/bookmarks read "Decision trace · intraktible" rather than "untitled page".
-  const pageTitle = $derived(helpFor($page.route.id ?? '')?.title);
+  const pageTitle = $derived(helpFor(page.route.id ?? '')?.title);
   // The sign-in screen shows only minimal chrome (brand + theme) — not the full
   // authenticated nav/account controls.
   // Route id (not the pathname) so it matches under a base path too — comparing the raw
   // pathname to "/login" is always false on the /<repo>/demo/ deploy, which would leak
   // the full app chrome onto the sign-in screen.
-  const isLogin = $derived(($page.route.id ?? '') === '/login');
+  const isLogin = $derived((page.route.id ?? '') === '/login');
   // Compare against the BASE-PREFIXED href (what's actually rendered): under a base
   // path (e.g. the /intraktible/demo/ deploy) the pathname carries the prefix, so
   // comparing the raw "/engine" would never match and no item would read as current.
@@ -220,8 +220,7 @@
       {#each nav as item (item.href)}
         <a
           href={appHref(item.href)}
-          class="navlink"
-          class:active={active(appHref(item.href))}
+          class={['navlink', { active: active(appHref(item.href)) }]}
           aria-current={active(appHref(item.href)) ? 'page' : undefined}
           title={item.label}
         >
@@ -260,14 +259,16 @@
           : `View as — current: ${currentPersona.label}`}
       >
         {#if $user}
-          <span class="avatar user-avatar" data-testid="user-avatar" aria-hidden="true"
-            >{initials($user.actor)}</span
-          >
+          <span class="avatar user-avatar" data-testid="user-avatar" aria-hidden="true">
+            {initials($user.actor)}
+          </span>
           <span
             class="persona-name"
             data-testid="user-identity"
-            data-shauth-user={$user.username ? $user.username : undefined}>{$user.actor}</span
+            data-shauth-user={$user.username ? $user.username : undefined}
           >
+            {$user.actor}
+          </span>
         {:else}
           <span class="avatar"><Icon name={currentPersona.icon} size={16} /></span>
           <span class="persona-name">{currentPersona.label}</span>
@@ -294,16 +295,16 @@
         </p>
         {#each PERSONAS as p (p.id)}
           <button
-            class="persona-opt"
-            class:on={persona === p.id}
+            class={['persona-opt', { on: persona === p.id }]}
             role="menuitemradio"
             aria-checked={persona === p.id}
             onclick={() => choose(p.id)}
           >
             <span class="opt-avatar" data-p={p.id}><Icon name={p.icon} size={16} /></span>
             <span class="opt-text"><b>{p.label}</b><small>{p.blurb}</small></span>
-            {#if persona === p.id}<span class="opt-check"><Icon name="check" size={14} /></span
-              >{/if}
+            {#if persona === p.id}<span class="opt-check">
+                <Icon name="check" size={14} />
+              </span>{/if}
           </button>
         {/each}
         {#if $user}
@@ -321,7 +322,7 @@
       aria-label="Copy this page for AI"
       title="Copy for AI — a machine-readable export of this page (what it is, its API calls, its content)"
       data-testid="ai-copy-trigger"
-      disabled={!helpFor($page.route.id)}
+      disabled={!helpFor(page.route.id)}
     >
       <Icon name="copy" size={16} />
     </button>
@@ -331,7 +332,7 @@
       aria-label="Guide for this page"
       title="Page guide — what this page is for and how to use it"
       data-testid="guide-trigger"
-      disabled={!helpFor($page.route.id)}
+      disabled={!helpFor(page.route.id)}
     >
       <Icon name="help" size={17} />
     </button>
