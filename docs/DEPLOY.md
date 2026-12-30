@@ -51,13 +51,12 @@ Three tiers, and they matter:
   Every attempt has a durable owner, lease, heartbeat, and bounded timeout;
   another worker can take over only after lease expiry. Keep at least two
   replicas so one task loss cannot stall accepted work.
-- **Scheduler tier** — a **singleton** (1 replica) that runs the timed sweeps
-  (monitor alerts, model-drift alerts, time-boxed deploy activation/revert, SLA
-  breach sweep). These sweeps are not leader-elected, so running them on more than
-  one replica would double-deliver alerts. The API tier therefore runs with
-  `INTRAKTIBLE_MONITOR_INTERVAL` **unset**; only the scheduler tier sets it. (The
-  deploy-activation sweep is additionally claim-guarded, so it is safe either way,
-  but keep the alert sweeps on the singleton.)
+- **Scheduler tier** — runs the timed sweeps (monitor alerts, model-drift alerts,
+  time-boxed deploy activation/revert, SLA breach sweep) with
+  `--process-role=scheduler`. Every sweep is leader-elected through event-log
+  claims: exactly one replica ticks per sweep epoch, so redundant replicas are safe
+  and the Helm chart defaults to two. Only this tier sets
+  `INTRAKTIBLE_MONITOR_INTERVAL`.
 
 The event log and projection store are external dependencies for HA: use a
 networked log (`--log=postgres` or `--log=nats`) and `--store=postgres` so every
@@ -158,7 +157,7 @@ Design, and why each choice:
 - **Shared fck-rds PostgreSQL** backs both `--log=postgres` and `--store=postgres` through
   an isolated tenant database. A cold replica resumes projections from its durable checkpoint
   (not a full log replay), so the wake stays incremental.
-- **The singleton scheduler is event-driven.** By default EventBridge wakes the scheduler
+- **The scheduler is event-driven** (one task in this module). By default EventBridge wakes the scheduler
   service briefly on a cron to run one
   sweep window, then scales it back to zero (a `warm` always-on mode is also available). See
   the module README for the trade-off and the clean long-term fix (an idempotent

@@ -95,12 +95,13 @@ proved by `TestBackupRestoreReplayRoundTrip` and `TestBackupRestoreCLIRoundTrip`
 
 - **Total order, per log.** Every event carries a single monotonically increasing
   `seq`. The append path serializes order; the consistency ceiling today is one
-  global ordered log per deployment (the event-spine partition design in PLAN §8b.8
-  is deliberately conservative — canonical order is retained where replay safety
-  requires it).
+  global ordered log per deployment (partitioning was deliberately not built —
+  canonical order is retained where replay safety requires it).
 - **Per-tenant reads, replay, and claims.** Reads and `replay` are scoped by
   `(org, workspace)` key prefix; cross-tenant isolation is enforced there and
-  covered by `TestCrossTenantIsolation`. Optimistic-concurrency claims
+  covered by `TestCrossTenantIsolation`. One known exception on the write side: the
+  command folds for packs, providers, and communication channels do not filter by
+  tenant (BUGS.md F-1). Optimistic-concurrency claims
   (`Envelope.Unique`) fence exactly-once outcomes per tenant across replicas.
 - **Eventual consistency for read models.** Projections are rebuilt views over the
   log. A single-writer checkpoint (locked row on durable stores) makes multi-replica

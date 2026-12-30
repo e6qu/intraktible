@@ -12,11 +12,20 @@ command/     # validate (pure) -> emit events; decide loads a version, runs the 
 flows/       # events -> JSONB read model (flow registry: metadata + published versions)
 history/     # events -> JSONB read model (decision history: request, node trace, response)
 service/     # HTTP handlers + wiring (imperative shell)
+
+authoring/   # drafts, changesets, reusable components, canonical import/export, semantic diff
+experiments/ outcomes/ population/   # governed experiments, decision-linked outcomes, durable jobs
+policy/ preapproval/ grants/         # operational policies, pre-approval grants, per-flow access
+assertions/ backtest/ shadow/        # pre-deploy tests, record-nothing replay, shadow comparison
+models/      # model registry, training, serving, drift and performance
+monitor/ notify/ analytics/ schedule/   # monitors, webhook delivery, metrics and SLOs, timed deploys
+export/ layout/                      # Mermaid, BPMN, DOT, JSON export and canvas layout
 ```
 
-Status: **done (Phase 1).** (Phase 3 wired Context Layer features in — see below.)
+This guide covers the flow model, the node types, and the execution runtime. The surrounding
+packages are summarized in [../PLAN.md](../PLAN.md) §4.1 and §8b.
 
-Done — flow model + versioning (vertical slice, command→event→projection→API, durable & replayable):
+Flow model and versioning:
 - Flow = versioned DAG of typed nodes/edges; each `FlowVersionPublished` is immutable, numbered
   monotonically (1, 2, …) and stamped with a content `etag` over `(graph, input_schema)`.
 - `ValidateGraph` fails loudly: unique node IDs of known types, exactly one Input + ≥1 Output,
@@ -87,7 +96,7 @@ Done — flow model + versioning (vertical slice, command→event→projection�
     roll-up with bounded attention items
 - Run it: `intraktible serve --modules=decision-engine`.
 
-Done — execution runtime + decide API + decision history (the decision event stream, PLAN.md §3.3):
+Execution runtime, decide API, and decision history (the decision event stream, PLAN.md §3.3):
 - `domain.Execute` is a **pure, deterministic** DAG traversal (input → … → output) over a published
   graph. Node engines: **Input, Assignment, Rule, Split, Scorecard, Decision Table, 2D Matrix, Code,
   Connect, AI, Predict, ManualReview, Reason, Output** (a ManualReview node escalates to the Case Manager — opens a case;
@@ -267,7 +276,7 @@ Done — execution runtime + decide API + decision history (the decision event s
   `GET /v1/flows/{flow_id}/export?format=mermaid|mermaid-state|bpmn|dot|json[&version=N]`,
   `GET /v1/decisions/{decision_id}/export?format=mermaid|dot|json`, the `intraktible export` CLI, and the
   builder + decision-detail UI (download/copy per format).
-- **Context + agents (Phase 3/4):** a decide call may carry `{entity_type, entity_id}`; the shell folds
+- **Context + agents:** a decide call may carry `{entity_type, entity_id}`; the shell folds
   that entity's computed features into the input under `features.*` (so a Rule/Split expression can
   read `features.txn_count_24h`). When traversal reaches a **Connect** node, the
   shell invokes its named connector with the record at that exact point and

@@ -1,7 +1,18 @@
-# platform — shared core & infrastructure
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 
-New here? Start at [../AGENTS.md](../AGENTS.md). Shared building blocks for all four components
+# platform — shared infrastructure
+
+New here? Start at [../AGENTS.md](../AGENTS.md). The building blocks every component shares
 (see [../PLAN.md](../PLAN.md) §5):
-`eventlog/` (pure-Go append-only log + bus) · `store/` (SQLite/Postgres JSONB adapters) ·
-`projection/` (runtime + rebuild) · `schema/` (dynamic JSON Schema) · `ai/` (pluggable provider) ·
-`httpx/` (server/routing/middleware) · `auth/` (static + managed API keys, sessions) · `telemetry/`.
+
+- **Log and views:** `eventlog/` (append-only log: file WAL, SQLite, Postgres, NATS) ·
+  `projection/` (runtime, checkpoints, rebuild) · `store/` (memory, SQLite, Postgres JSONB).
+- **Identity and access:** `identity/` · `auth/` (API keys, sessions, OIDC, SAML) · `scim/` ·
+  `httpx/` (server, middleware, route authorization).
+- **Data protection:** `secretbox/` · `kms/` · `erasure/` · `privacy/` · `consent/` · `sharing/` ·
+  `jurisdiction/`.
+- **Runtime:** `ai/` (provider interface, guardrails) · `effect/` · `scheduler/` · `leader/`.
+- **Collaboration and audit:** `audit/` · `comments/` · `notifications/`.
+- **Observability:** `metrics/` · `monitoring/` · `telemetry/`.
+- **Contract and UI:** `openapi/` · `schema/` · `web/` (the embedded UI).
+- **Support:** `mo/` · `stats/` · `testutil/`.

@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
 # Lawful basis & consent records
 
 Intraktible's users are businesses — banks, insurers, fintechs — deciding on *their*

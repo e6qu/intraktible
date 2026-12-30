@@ -1,32 +1,35 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
 # Honest gaps & competitive scope
 
-This document is deliberately candid about where intraktible is **thin or missing**,
-so the docs don't oversell. It complements [Enterprise readiness](./enterprise.html),
-which covers the regulated-enterprise envelope. Read this one for the unflattering
-truth: what a buyer comparing intraktible against commercial decisioning platforms
-(credit/risk/fraud SaaS) and against process-orchestration engines (e.g. **Camunda**)
-will find genuinely absent or shallow.
+Where intraktible is **missing, thin, or not what its name suggests**. It complements
+[Enterprise readiness](./enterprise.html), which lists the implemented controls. Read this page
+before relying on any claim elsewhere.
 
-## What is genuinely real (so the gaps are in context)
+## Surfaces that record but do not act
 
-Verified in code, not marketing: the decision engine actually executes every node
-type with input-varying results; the expression evaluator is a real VM; Predict is
-real math (logistic / gradient-boosted trees / expression / egress-guarded external);
-everything is event-sourced and replayable; four-eyes maker-checker for production
-flows, models, and operational policy versions; immutable agent-version pins in
-governed flows; RBAC, OIDC/SAML
-SSO, SCIM, AES-256-GCM at-rest encryption, crypto-shred erasure, and an SR 11-7 model
-inventory are all real and enforced. Stable-cohort governed experiments, corrected
-decision-linked outcomes, and durable multi-worker population decision/backtest jobs
-are also real. Case Manager is a governed operational workbench rather than a generic
-task list: immutable type/state/evidence contracts, typed role-authorized field edits, atomic attribute/skill/capacity/
-age routing, saved/search/bulk/duplicate/rebalance operations, independent QA,
-validated outcomes, SLA delivery history, analytics, and lifecycle-aware evidence
-are event-sourced and exposed in the UI. The decision table is DMN-grade (five hit
-policies + aggregation).
-**None of the gaps below are facades** — they are honestly missing or honestly
-shallow capabilities.
+Four surfaces exist in the API and UI and currently record lifecycle events without the behaviour
+the events describe. Treat them as absent.
+
+| Surface | What it suggests | What happens |
+| --- | --- | --- |
+| **Provider lifecycle** (`/v1/providers`) | Pausing or retiring a provider stops its traffic; conformance tests and health are measured. | No fetch consults provider state. The conformance test is one fetch that passes on any valid JSON. Health counts only manual successful fetches, so errors are always zero. |
+| **Solution packs** (`/v1/packs`) | Installing a pack adds its flows, policies, and case types to the workspace. | Install records an event and creates nothing. Any non-empty string is accepted as a signature. |
+| **Communication channels** (`/v1/comms`) | Messages are sent to applicants and delivery is tracked. | There is no sender. The "delivery" endpoint stores whatever the caller reports. |
+| **Tenant suspension and quotas** (`/v1/tenancy`) | Suspending a tenant or revoking a member removes access; quotas limit usage. | Access is unchanged. Only the workspace count is enforced; decision, artifact, and spend quotas, residency, and plan are stored and never read. |
+
+These are being made real or removed; the plan and its exit evidence are in
+[PLAN.md](https://github.com/e6qu/intraktible/blob/main/PLAN.md) §8b.9a, and the individual defects
+are in [BUGS.md](https://github.com/e6qu/intraktible/blob/main/BUGS.md).
+
+Two further limits of the same kind:
+
+- **The demo's AI is simulated.** Live AI calls in the hosted demo are answered by an in-browser
+  simulator. Seeded historical runs are scripted as well, and are currently recorded under a real
+  provider's name and model names — a labelling defect, scheduled for correction.
+- **External model artifacts have no trust anchor.** Registering an externally trained artifact
+  verifies its signature against a key supplied in the same request and accepts caller-declared
+  scan results.
 
 ## Positioning: a decision engine with light, durable orchestration
 
@@ -62,108 +65,43 @@ complexity. It is proven by a cold-rebuild test (`history.TestSuspendedDecisionS
 the entire read model is discarded and rebuilt from the log, and the suspended decision
 still resumes to completion.
 
-**Reminders, not auto-resume.** A human step *waits* for the human — nothing auto-resolves
-it. A reminder/notification layer instead pulls reviewers to their pending tasks: the
-notifications projector turns case lifecycle events into inbox items (assigned → the
-assignee; due-soon and overdue → the assignee, driven by the SLA sweep), and an
-*unassigned* task is addressed to a shared **reviewer queue** that every review-capable
-user sees. An overdue task also escalates to the operator-configured **webhook**
-(egress-guarded, the same channel as monitor alerts). This reuses the existing inbox +
-SLA sweep + webhook plumbing — no new subsystem.
+**Reminders, not auto-resume.** A human step waits for the human. Due-soon and overdue
+notifications reach the assignee (or a shared reviewer queue when unassigned), and an overdue task
+escalates to an operator-configured webhook.
 
-## Deficiencies & shallow areas (prioritized)
+## Thin areas
 
-Sizes are rough effort to become competitively credible. **S** = days, **M** = ~1–2
-weeks, **L** = a real project.
+1. **Data providers.** Connectors are generic: HTTP, GraphQL, SQL (SQLite and Postgres, read-only),
+   Plaid- and Stripe-shaped adapters, a bureau-shaped POST that normalizes a response through
+   configurable field paths, and in-process sanctions screening against an operator-supplied
+   watchlist. None has been run against a live bureau or vendor, there are no maintained vendor
+   integrations, and the fraud, OCR, and device-risk catalog entries are plain HTTP templates. There
+   is no MySQL connector.
+2. **Feature computation at volume.** Features are computed point-in-time with a read-through
+   cache. A cold or expired value folds the entity's whole event stream — there are no
+   incrementally maintained rolling aggregates and no streaming ingestion.
+3. **Model training.** Training fits logistic regression only. Gradient-boosted trees can be
+   served but not trained here, and there is no ONNX runtime.
+4. **More than one way to do the same thing.** There are several ways to create a model, two agent
+   registries (flow AI nodes use the older, ungoverned one), and a legacy deployment-level challenger
+   beside governed experiments. Convergence is planned (PLAN §8b.9a, E12).
+5. **AI providers.** One adapter ships: an OpenAI-compatible HTTP client. Other providers work only
+   through a compatible endpoint.
+6. **Scorecards.** Banded scoring with reason codes, but no points-to-double-odds scaling or
+   calibration.
+7. **Drift.** Covariate drift is a mean and variance shift per feature, not a per-feature PSI
+   histogram.
+8. **Outbound communication.** Webhooks only. There is no email or SMS delivery.
+9. **Scale and regions.** Single region. The Postgres event log serializes appends to preserve one
+   total order; measured throughput is in
+   [PERFORMANCE](https://github.com/e6qu/intraktible/blob/main/docs/PERFORMANCE.md). No published
+   capacity or availability profile has been measured for a multi-replica deployment.
+10. **Operating evidence.** No certification, penetration test, or production reference deployment
+    exists.
 
-1. **Feature store — DONE (incremental precompute still open).** The feature layer is
-   now a feature store: (a) a wider aggregation set — count, sum, avg, min, max, last,
-   first, count_distinct; (b) **point-in-time correctness** — `Compute` windows against
-   an explicit `as_of` instant (only events that had occurred by then), exposed as
-   `GET .../features?as_of=<RFC3339>`, so a decision's features are reproducible; (c)
-   **versioning + lineage** — every (re)definition bumps a monotonic version, and a
-   computed value carries the version + the event count that fed it; (d) **precompute +
-   caching** — a per-entity materialized read-through cache (`context_feature_values`)
-   serves a warm value without folding the event stream, invalidating on a new entity
-   event, a redefinition, or window expiry. Remaining (optional): proactive/incremental
-   materialization (maintaining rolling aggregates) for very high-volume entities, where
-   the read-through fold on a cold/expired value is still O(events).
-2. **Connectors — real adapters added; long-tail catalog still HTTP templates.** The
-   subsystem already had real Plaid/Stripe provider adapters (preconfigured host + auth,
-   egress-guarded, OAuth2). Added: a **credit-bureau** adapter (Experian/Equifax/
-   TransUnion — inquiry POST under the operator's auth, response normalized to a common
-   `{provider, score, band, reason_codes}` via configurable field paths, so a scorecard
-   reads one shape regardless of bureau); a **sanctions/PEP screening** connector (a
-   deterministic in-process OFAC/EU/UN name screener — token-set fuzzy match against an
-   operator watchlist, no network, replayable); and **Postgres** support in the SQL
-   connector (positional `$1` args, a read-only transaction so a connector can't mutate
-   the DB — verified against a real Postgres). The catalog's credit-bureau and
-   watchlist templates now instantiate these real adapters instead of http stubs.
-   Remaining (optional): MySQL (same driver-import pattern), and the long tail of
-   labelled catalog templates (fraud/OCR/device-risk) that are still generic http
-   scaffolds — a real adapter per vendor is added on demand.
-3. **Scorecard node — banded, DONE (calibration still open).** The scorecard now
-   supports score bands: the summed score falls into the highest band whose `min` it
-   reaches, which labels the outcome (a grade, written to a configurable `band` output)
-   and emits that band's adverse-action reason codes (the standard `{code, description}`
-   shape the history projector lifts). Bands are authored in the builder's node
-   inspector and validated at publish. Remaining (optional): scaling/calibration
-   (points-to-double-odds), which few evaluations require.
-4. **Model training — DONE (logistic).** `POST /v1/models/train` fits a
-   logistic-regression model from a labelled dataset and defines it — a servable
-   `KindLogistic` model, no hand-authored coefficients. The fit is a deterministic batch
-   gradient descent (z-scored features, de-standardized back to raw space) with k-fold
-   **cross-validation** (AUC / log-loss / accuracy) and **feature importance**
-   (standardized-coefficient magnitude). Being deterministic, re-training the same
-   dataset/options reproduces the model and report. Authored from the `/models` builder.
-   Remaining (optional): GBM/tree training (the serve path already supports `gbm`), and
-   a dataset registry so a training set is stored/versioned rather than posted per run.
-5. **Expression-language ergonomics — DONE.** expr-lang in fact ships a full standard
-   library (strings/numbers/collections/date-parse); the gap was that it was
-   undocumented, so authors reached for Starlark unnecessarily. It is now cataloged in
-   `docs/EXPRESSIONS.md` (v2). In the same pass the one non-deterministic builtin,
-   `now()`, was disabled and is rejected at publish — closing a latent replayability
-   hole in the "no clock, no I/O" guarantee.
-6. **Model monitoring — DONE (covariate drift + attributable outcomes).** Alongside the existing
-   prediction-distribution PSI, the drift report now includes **covariate (input-feature)
-   drift**: a prediction records the model's input feature values, the projector folds
-   per-feature running mean/variance (Welford), and `GET /v1/models/{name}/drift` reports
-   each feature's standardized mean shift + variance ratio vs the captured baseline — a
-   leading indicator that precedes prediction drift. **Outcome reconciliation**:
-   `POST /v1/outcomes` records a binary or continuous decision-linked business fact
-   with event/source/label-version lineage, while corrections retain every prior
-   revision. The backend resolves exact probability, model version, and experiment
-   treatment from immutable decision evidence; callers cannot author them.
-   `GET /v1/models/{name}/performance?outcome_key=…` reports calibration, accuracy,
-   Brier score, and realized AUC for the exact current model/cohort — live performance
-   from corrected ground truth. Redefining a model starts a clean drift/performance
-   cohort. The old model-specific outcome route remains compatibility-only. Remaining
-   (optional): full per-feature PSI histograms (mean/variance shift is the bounded
-   signal today).
-7. **Example/template library — DONE.** A "New from template" gallery on the Flows page
-   ships 6 importable starters (Consumer Credit STP, CNP Fraud, Sanctions/PEP, KYB, BNPL,
-   Chargeback) that exercise the differentiating node types. Remaining (optional): convert
-   a *seed* flow to scorecard/decision_table so those nodes appear in seeded, not just
-   template, flows.
-8. **SLO attainment — rolling window, DONE.** The metrics projection now retains a
-   bounded ring of per-UTC-day outcome buckets (90 days, pruned relative to the newest
-   day so replay stays deterministic), and an SLO may set a `window_days` (0 = all-time).
-   Attainment over the window keeps a long-lived flow's recent breach from being diluted
-   by its lifetime history; the SLO card shows the window and lets an operator set it.
-9. **Indexed audit projection — DONE.** The audit read no longer folds the whole
-   (multi-tenant) event log per query. A platform-level `audit.Projector` re-indexes
-   every event into an `audit_entries` collection keyed by `(org, workspace, seq)`, so a
-   query is an INDEXED prefix range scan of just the caller's tenant (the store's
-   C-collation `(collection, key)` index bounds it on SQLite/Postgres) over pre-derived
-   compact entries — not a re-read of every event. Trade-off: the audit read is now
-   eventually-consistent (a projection) like every other read model, and the index
-   duplicates the payload for the resource-value filter; both are the standard cost of
-   an indexed read model and it rebuilds from the log on replay.
+## Where intraktible leads
 
-## Where intraktible genuinely leads
-
-To keep the ledger honest in both directions: the **single-binary self-host** (embedded
-UI, SQLite/Postgres/NATS, no cloud dependency), the **event-sourced replayable core**,
-and the **SR 11-7 / model-risk inventory** are real strengths that the commercial
-decisioning SaaS and the orchestration engines do **not** match out of the box. These
-are under-sold, not over-sold.
+The **single-binary self-host** (embedded UI, no cloud dependency), the **event-sourced, replayable
+core** — every decision can be re-run from its recorded inputs and effects — and the **model-risk
+inventory** assembled from live evidence are strengths that commercial decisioning SaaS and
+orchestration engines do not offer out of the box.

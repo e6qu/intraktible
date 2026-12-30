@@ -2,33 +2,42 @@
 
 # intraktible
 
-Open-source MVPs of a commercial **Agentic Decision Platform**, in four components:
+An open-source, self-hostable **decision platform with a governance layer**: build decision flows
+visually, run them deterministically, and keep every decision replayable from an append-only event
+log.
 
-- **decision-engine/** — drag-and-drop builder + execution runtime for versioned decision flows
-- **case-manager/** — governed case types/fields, atomic routing/queues, bulk review, evidence/attachments,
-  independent QA, SLA delivery operations, analytics, and exact suspended-decision resume
-- **context-layer/** — entities/events/features data model + connectors
-- **agent-manager/** — configure/run/monitor LLM task-agents inside flows
+- **decision-engine/** — visual flow builder and execution runtime; governed authoring and
+  four-eyes deployment; experiments with decision-linked outcomes; durable batch and backtest jobs;
+  model registry with drift and performance monitoring
+- **case-manager/** — governed case types, routing and queues, bulk review, evidence, independent
+  QA, SLA operations, analytics, and exact resume of a decision suspended for human review
+- **context-layer/** — entities, events, point-in-time features, and connectors to outside data
+- **agent-manager/** — LLM task agents inside flows and case work: runs, evaluation, governed
+  releases and deployments
 
-The Decision Engine also includes governed, stable-cohort experiments with
-decision-linked outcomes and statistical guardrails, plus durable multi-worker
-population decision/backtest jobs with pause, recovery, retry, and retained results.
+Around those: a modeling pipeline (dataset snapshots, training and evaluation jobs), a model-risk
+inventory, and a credit-lending compliance set (fair-lending screening, adverse-action notices,
+reconsideration, consent, retention, erasure).
 
-**Stack:** Go (functional core / imperative shell) backend · SvelteKit + Svelte Flow frontend ·
-pure-Go embedded append-only **event log** with **hybrid event sourcing** + JSONB projections
-(pluggable SQLite/Postgres) · modular monolith that also splits into services · pluggable AI provider.
+**Stack:** Go (functional core / imperative shell) · SvelteKit + Svelte Flow, embedded in the
+binary · a pluggable append-only **event log** (file WAL, SQLite, Postgres, NATS) with JSONB
+projections (memory, SQLite, Postgres) · a modular monolith that also splits into services ·
+OIDC/SAML SSO, SCIM, RBAC · a pluggable AI provider.
 
-See **[PLAN.md](PLAN.md)** for the full architecture and roadmap. Status: the **MVP and the first
-enterprise platform tracks are complete** — all four components, shared governance, durable execution,
-experimentation/outcomes, and population automation are built, with replay/rollback operator tooling
-and split-service deployment profiles. Start at **[AGENTS.md](AGENTS.md)**; a runnable end-to-end
-walkthrough is in **[docs/EXAMPLE.md](docs/EXAMPLE.md)**. The delivered audit is
-**[BUGS.md](BUGS.md)**.
+**Honest status.** The core above is implemented and tested. Four newer surfaces are **not** what
+their names suggest: the provider lifecycle, solution packs, communication channels, and tenant
+suspension/quotas currently record lifecycle events without enforcing anything. They are being made
+real or removed — see [PLAN.md](PLAN.md) §8b.8–§8b.9a and [BUGS.md](BUGS.md). Where intraktible is
+thin compared with commercial platforms is in [docs/GAPS.md](docs/GAPS.md).
 
-**Live demo:** the REAL Go backend, compiled to WebAssembly, runs entirely in the browser (no server;
+Start at **[AGENTS.md](AGENTS.md)** to contribute; **[PLAN.md](PLAN.md)** has the architecture and
+roadmap; a runnable walkthrough is in **[docs/EXAMPLE.md](docs/EXAMPLE.md)**.
+
+**Live demo:** the real Go backend, compiled to WebAssembly, runs entirely in the browser (no server;
 a seeded event log replays at boot) at
 **[e6qu.github.io/intraktible/demo/](https://e6qu.github.io/intraktible/demo/)** — explore every persona
-without signing up. Built and deployed from `web/` by the `pages` workflow.
+without signing up. AI responses in the demo are simulated; everything else is the same code a
+self-hosted deployment runs.
 
 **AI-readable pages:** every page of the UI exports itself for an AI agent — **Copy for AI** in the
 header (or the page guide's export row) produces a semi-structured markdown document: what the page
@@ -107,7 +116,7 @@ docker compose --profile pg up        # add a Postgres projection store
 ```
 
 **Production** — deploy on Kubernetes with the Helm chart in [`deploy/helm/intraktible`](deploy/helm/intraktible)
-(API tier + scalable durable-worker tier + singleton scheduler tier,
+(API tier + scalable durable-worker tier + leader-elected scheduler tier,
 `/healthz`+`/readyz` probes, HPA/PDB, hardened securityContext), or single-host
 with [`deploy/docker-compose.prod.yml`](deploy/docker-compose.prod.yml).
 Set `INTRAKTIBLE_ENV=production` and the server refuses to boot on insecure config. Full
@@ -153,7 +162,7 @@ or `make ci` (the full gate CI runs).
 ## License
 **AGPL-3.0-or-later** — see [LICENSE](LICENSE). Every dependency must be AGPL-compatible
 (MIT/BSD/ISC/Apache-2.0/MPL-2.0 or compatible copyleft); **SSPL, BUSL/BSL, Elastic License, Commons
-Clause, and GPL-2.0-only are disallowed**, enforced in CI (`go-licenses` + `license-checker`).
+Clause, and GPL-2.0-only are disallowed**, enforced in CI for Go dependencies (`go-licenses`).
 Policy & vetted-deps table: [docs/LICENSING.md](docs/LICENSING.md). As a network service, AGPL §13
 applies — hosted instances must offer their source.
 

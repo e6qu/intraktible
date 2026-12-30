@@ -683,23 +683,29 @@ on the server as well.
   a key scoped to an environment and role, rotate it with a grace window, or revoke
   it. _Admin only._
 
-### Administer tenants (organizations, workspaces, memberships)
+### Record tenants (organizations, workspaces, memberships)
 
 Spans: **Tenancy** (`/tenancy`), CLI (`intraktible tenancy`). Admin only.
 
+> **This is a provisioning record, not access control.** Suspending or deleting an
+> organization or workspace, or revoking a membership, does not change what any API key
+> or session can do. Only the workspace count is enforced. Access is governed by API
+> keys, SSO, SCIM, and roles.
+
 1. A platform principal (the bootstrap/platform API key) creates an **organization**:
-   key, display name, plan, workspace quota, and an initial admin actor. The response
-   returns the organization's **first admin key**, shown exactly once. Outcome: a
-   governed tenant with a default `main` workspace and an admin member.
-2. An org admin (or the platform principal) creates **workspaces** within the org and
-   lifecycle-manages them (suspend/resume/delete). Workspace creation enforces the
-   org's workspace quota. Outcome: sub-tenants the platform isolates by key prefix.
-3. Grant **memberships** to actors with a role (viewer/operator/editor/approver/
-   admin). Revoke or suspend them; the **last active admin** of a workspace cannot be
-   revoked. Outcome: the provisioning record of who belongs to which workspace.
-4. The platform principal can suspend/resume/delete an organization; deletion is
-   blocked while any workspace is still active. Outcome: governed tenant lifecycle
-   with audit.
+   key, display name, workspace quota, and an initial admin actor. The response
+   returns the organization's **first admin key**, shown exactly once. Outcome: an
+   organization record with a default `main` workspace, an admin member, and a
+   working admin key.
+2. An org admin (or the platform principal) records **workspaces** within the org and
+   their lifecycle (suspend/resume/delete). Creation is refused past the org's
+   workspace quota. Outcome: a workspace record.
+3. Record **memberships** of actors with a role (viewer/operator/editor/approver/
+   admin). The **last active admin** of a workspace cannot be revoked. Outcome: a
+   register of who belongs to which workspace.
+4. The platform principal can mark an organization suspended, resumed, or deleted;
+   deletion is refused while any workspace is still active. Outcome: an audited
+   lifecycle record.
 
 ### Operate a resilient production deployment
 
@@ -724,34 +730,42 @@ Spans: **Operations** (`/healthz`, `/readyz`, `/capacity`, `/metrics`), CLI
    bound (writes always admitted). Outcome: explicit network policy and overload
    backpressure.
 
-### Integrate and govern a data provider
+### Record a data provider's lifecycle
 
 Spans: **Providers** (`/providers`), CLI (`intraktible providers`).
 
-1. Install a provider version: name, backing connector type, description, and a
-   conformance contract (schema, timeout, retries, cost). Outcome: an immutable,
-   versioned provider manifest.
-2. Configure it for an environment and run the **conformance test**. A version
-   cannot be approved until the test passes. Outcome: validated provider evidence.
-3. An **independent checker approves** it (four-eyes — the installer/author
-   cannot). Outcome: governed readiness for deployment.
-4. Deploy to an environment, then **pause/resume** for maintenance, **upgrade** to a
-   newer approved version, and **retire** when out of service. Outcome: a governed
-   provider lifecycle per environment, with health (fetches, errors) visible.
+> **This is a lifecycle ledger.** No connector fetch or decision consults provider
+> state, so pausing, retiring, or never deploying a provider does not stop traffic to
+> the connector behind it. To stop a connector, change or remove the connector itself
+> (see _Set up context data and call it from a flow_).
 
-### Install and upgrade a solution pack
+1. Install a provider version: name, backing connector type, description, and a
+   declared contract (schema, timeout, retries, cost). Outcome: an immutable,
+   versioned manifest. The declared contract is not enforced on fetches.
+2. Configure it for an environment and run the **conformance test** — one fetch
+   through the backing connector that passes if the response is valid JSON. Outcome:
+   the version is marked tested.
+3. An **independent checker approves** it (four-eyes — the installer/author
+   cannot). Outcome: an approval record.
+4. Record deploy, pause/resume, upgrade, and retire per environment. Outcome: an
+   audited lifecycle record. The health panel counts manual successful fetches only.
+
+### Record a solution pack's lifecycle
 
 Spans: **Solution packs** (`/packs`), CLI (`intraktible packs`).
 
-1. Define a pack: name, title, description, signature, and bundled artifacts
-   (flows, policies, models, case types, and more). Outcome: a signed, versioned,
-   dependency-pinned pack manifest.
-2. Install it into the workspace. Dependencies are checked at install — a required
-   pack must be installed at its pinned version, a required provider deployed in
-   production. Outcome: the pack's artifacts active in the workspace.
-3. Define a newer version and **upgrade** along the declared path, or **roll back**
-   to a prior version. Retire when out of service. Outcome: a governed pack
-   lifecycle with rollback.
+> **Installing a pack does not install anything.** The manifest lists artifacts, but
+> install, upgrade, and rollback record events and create no flow, policy, model, or
+> case type. The signature field is not verified. To move real flows between
+> workspaces, use _Move a flow between workspaces (flow as code)_.
+
+1. Define a pack: name, title, description, signature, and a list of artifacts.
+   Outcome: a versioned manifest.
+2. Record an install. Dependencies are checked — a required pack must be recorded as
+   installed at its pinned version, a required provider recorded as deployed in
+   production. Outcome: an install record.
+3. Record an upgrade along the declared path, a rollback, or a retirement. Outcome:
+   an audited lifecycle record.
 
 ---
 
@@ -768,6 +782,8 @@ lens on shared lists.
 | operator  | Risk Operator             | Operator home  | Cases, cited assists, incidents, deployments           |
 | manager   | Team Manager              | Persona home   | Approvals, agent quality/cost, case load, audit        |
 | product   | Product / Experimentation | Persona home   | Governed experiments; population jobs; outcomes        |
+| modeler   | Data Scientist / Modeler  | Persona home   | Schemas, datasets, training jobs, models, drift        |
+| validator | Independent Model Validator | Persona home | Validation evidence, artifact gates, model risk        |
 | showcase  | Executive                 | Showcase home  | KPIs, trends, governance posture                       |
 | evaluator | Evaluator / Guest         | Evaluator home | Guided flows, agent suites, decisions, and cases       |
 
@@ -792,6 +808,12 @@ lens on shared lists.
   stable cohorts and decision-linked KPIs, runs durable population backtests, and
   promotes only supported changes. Lives in _Run a governed experiment_, _Run a
   durable population decision or backtest_, and _Register a model_.
+- **Data Scientist / Modeler.** Builds models from governed data: source schemas,
+  dataset snapshots, training and evaluation jobs, and drift. Lives in _Govern the
+  model data-science lifecycle_ and _Register a predictive model and monitor drift_.
+- **Independent Model Validator.** Reviews what the modeler produced: validation
+  evidence, the artifact gate, and the model-risk inventory. Lives in the validation
+  steps of the same two journeys.
 - **Executive (showcase).** Reads posture, not detail: decision volume, trends, case
   health, and governance (MRM/audit, when admin). Lives in the read side of
   _Govern the workspace_.

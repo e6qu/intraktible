@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
 # Worked example — an end-to-end decision
 
 This walks the whole platform: the Context Layer (entities, events, features,

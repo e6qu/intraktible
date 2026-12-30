@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
 # Agent Manager
 
 A component of **intraktible** (see [../PLAN.md](../PLAN.md) §4.4). New here? Start at [../AGENTS.md](../AGENTS.md).
@@ -9,12 +11,16 @@ events/      # event payloads (AgentDefined, AgentRunRecorded)
 command/     # validate (pure) -> emit events; running an agent invokes the AI provider
 agents/      # events -> JSONB read models (agent registry + run log) + the run helper
 governance/  # governed templates/releases/evals/deployments/assists/incidents
+eval/ tools/ # evaluation cases and the tool (connector) loop
 service/     # HTTP handlers + wiring (imperative shell)
 ```
 
-Status: **done (Phase 4).**
+Two layers live here. The **agent registry** below is what flow AI nodes use. The **governed
+layer** (`governance/`: templates, immutable releases, evaluation campaigns, reviewed deployments)
+is used by case assists and the model-risk inventory; flow AI nodes do not use it yet
+([../PLAN.md](../PLAN.md) §8b.9a, E12).
 
-Done — agent definitions + runs (command→event→projection→API, durable & replayable):
+Agent definitions and runs:
 - An **agent** is a configuration over the pluggable AI provider (`platform/ai`): a `name`, an
   optional `provider` + `model` selection, a `system` prompt, an optional structured-output JSON
   `schema`, and a declared `tools` set. `AgentDefined` registers it; re-defining the same name
