@@ -553,6 +553,9 @@ func (h *Handler) RequestTraining(
 	if err != nil {
 		return "", "", eventlog.Envelope{}, err
 	}
+	if err := h.admitArtifact(ctx, id); err != nil {
+		return "", "", eventlog.Envelope{}, err
+	}
 	keyHash := sha256.Sum256([]byte(strings.TrimSpace(request.IdempotencyKey)))
 	jobID, artifactID := newID(), newID()
 	envelope, err := h.appendUnique(ctx, id, events.TypeTrainingRequested, events.TrainingRequested{

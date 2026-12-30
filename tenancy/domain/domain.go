@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // MainWorkspace is the workspace every organization is created with. Its
@@ -38,6 +39,33 @@ func (c OrganizationConfig) Validate() error {
 	}
 	return nil
 }
+
+// Quota names a metered limit.
+type Quota string
+
+const (
+	// QuotaDecisions limits the decisions started in one UTC calendar month.
+	QuotaDecisions Quota = "decisions_per_month"
+	// QuotaArtifacts limits the model artifacts that exist and are not archived.
+	QuotaArtifacts Quota = "artifacts"
+)
+
+// QuotaScope says whose quota a limit is.
+type QuotaScope string
+
+const (
+	ScopeOrganization QuotaScope = "organization"
+	ScopeWorkspace    QuotaScope = "workspace"
+)
+
+// Period is the UTC calendar month an instant falls in. Usage is counted by
+// the period of each event's recorded time, so replaying the log counts the
+// same way it was counted live.
+func Period(at time.Time) string { return at.UTC().Format("2006-01") }
+
+// Exhausted reports whether a quota admits no more work. A limit of zero is
+// no limit.
+func Exhausted(limit, used int64) bool { return limit > 0 && used >= limit }
 
 // WorkspaceStatus is the lifecycle state of a workspace within an organization.
 type WorkspaceStatus string

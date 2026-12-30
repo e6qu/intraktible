@@ -9,6 +9,7 @@ import (
 
 	"github.com/e6qu/intraktible/tenancy/domain"
 	"github.com/e6qu/intraktible/tenancy/projection"
+	"github.com/e6qu/intraktible/tenancy/usage"
 )
 
 // The platform's public tenancy read models.
@@ -209,6 +210,20 @@ func (c *Client) ChangeMembershipRole(
 func membershipPath(org, workspace, actor string) string {
 	return "/v1/orgs/" + url.PathEscape(org) + "/workspaces/" + url.PathEscape(workspace) +
 		"/memberships/" + url.PathEscape(actor)
+}
+
+// OrganizationUsage reads an organization's usage against its quotas, and
+// each of its workspaces' (the organization's administrators and the platform
+// principal).
+func (c *Client) OrganizationUsage(ctx context.Context, org string) (usage.OrganizationReport, error) {
+	return do[usage.OrganizationReport](ctx, c, http.MethodGet,
+		"/v1/orgs/"+url.PathEscape(org)+"/usage", nil)
+}
+
+// WorkspaceUsage reads one workspace's usage against its quotas.
+func (c *Client) WorkspaceUsage(ctx context.Context, org, workspace string) (usage.WorkspaceReport, error) {
+	return do[usage.WorkspaceReport](ctx, c, http.MethodGet,
+		"/v1/orgs/"+url.PathEscape(org)+"/workspaces/"+url.PathEscape(workspace)+"/usage", nil)
 }
 
 // ListSSOBindings lists every sign-on binding (platform principal only).

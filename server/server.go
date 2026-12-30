@@ -108,6 +108,7 @@ import (
 	tenancydomain "github.com/e6qu/intraktible/tenancy/domain"
 	tenancyprojection "github.com/e6qu/intraktible/tenancy/projection"
 	tenancyservice "github.com/e6qu/intraktible/tenancy/service"
+	tenancyusage "github.com/e6qu/intraktible/tenancy/usage"
 )
 
 // asyncRunWorkers is the size of the Agent Manager's async-run worker pool.
@@ -289,6 +290,7 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 	// consult, so it exists before any of them is built.
 	tenancyHandler := tenancycmd.NewHandler(log).WithNow(now)
 	tenants := tenancyaccess.NewDirectory(st)
+	quotas := tenancyaccess.NewQuotas(st, tenancyHandler)
 	devKeySeeded := seedDevKey(keyring, cfg.DevAPIKey, cfg.StoreKind)
 	if devKeySeeded {
 		slog.Warn("seeded dev API key (in-memory store, local dev only)", "scope", auth.ScopeAll, "role", auth.RoleAdmin)
@@ -409,7 +411,7 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 	var modelingService *modelingservice.Service
 	var modelingScheduler *modelingservice.Scheduler
 	if enabled(cfg.Modules, "context-layer") || enabled(cfg.Modules, "decision-engine") {
-		modelingHandler := modelingcmd.NewHandler(log).WithNow(now)
+		modelingHandler := modelingcmd.NewHandler(log).WithNow(now).WithQuotas(quotas)
 		modelingOptions := []modelingservice.Option{
 			modelingservice.WithNow(now),
 			modelingservice.WithContentSealer(erasureVault),
@@ -461,6 +463,7 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 		decideOpts := []enginecmd.DecideOption{
 			enginecmd.WithNow(now),
 			enginecmd.WithTenants(tenants),
+			enginecmd.WithQuotas(quotas),
 			enginecmd.WithFeatures(features.Provider{Store: st}),
 			enginecmd.WithConnectors(fetchGateway.Decisions()),
 			enginecmd.WithAgents(agents.Provider{Store: st, Registry: aiRegistry, Tools: toolbox}),
@@ -774,7 +777,7 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 	}
 	// Tenancy administration: organizations and sign-on bindings for the
 	// deployment's operator, workspaces and memberships for administrators.
-	tenancyservice.New(tenancyHandler, st, apiKeys, ssoProviders, settle).Routes(api)
+	tenancyservice.New(tenancyHandler, st, apiKeys, ssoProviders, settle).WithNow(now).Routes(api)
 	// Optional backpressure: shed read load when the projection lags more than
 	// INTRAKTIBLE_MAX_PROJECTION_LAG events behind the log head (0 = off).
 	maxLag, err := envUint64("INTRAKTIBLE_MAX_PROJECTION_LAG", 0)
@@ -1537,7 +1540,7 @@ func Projectors(modules string) []projection.Projector {
 	// Privacy masking config and the audit index are platform capabilities, projected
 	// regardless of which modules are enabled (so masking and the audit trail work in
 	// every profile). The audit projector re-indexes every event for tenant-scoped reads.
-	ps := []projection.Projector{privacy.Projector{}, comments.Projector{}, consent.Projector{}, sharing.Projector{}, jurisdiction.Projector{}, notifications.Projector{}, audit.Projector{}, tenancyprojection.Projector{}, providersprojection.Projector{},
+	ps := []projection.Projector{privacy.Projector{}, comments.Projector{}, consent.Projector{}, sharing.Projector{}, jurisdiction.Projector{}, notifications.Projector{}, audit.Projector{}, tenancyprojection.Projector{}, tenancyusage.Projector{}, providersprojection.Projector{},
 		fairlending.ConfigProjector{}, fairlending.SettingsProjector{}, fairlending.IssuanceProjector{}, reconsideration.Projector{}, reconsideration.ContestProjector{}, modelingprojection.Projector{}}
 	if enabled(modules, "hello") {
 		ps = append(ps, stats.Projector{})

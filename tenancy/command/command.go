@@ -720,6 +720,23 @@ func bindingClaim(provider, emailDomain string, transitions int) string {
 	return "tenancy\x00sso\x00" + provider + "\x00" + emailDomain + "\x00" + strconv.Itoa(transitions)
 }
 
+// RecordQuotaExhausted records the first refusal of a quota at a limit in a
+// period. Later refusals at the same limit in the same period are the same
+// fact and append nothing, so a caller retrying against an exhausted quota
+// cannot grow the log.
+func (h *Handler) RecordQuotaExhausted(
+	ctx context.Context, by identity.Identity, exhausted events.QuotaExhausted,
+) error {
+	claim := fmt.Sprintf("tenancy\x00quota\x00%s\x00%s\x00%s\x00%s\x00%s\x00%d",
+		exhausted.OrgKey, exhausted.Workspace, exhausted.Scope, exhausted.Quota,
+		exhausted.Period, exhausted.Limit)
+	_, err := h.append(ctx, by, events.TypeQuotaExhausted, exhausted, claim)
+	if errors.Is(err, eventlog.ErrConflict) {
+		return nil
+	}
+	return err
+}
+
 func (h *Handler) append(
 	ctx context.Context,
 	by identity.Identity,

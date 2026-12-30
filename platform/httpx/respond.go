@@ -20,6 +20,7 @@ import (
 
 	"github.com/e6qu/intraktible/platform/eventlog"
 	"github.com/e6qu/intraktible/platform/identity"
+	"github.com/e6qu/intraktible/platform/tenantgate"
 )
 
 // StatusClientClosedRequest is the conventional (nginx) status for a request
@@ -66,6 +67,17 @@ func validImmutableReleaseRevision(revision string) bool {
 // and made a 5xx-rate alert count clients leaving. It is reported as
 // StatusClientClosedRequest at info level instead.
 func Error(w http.ResponseWriter, status int, err error) {
+	// A quota refusal answers the same way wherever it surfaces: the handler
+	// that received it cannot know a better status for it than this one.
+	var quota *tenantgate.QuotaRefusal
+	if errors.As(err, &quota) {
+		JSON(w, http.StatusTooManyRequests, map[string]any{
+			"error": quota.Error(), "code": quota.RefusalCode(),
+			"quota": quota.Quota, "scope": quota.Scope, "period": quota.Period,
+			"limit": quota.Limit, "used": quota.Used,
+		})
+		return
+	}
 	if status >= 500 && errors.Is(err, context.Canceled) {
 		slog.Info("httpx: request canceled by client", "err", err)
 		JSON(w, StatusClientClosedRequest, map[string]string{"error": "client closed request"})

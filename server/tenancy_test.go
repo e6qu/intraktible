@@ -16,9 +16,12 @@ import (
 	agentevents "github.com/e6qu/intraktible/agent-manager/events"
 	"github.com/e6qu/intraktible/platform/ai"
 	"github.com/e6qu/intraktible/platform/eventlog"
+	"github.com/e6qu/intraktible/platform/projection"
 	"github.com/e6qu/intraktible/platform/store"
 	"github.com/e6qu/intraktible/platform/testutil"
 	"github.com/e6qu/intraktible/server"
+	tenancyevents "github.com/e6qu/intraktible/tenancy/events"
+	tenancyusage "github.com/e6qu/intraktible/tenancy/usage"
 )
 
 const devKey = "dev-sandbox-key" // #nosec G101 -- the well-known public dev key, not a secret
@@ -302,6 +305,111 @@ func TestASuspendedWorkspacesQueuedWorkDoesNotRunAndSaysSo(t *testing.T) {
 		return done && status == "completed"
 	}) {
 		t.Fatal("the resumed workspace's queued run never completed")
+	}
+}
+
+// deployedFlow publishes a one-step flow and deploys it to sandbox.
+func (d *deployment) deployedFlow(as credential, slug string) {
+	d.t.Helper()
+	created := d.want(as, http.MethodPost, "/v1/flows", map[string]any{"slug": slug, "name": slug}, http.StatusCreated)
+	flowID, _ := created["flow_id"].(string)
+	d.want(as, http.MethodPost, "/v1/flows/"+flowID+"/versions", map[string]any{
+		"graph": map[string]any{
+			"nodes": []map[string]any{
+				{"id": "in", "type": "input"},
+				{"id": "out", "type": "output", "config": map[string]any{"fields": []string{"x"}}},
+			},
+			"edges": []map[string]any{{"from": "in", "to": "out"}},
+		},
+	}, http.StatusCreated)
+	d.want(as, http.MethodPost, "/v1/flows/"+flowID+"/deployments",
+		map[string]any{"environment": "sandbox", "version": 1}, http.StatusCreated)
+}
+
+// exhaustions counts the quota exhaustions recorded in the log.
+func (d *deployment) exhaustions() int {
+	d.t.Helper()
+	recorded, err := d.log.ReadStream(context.Background(), tenancyevents.StreamTenancy, 0)
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	count := 0
+	for _, e := range recorded {
+		if e.Type == tenancyevents.TypeQuotaExhausted {
+			count++
+		}
+	}
+	return count
+}
+
+func TestAnExhaustedQuotaRefusesObservablyAndReplaysTheSame(t *testing.T) {
+	at := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	d := boot(t, func(cfg *server.Config) { cfg.Now = func() time.Time { return at } })
+	admin := d.organization("acme", "alice")
+	d.deployedFlow(admin, "offers")
+	d.want(admin, http.MethodPost, "/v1/orgs/acme/workspaces/main/configure",
+		map[string]any{"config": map[string]any{"max_decisions_per_month": 2}}, http.StatusAccepted)
+	decide := func() (int, map[string]any) {
+		return d.do(admin, http.MethodPost, "/v1/flows/offers/sandbox/decide",
+			map[string]any{"data": map[string]any{"x": 1}})
+	}
+
+	for n := 1; n <= 2; n++ {
+		if status, out := decide(); status != http.StatusOK {
+			t.Fatalf("decision %d of 2 = %d %v", n, status, out)
+		}
+	}
+	// The third is refused, and says exactly why.
+	for attempt := 1; attempt <= 2; attempt++ {
+		status, out := decide()
+		if status != http.StatusTooManyRequests || out["code"] != "quota_exhausted" ||
+			out["quota"] != "decisions_per_month" || out["scope"] != "workspace" ||
+			out["period"] != "2026-12" || out["limit"] != float64(2) || out["used"] != float64(2) {
+			t.Fatalf("refused decision, attempt %d = %d %v", attempt, status, out)
+		}
+	}
+	// It is observable: one recorded exhaustion however often it is hit, and
+	// the usage report shows the meter at its limit.
+	d.settle()
+	if got := d.exhaustions(); got != 1 {
+		t.Fatalf("%d exhaustions recorded for two refusals in one period, want 1", got)
+	}
+	report := d.want(admin, http.MethodGet, "/v1/orgs/acme/workspaces/main/usage", nil, http.StatusOK)
+	workspace, _ := report["workspace"].(map[string]any)
+	decisions, _ := workspace["decisions_per_month"].(map[string]any)
+	exhausted, _ := workspace["exhausted"].([]any)
+	if report["period"] != "2026-12" || decisions["used"] != float64(2) || decisions["limit"] != float64(2) ||
+		len(exhausted) != 1 {
+		t.Fatalf("usage report = %v", report)
+	}
+	// The organization's report adds up its workspaces.
+	org := d.want(admin, http.MethodGet, "/v1/orgs/acme/usage", nil, http.StatusOK)
+	organization, _ := org["organization"].(map[string]any)
+	orgDecisions, _ := organization["decisions_per_month"].(map[string]any)
+	workspaces, _ := organization["workspaces"].(map[string]any)
+	if orgDecisions["used"] != float64(2) || orgDecisions["limit"] != float64(0) || workspaces["used"] != float64(1) {
+		t.Fatalf("organization usage = %v", org)
+	}
+
+	// It is replay-stable: the log alone rebuilds the same meter.
+	replayed := store.NewMemory()
+	if _, err := projection.New(d.log, replayed, server.Projectors("all")...).RebuildTo(context.Background(), 0); err != nil {
+		t.Fatal(err)
+	}
+	meter, err := tenancyusage.Workspace(context.Background(), replayed, "acme", "main")
+	if err != nil || meter.Decisions["2026-12"] != 2 || len(meter.Exhausted) != 1 {
+		t.Fatalf("replayed meter = %+v err=%v, want 2 decisions and 1 exhaustion in 2026-12", meter, err)
+	}
+
+	// A refused decision recorded nothing on the decision stream, and the next
+	// month admits again.
+	at = time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	if status, out := decide(); status != http.StatusOK {
+		t.Fatalf("first decision of the next month = %d %v", status, out)
+	}
+	d.settle()
+	if next := d.want(admin, http.MethodGet, "/v1/orgs/acme/workspaces/main/usage", nil, http.StatusOK); next["period"] != "2027-01" {
+		t.Fatalf("usage after the month turned = %v", next)
 	}
 }
 

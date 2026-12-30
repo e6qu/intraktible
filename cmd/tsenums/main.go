@@ -58,7 +58,7 @@ var enums = []tsEnum{
 		ctxdomain.AggMax, ctxdomain.AggLast, ctxdomain.AggFirst, ctxdomain.AggCountDistinct,
 	)},
 	{"Role", "ROLES", strs(auth.RoleViewer, auth.RoleOperator, auth.RoleEditor, auth.RoleApprover, auth.RoleAdmin)},
-	{"Scope", "SCOPES", strs(auth.Sandbox, auth.Production, auth.ScopeAll)},
+	{"Scope", "SCOPES", strs(auth.Sandbox, auth.Staging, auth.Production, auth.ScopeAll)},
 	{"Environment", "ENVIRONMENTS", strs(dedomain.EnvSandbox, dedomain.EnvStaging, dedomain.EnvProduction)},
 	{"CaseStatus", "", strs(casedomain.StatusNeedsReview, casedomain.StatusInProgress, casedomain.StatusCompleted)},
 	{"SLAState", "", strs(casedomain.SLAOnTrack, casedomain.SLADueSoon, casedomain.SLAOverdue)},

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/e6qu/intraktible/platform/auth"
 	"github.com/e6qu/intraktible/platform/eventlog"
@@ -27,6 +28,7 @@ type Service struct {
 	apiKeys   *auth.StoreAPIKeys
 	providers map[string]bool
 	settle    func(ctx context.Context, seq uint64) error
+	now       func() time.Time
 }
 
 // New constructs a tenancy Service. ssoProviders names the sign-on providers
@@ -43,7 +45,10 @@ func New(
 	for _, name := range ssoProviders {
 		providers[name] = true
 	}
-	return &Service{cmd: cmd, store: st, apiKeys: apiKeys, providers: providers, settle: settle}
+	return &Service{
+		cmd: cmd, store: st, apiKeys: apiKeys, providers: providers, settle: settle,
+		now: func() time.Time { return time.Now().UTC() },
+	}
 }
 
 // Routes registers the tenancy administration endpoints.
@@ -66,6 +71,8 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/orgs/{org}/workspaces/{workspace}/suspend", s.suspendWorkspace)
 	mux.HandleFunc("POST /v1/orgs/{org}/workspaces/{workspace}/resume", s.resumeWorkspace)
 	mux.HandleFunc("POST /v1/orgs/{org}/workspaces/{workspace}/delete", s.deleteWorkspace)
+	mux.HandleFunc("GET /v1/orgs/{org}/usage", s.getOrgUsage)
+	mux.HandleFunc("GET /v1/orgs/{org}/workspaces/{workspace}/usage", s.getWorkspaceUsage)
 
 	mux.HandleFunc("GET /v1/orgs/{org}/workspaces/{workspace}/memberships", s.listMemberships)
 	mux.HandleFunc("POST /v1/orgs/{org}/workspaces/{workspace}/memberships", s.grantMembership)

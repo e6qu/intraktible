@@ -37,7 +37,7 @@ func tenancyCmd(args []string) error {
 				"resume-org|delete-org|workspaces|create-workspace|get-workspace|configure-workspace|" +
 				"suspend-workspace|resume-workspace|delete-workspace|memberships|grant-membership|" +
 				"revoke-membership|suspend-membership|resume-membership|set-membership-role|" +
-				"sso-bindings|bind-sso|unbind-sso)",
+				"usage|sso-bindings|bind-sso|unbind-sso)",
 		)
 	}
 	switch args[0] {
@@ -63,6 +63,8 @@ func tenancyCmd(args []string) error {
 		return tenancyGrantMembership(args[1:])
 	case "revoke-membership", "suspend-membership", "resume-membership", "set-membership-role":
 		return tenancyMembershipAction(args[0], args[1:])
+	case "usage":
+		return tenancyUsage(args[1:])
 	case "sso-bindings":
 		return tenancyListSSOBindings(args[1:])
 	case "bind-sso":
@@ -375,6 +377,33 @@ func tenancyMembershipAction(command string, args []string) error {
 		return err
 	}
 	return printJSON(result)
+}
+
+// tenancyUsage prints an organization's usage against its quotas, or one
+// workspace's when --workspace is given.
+func tenancyUsage(args []string) error {
+	fs := flag.NewFlagSet("tenancy usage", flag.ContinueOnError)
+	connection := bindTenancyConnection(fs)
+	org := fs.String("org", "", "organization key")
+	workspace := fs.String("workspace", "", "workspace key (omit for the whole organization)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *org == "" {
+		return errors.New("tenancy usage: --org is required")
+	}
+	if *workspace != "" {
+		report, err := connection.client().WorkspaceUsage(context.Background(), *org, *workspace)
+		if err != nil {
+			return err
+		}
+		return printJSON(report)
+	}
+	report, err := connection.client().OrganizationUsage(context.Background(), *org)
+	if err != nil {
+		return err
+	}
+	return printJSON(report)
 }
 
 func tenancyListSSOBindings(args []string) error {

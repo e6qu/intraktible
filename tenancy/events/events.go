@@ -158,17 +158,18 @@ type SSOBindingRemoved struct {
 	RemovedBy string `json:"removed_by"`
 }
 
-// QuotaExhausted records that a quota refused work for the first time in a
-// period. Scope is "organization" or "workspace"; Period is the UTC month
-// ("2006-01") for a monthly quota and empty for a standing one.
+// QuotaExhausted records that a quota refused work for the first time at a
+// limit in a period. Period is the UTC month ("2006-01") of the refusal; a
+// monthly quota's Used is that month's count, a standing quota's is the count
+// at the refusal.
 type QuotaExhausted struct {
-	OrgKey    string `json:"org_key"`
-	Workspace string `json:"workspace,omitempty"`
-	Scope     string `json:"scope"`
-	Quota     string `json:"quota"`
-	Period    string `json:"period,omitempty"`
-	Limit     int64  `json:"limit"`
-	Used      int64  `json:"used"`
+	OrgKey    string            `json:"org_key"`
+	Workspace string            `json:"workspace,omitempty"`
+	Scope     domain.QuotaScope `json:"scope"`
+	Quota     domain.Quota      `json:"quota"`
+	Period    string            `json:"period"`
+	Limit     int64             `json:"limit"`
+	Used      int64             `json:"used"`
 }
 
 // MembershipRevoked records a membership revocation.

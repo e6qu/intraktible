@@ -108,7 +108,8 @@
           },
           "409": {
             "$ref": "#/components/responses/Error"
-          }
+          },
+          "429": { "$ref": "#/components/responses/QuotaRefusal" }
         }
       }
     },
@@ -4180,7 +4181,7 @@
                 "properties": {
                   "name": { "type": "string" },
                   "actor": { "type": "string", "description": "The identity the key acts as." },
-                  "scope": { "type": "string", "enum": ["sandbox", "production", "*"], "description": "Environment the key may call (default sandbox)." },
+                  "scope": { "type": "string", "enum": ["sandbox", "staging", "production", "*"], "description": "Environment the key may call (default sandbox)." },
                   "role": { "type": "string", "enum": ["viewer", "operator", "editor", "approver", "admin"] },
                   "workspace": { "type": "string", "description": "A workspace of the caller's organization to issue the key in (default: the caller's own). Only the organization's administrators and the deployment's operator may name another workspace." },
                   "expires_at": { "type": "string", "format": "date-time" }
@@ -5082,6 +5083,12 @@
     "/v1/orgs/{org}/workspaces/{workspace}/delete": {
       "post": { "tags": ["Tenancy"], "summary": "Delete a workspace (`main` is deleted last)", "parameters": [{ "$ref": "#/components/parameters/OrgKey" }, { "$ref": "#/components/parameters/WorkspaceKey" }], "requestBody": { "$ref": "#/components/requestBodies/Reason" }, "responses": { "202": { "description": "Workspace deleted.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
     },
+    "/v1/orgs/{org}/usage": {
+      "get": { "tags": ["Tenancy"], "summary": "Read an organization's usage against its quotas", "description": "The organization's meters and each workspace's, for the current UTC month. Decisions are counted when they start and artifacts while they exist and are not archived, both from the event log, so a replay counts the same. For the organization's administrators and the platform principal.", "parameters": [{ "$ref": "#/components/parameters/OrgKey" }], "responses": { "200": { "description": "Usage.", "content": { "application/json": { "schema": { "type": "object", "properties": { "period": { "type": "string", "description": "The UTC month reported, as YYYY-MM." }, "organization": { "$ref": "#/components/schemas/TenancyUsage" }, "workspaces": { "type": "array", "items": { "$ref": "#/components/schemas/TenancyUsage" } } } } } } }, "403": { "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/v1/orgs/{org}/workspaces/{workspace}/usage": {
+      "get": { "tags": ["Tenancy"], "summary": "Read a workspace's usage against its quotas", "parameters": [{ "$ref": "#/components/parameters/OrgKey" }, { "$ref": "#/components/parameters/WorkspaceKey" }], "responses": { "200": { "description": "Usage.", "content": { "application/json": { "schema": { "type": "object", "properties": { "period": { "type": "string", "description": "The UTC month reported, as YYYY-MM." }, "workspace": { "$ref": "#/components/schemas/TenancyUsage" } } } } } }, "403": { "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" } } }
+    },
     "/v1/orgs/{org}/workspaces/{workspace}/memberships": {
       "get": { "tags": ["Tenancy"], "summary": "List a workspace's memberships", "parameters": [{ "$ref": "#/components/parameters/OrgKey" }, { "$ref": "#/components/parameters/WorkspaceKey" }], "responses": { "200": { "description": "Memberships.", "content": { "application/json": { "schema": { "type": "object", "properties": { "memberships": { "type": "array", "items": { "$ref": "#/components/schemas/TenancyMembership" } } } } } } } }, "403": { "$ref": "#/components/responses/Error" } },
       "post": { "tags": ["Tenancy"], "summary": "Grant a membership to an actor", "description": "Membership is what lets a credential act in the workspace: a valid key or session of an actor with no active membership is refused, and its role is capped by the membership's.", "parameters": [{ "$ref": "#/components/parameters/OrgKey" }, { "$ref": "#/components/parameters/WorkspaceKey" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TenancyMembershipGrant" } } } }, "responses": { "202": { "description": "Membership granted.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
@@ -5405,7 +5412,7 @@
       "post": { "tags": ["Modeling"], "summary": "Explicitly requeue a reviewed failed modeling job", "parameters": [{ "$ref": "#/components/parameters/ModelingJobID" }], "requestBody": { "$ref": "#/components/requestBodies/Reason" }, "responses": { "202": { "description": "Retry recorded.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
     },
     "/v1/modeling/training-jobs": {
-      "post": { "tags": ["Modeling"], "summary": "Queue reproducible allowlisted model training", "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TrainingRequest" } } } }, "responses": { "202": { "description": "Training job queued.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ModelingJobAccepted" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
+      "post": { "tags": ["Modeling"], "summary": "Queue reproducible allowlisted model training", "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TrainingRequest" } } } }, "responses": { "202": { "description": "Training job queued.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ModelingJobAccepted" } } } }, "400": { "$ref": "#/components/responses/Error" }, "429": { "$ref": "#/components/responses/QuotaRefusal" } } }
     },
     "/v1/modeling/evaluation-jobs": {
       "post": { "tags": ["Modeling"], "summary": "Queue independent evaluation against exact artifact and snapshot bytes", "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EvaluationRequest" } } } }, "responses": { "202": { "description": "Evaluation job queued.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ModelingJobAccepted" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
@@ -5418,7 +5425,7 @@
     },
     "/v1/modeling/artifacts": {
       "get": { "tags": ["Modeling"], "summary": "List signed content-addressed model artifacts", "responses": { "200": { "description": "Model artifacts.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ArtifactList" } } } } } },
-      "post": { "tags": ["Modeling"], "summary": "Verify and register a signed external artifact without loading its bytes", "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ExternalArtifactRegistration" } } } }, "responses": { "202": { "description": "Artifact provenance registered.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
+      "post": { "tags": ["Modeling"], "summary": "Verify and register a signed external artifact without loading its bytes", "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ExternalArtifactRegistration" } } } }, "responses": { "202": { "description": "Artifact provenance registered.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" }, "429": { "$ref": "#/components/responses/QuotaRefusal" } } }
     },
     "/v1/modeling/artifacts/{artifact_id}": {
       "get": { "tags": ["Modeling"], "summary": "Read one signed artifact manifest", "parameters": [{ "$ref": "#/components/parameters/ArtifactID" }], "responses": { "200": { "description": "Artifact manifest.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ModelArtifact" } } } }, "404": { "$ref": "#/components/responses/Error" } } }
@@ -5666,6 +5673,16 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "QuotaRefusal": {
+        "description": "A quota of the caller's workspace or organization is used up. Nothing was recorded for the refused work. A monthly quota admits again when the UTC month turns; a standing one when its usage falls or its limit is raised.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/QuotaRefusal"
             }
           }
         }
@@ -7302,6 +7319,38 @@
           { "$ref": "#/components/schemas/TenancySSOBindingCreate" },
           { "type": "object", "properties": { "created_by": { "type": "string" }, "created_at": { "type": "string", "format": "date-time" } } }
         ]
+      },
+      "TenancyMeter": {
+        "type": "object",
+        "description": "What is used of one quota. A limit of 0 is no limit.",
+        "properties": { "used": { "type": "integer" }, "limit": { "type": "integer" } }
+      },
+      "TenancyUsage": {
+        "type": "object",
+        "description": "The usage of one organization, or of one workspace, against its quotas.",
+        "properties": {
+          "org_key": { "type": "string" },
+          "workspace": { "type": "string", "description": "Absent on an organization's usage." },
+          "decisions_per_month": { "$ref": "#/components/schemas/TenancyMeter" },
+          "artifacts": { "$ref": "#/components/schemas/TenancyMeter" },
+          "workspaces": { "$ref": "#/components/schemas/TenancyMeter" },
+          "decisions_by_period": { "type": "object", "additionalProperties": { "type": "integer" }, "description": "Decisions started in each UTC month, keyed YYYY-MM." },
+          "exhausted": { "type": "array", "description": "Each first refusal of a quota at a limit in a period.", "items": { "type": "object", "properties": { "quota": { "type": "string", "enum": ["decisions_per_month", "artifacts"] }, "period": { "type": "string" }, "limit": { "type": "integer" }, "used": { "type": "integer" }, "at": { "type": "string", "format": "date-time" } } } }
+        }
+      },
+      "QuotaRefusal": {
+        "type": "object",
+        "description": "Metered work was refused because a quota of the caller's workspace or organization is used up.",
+        "required": ["error", "code", "quota", "scope", "period", "limit", "used"],
+        "properties": {
+          "error": { "type": "string", "description": "A human-readable message." },
+          "code": { "type": "string", "enum": ["quota_exhausted"] },
+          "quota": { "type": "string", "enum": ["decisions_per_month", "artifacts"] },
+          "scope": { "type": "string", "enum": ["organization", "workspace"] },
+          "period": { "type": "string", "description": "The UTC month of the refusal, as YYYY-MM." },
+          "limit": { "type": "integer" },
+          "used": { "type": "integer" }
+        }
       },
       "TenantRefusal": {
         "type": "object",

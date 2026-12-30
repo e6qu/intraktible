@@ -45,6 +45,9 @@ func (h *Handler) RegisterExternalArtifact(
 			"modeling: artifact %q already exists", registration.ArtifactID,
 		)
 	}
+	if err := h.admitArtifact(ctx, id); err != nil {
+		return eventlog.Envelope{}, err
+	}
 	return h.appendUnique(
 		ctx, id, events.TypeArtifactRegistered,
 		events.ArtifactRegistered{Registration: registration},

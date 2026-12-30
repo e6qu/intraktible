@@ -18,8 +18,8 @@ export const AGGREGATIONS: readonly Aggregation[] = ['count', 'sum', 'avg', 'min
 export type Role = 'viewer' | 'operator' | 'editor' | 'approver' | 'admin';
 export const ROLES: readonly Role[] = ['viewer', 'operator', 'editor', 'approver', 'admin'] as const;
 
-export type Scope = 'sandbox' | 'production' | '*';
-export const SCOPES: readonly Scope[] = ['sandbox', 'production', '*'] as const;
+export type Scope = 'sandbox' | 'staging' | 'production' | '*';
+export const SCOPES: readonly Scope[] = ['sandbox', 'staging', 'production', '*'] as const;
 
 export type Environment = 'sandbox' | 'staging' | 'production';
 export const ENVIRONMENTS: readonly Environment[] = ['sandbox', 'staging', 'production'] as const;
