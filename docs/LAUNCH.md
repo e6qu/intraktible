@@ -34,8 +34,10 @@ store always full-rebuilds from the log.
 ## Security toggles (set before exposing the API)
 
 - **API keys** — issue scoped, role-bound keys via `POST /v1/api-keys`. Scope (`sandbox`/
-  `production`/`*`) is **enforced** on the decide endpoints, and is preserved across the
-  API-key→session login exchange (a session cannot widen a scoped key). The dev seed key
+  `staging`/`production`/`*`) is **enforced** on the decide endpoints, and is preserved across
+  the API-key→session login exchange (a session cannot widen a scoped key). A key is issued only
+  to a member of the workspace, for no more than the membership's role; suspending or revoking
+  the membership stops the key. The dev seed key
   (`--dev-api-key`) is seeded **only with the in-memory store**, so a durable (production)
   deployment never boots with it regardless of the flag; issue managed keys instead.
 - **Connector egress** — SSRF-guarded at dial time by default; `INTRAKTIBLE_CONNECTOR_ALLOW_PRIVATE`

@@ -1486,10 +1486,7 @@ export async function backtestFlow(
     headers: jsonHeaders(key),
     body: JSON.stringify(body)
   });
-  if (!res.ok) {
-    const err = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(err.error ?? `backtest failed: ${res.status}`);
-  }
+  if (!res.ok) return errorOrStatus(res, 'backtest failed');
   return (await res.json()) as BacktestReport;
 }
 
@@ -1539,11 +1536,8 @@ export async function publishVersion(
     headers: jsonHeaders(key),
     body: JSON.stringify(body)
   });
-  if (!res.ok) {
-    // Surface the backend's validation message (fail loudly, visibly).
-    const body = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(body.error ?? `publish version failed: ${res.status}`);
-  }
+  // Surface the backend's validation message (fail loudly, visibly).
+  if (!res.ok) return errorOrStatus(res, 'publish version failed');
   return (await res.json()) as { version: number; etag: string; published?: boolean };
 }
 
@@ -2552,10 +2546,7 @@ export async function batchDecide(
     headers: jsonHeaders(key),
     body: JSON.stringify(body)
   });
-  if (!res.ok) {
-    const b = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(b.error ?? `POST batch decide failed: ${res.status}`);
-  }
+  if (!res.ok) return errorOrStatus(res, 'POST batch decide failed');
   return (await res.json()) as BatchReport;
 }
 
@@ -2604,10 +2595,7 @@ export async function preapproveBatch(
     headers: jsonHeaders(key),
     body: JSON.stringify(body)
   });
-  if (!res.ok) {
-    const b = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(b.error ?? `POST preapprove batch failed: ${res.status}`);
-  }
+  if (!res.ok) return errorOrStatus(res, 'POST preapprove batch failed');
   return (await res.json()) as PreApproveBatchReport;
 }
 
