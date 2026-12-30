@@ -12,29 +12,22 @@ Each entry carries the evidence needed to act on it cold; the one-line register 
 
 ## Queue
 
-Everything below was read from `main` at `d558775` on 2026-12-30. The build-or-cut choices were
-delegated by the owner and are recorded as decided in PLAN §8b.9a — do not reopen them.
+The defects below were read from `main` at `d558775` on 2026-12-30; E9 (PR #193, `8ed0804`) has
+since closed its share. The build-or-cut choices were delegated by the owner and are recorded as
+decided in PLAN §8b.9a — do not reopen them.
 
-**In flight:** PR #193 (branch `e9-truth-and-isolation`, opened 2026-12-30). It carries the
-documentation rewrite, the dependency update with the 72-hour cooldown and license gates, and
-every E9 item. Every gate was run by hand before the push (the list is in `WHAT_WE_DID.md`).
-Next: CI green on #193, merge, then E10. It is the one open PR; open nothing else until it lands.
+**In flight:** branch `e10-ecosystem-made-real`, cut from `8ed0804`. No PR yet; E10 is one PR.
 
-### Before E9
+### Carried over
 
 1. **Deployed image.** An earlier queue entry asked to publish and deploy the image built from
    PR #192 (merged as `d558775`) and to re-run the Shauth browser, observation, and global-logout
    gate against it. Whether that happened is not recorded here — confirm with the owner.
-
-### E9 — truth and isolation
-
-Implemented on the branch; nothing is queued. Two things are held, not forgotten:
-
-11b. **TypeScript 7 is held at 6.0.x.** `typescript-eslint` 8.77 accepts `<6.1.0` only. Move when
-    it supports 7; nothing else in `web/` is behind (`npm outdated` lists only this).
-11c. **The real Shauth SSO test was not run** for this branch (`make test-shauth-sso` needs
-    `SHAUTH_SOURCE_DIR`). Nothing on the branch touches the OIDC flow beyond dependency updates
-    and one shell fix in `scripts/test-shauth-sso.sh`; run it before or right after merging.
+2. **TypeScript 7 is held at 6.0.x.** `typescript-eslint` 8.77 accepts `<6.1.0` only. Move when
+   it supports 7; nothing else in `web/` is behind (`npm outdated` lists only this).
+3. **CI image pulls are anonymous.** ECR Public rate-limits the shared runner addresses now and
+   then (`toomanyrequests: Data limit exceeded`), which fails a job before its tests run.
+   Authenticating the pulls or choosing another mirror would stop it; not decided.
 
 ### E10 — the ecosystem made real
 

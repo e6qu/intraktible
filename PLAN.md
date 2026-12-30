@@ -13,8 +13,8 @@ level up (`../specs/`, `../docs/`) and is never mixed into this repository.
 **License: `AGPL-3.0-or-later`** ([`LICENSE`](LICENSE), policy in [`docs/LICENSING.md`](docs/LICENSING.md)).
 Every dependency must be AGPL-compatible; SSPL, BUSL/BSL, Elastic License, Commons Clause,
 GPL-2.0-_only_, and proprietary licenses are disallowed and fail CI. As a network service, AGPL §13
-applies: a hosted instance must offer its source to its users. The served application does not yet
-do so — only the public demo links the repository (tranche E9).
+applies: a hosted instance must offer its source to its users. `GET /source` and the footer of
+every page carry that offer; a modified build sets `INTRAKTIBLE_SOURCE_URL`.
 
 ---
 
@@ -407,13 +407,13 @@ document, UI label, or seeded record claims behaviour that does not exist.
 regenerated seed passes its labelling assertions in native and real-Wasm journeys; a reviewer
 reading only the docs cannot find a capability the code does not have.
 
-*Progress (PR #193, branch `e9-truth-and-isolation`, unmerged, 2026-12-30):* every item above is
-implemented. The cross-tenant suite (`platform/eventlog/tenant_isolation_test.go`) passes on the
-memory, file, SQLite, NATS, and Postgres logs. The regenerated seed passes its labelling assertion
-in the seeder, in `TestSeedAssetReplays`, and in the real-Wasm journeys (`web/e2e-demo`). Found
-and fixed along the way: the provider conformance endpoint accepted the caller's own result, and
-the CI Node.js release floated within a major version. The tranche is delivered when this branch
-merges with CI green; until then `main` still has every E9 defect.
+*Delivered 2026-12-30 (PR #193, `8ed0804`).* The cross-tenant suite
+(`platform/eventlog/tenant_isolation_test.go`) passes on the memory, file, SQLite, NATS, and
+Postgres logs, locally and in the `go` and `postgres` CI jobs. The regenerated seed passes its
+labelling assertion in the seeder, in `TestSeedAssetReplays`, and in the real-Wasm journeys
+(`web/e2e-demo`, the `demo` CI job). Found and fixed along the way: the provider conformance
+endpoint accepted the caller's own result, and the CI Node.js release floated within a major
+version.
 
 #### E10 — the ecosystem made real
 
