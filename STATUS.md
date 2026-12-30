@@ -20,15 +20,15 @@ twice. The corrective program is four serialized tranches, E9–E12, specified i
 recorded there as decided.
 
 **State:** E9 is delivered (PR #193, merged 2026-12-30 as `8ed0804`, CI green).
-E10 is in progress on branch `e10-ecosystem-made-real` (cut from `8ed0804`; no
-PR yet). On the branch, not on `main`: providers govern connectors, the
+E10 is open as PR #194 from branch `e10-ecosystem-made-real` (cut from
+`8ed0804`). On the branch, not on `main`: providers govern connectors, the
 extension contract is published, `comms/` is replaced by one outbound
 delivery subsystem in `decision-engine/notify`, solution packs install through
 governed authoring with verified publisher signatures, and the unread
 evidence-source field is removed. Every local gate passed on 2026-12-30 (static
 checks, race tests including Postgres, supply-chain gates, and the native,
-wasm-demo, and embedded Playwright suites). **Next:** push the branch and open
-the E10 PR; after it merges, E11 in `DO_NEXT.md`.
+wasm-demo, and embedded Playwright suites). **Next:** get PR #194 green and
+merged (the user merges); after it merges, E11 in `DO_NEXT.md`.
 
 ## Standing rules (user-issued, non-negotiable)
 
