@@ -12,11 +12,17 @@
 //	Actions     every action a workflow runs from another repository; one that
 //	            is not pinned to a full commit with its release named in a
 //	            trailing comment fails outright
+//	Terraform   every provider a tracked .terraform.lock.hcl pins, and the
+//	            terraform program a workflow installs; a directory that requires
+//	            providers without a lock file naming each fails outright
+//	Node.js     the release a workflow installs, which must be an exact version
 //
 // Age is taken from the registry, never from the package. For npm it is the
 // publish time registry.npmjs.org records; for an action, the time GitHub
 // published the release, whose tag must point at the pinned commit (GitHub
-// keeps no public record of a tag moved later, so that is not detected). A Go
+// keeps no public record of a tag moved later, so that is not detected); for a
+// Terraform provider, the publish time registry.terraform.io records; for
+// Node.js, the release date in nodejs.org's index. A Go
 // module's own metadata carries
 // only a commit time, which its author can backdate, so the check uses the
 // module's position in the append-only checksum log instead (sum.golang.org):
@@ -50,8 +56,10 @@ import (
 
 // dep is one pinned package version and the file that pins it.
 type dep struct {
-	Ecosystem string // "Go", "npm" or "GitHub Actions", spelled as OSV spells them
-	Name      string // module path, tool package path, npm package name, or owner/repo
+	// Ecosystem is "Go", "npm" or "GitHub Actions", spelled as OSV spells them,
+	// or "Terraform" (a provider), "Terraform CLI" or "Node.js".
+	Ecosystem string
+	Name      string // module path, tool package path, npm package name, owner/repo, or provider namespace/type
 	Version   string
 	Source    string
 	// Commit is the commit an action is pinned to; Version is the release it names.
@@ -80,6 +88,8 @@ type config struct {
 	goSrc     goSources
 	npm       string
 	github    string
+	terraform string
+	node      string
 	osv       string
 }
 
@@ -96,6 +106,8 @@ func parseFlags(args []string, stderr io.Writer) (config, error) {
 	fs.StringVar(&c.goSrc.proxy, "go-proxy", "https://proxy.golang.org", "the Go module proxy")
 	fs.StringVar(&c.npm, "npm-registry", "https://registry.npmjs.org", "the npm registry")
 	fs.StringVar(&c.github, "github", "https://api.github.com", "the GitHub API; GITHUB_TOKEN, when set, authenticates to it")
+	fs.StringVar(&c.terraform, "terraform-registry", "https://registry.terraform.io", "the Terraform provider registry")
+	fs.StringVar(&c.node, "node-dist", "https://nodejs.org/dist", "the Node.js release index")
 	fs.StringVar(&c.osv, "osv", "https://api.osv.dev", "the OSV API")
 	if err := fs.Parse(args); err != nil {
 		return c, err
@@ -150,6 +162,28 @@ func collect(c config) ([]dep, []string, error) {
 	for _, u := range loose {
 		unpinned = append(unpinned, u+": pin the full commit and name its release, as in `owner/repo@<commit> # v1.2.3`")
 	}
+	cli, floating := findTerraformCLI(files)
+	deps = append(deps, cli...)
+	for _, u := range floating {
+		unpinned = append(unpinned, u+": pin an exact version, as in `terraform_version: 1.2.3`")
+	}
+	node, majors := findNode(files)
+	deps = append(deps, node...)
+	for _, u := range majors {
+		unpinned = append(unpinned, u+": pin an exact release, as in `node-version: '1.2.3'`")
+	}
+	configuration, err := terraformFiles()
+	if err != nil {
+		return nil, nil, err
+	}
+	providers, unlocked, err := findTerraform(configuration)
+	if err != nil {
+		return nil, nil, err
+	}
+	deps = append(deps, providers...)
+	for _, u := range unlocked {
+		unpinned = append(unpinned, u+": run `terraform init` there and commit "+terraformLockName)
+	}
 	lock, err := os.ReadFile(c.npmLock)
 	if err != nil {
 		return nil, nil, err
@@ -190,7 +224,7 @@ type finding struct {
 
 // young returns the dependencies first published after cutoff.
 func young(ctx context.Context, r *registries, c config, deps []dep, cutoff, now time.Time) ([]finding, error) {
-	var goDeps, npmDeps, actions []dep
+	var goDeps, npmDeps, actions, terraform, node []dep
 	for _, d := range deps {
 		switch d.Ecosystem {
 		case "Go":
@@ -199,6 +233,10 @@ func young(ctx context.Context, r *registries, c config, deps []dep, cutoff, now
 			npmDeps = append(npmDeps, d)
 		case actionsEcosystem:
 			actions = append(actions, d)
+		case terraformEcosystem, terraformCLIEcosystem:
+			terraform = append(terraform, d)
+		case nodeEcosystem:
+			node = append(node, d)
 		default:
 			return nil, fmt.Errorf("%s: unknown ecosystem", d)
 		}
@@ -217,6 +255,16 @@ func young(ctx context.Context, r *registries, c config, deps []dep, cutoff, now
 		return nil, fmt.Errorf("github actions: %w", err)
 	}
 	found = append(found, released...)
+	provided, err := r.youngTerraform(ctx, c.terraform, c.github, terraform, cutoff, now)
+	if err != nil {
+		return nil, fmt.Errorf("terraform: %w", err)
+	}
+	found = append(found, provided...)
+	runtimes, err := r.youngNode(ctx, c.node, node, cutoff, now)
+	if err != nil {
+		return nil, fmt.Errorf("node.js: %w", err)
+	}
+	found = append(found, runtimes...)
 	sort.Slice(found, func(i, j int) bool { return found[i].String() < found[j].String() })
 	return found, nil
 }

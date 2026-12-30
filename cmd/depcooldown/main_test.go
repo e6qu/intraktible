@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -330,9 +331,10 @@ func TestYoungActions(t *testing.T) {
 	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
 	cutoff := now.Add(-72 * time.Hour)
 	pinned, moved := strings.Repeat("a", 40), strings.Repeat("b", 40)
-	var token string
+	// The check asks about several actions at once, so requests overlap.
+	var token atomic.Value
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		token = req.Header.Get("Authorization")
+		token.Store(req.Header.Get("Authorization"))
 		body, ok := map[string]string{
 			"/repos/o/settled/releases/tags/v1.0.0": `{"published_at":"2026-12-01T00:00:00Z"}`,
 			"/repos/o/settled/git/ref/tags/v1.0.0":  `{"object":{"type":"commit","sha":"` + pinned + `"}}`,
@@ -364,8 +366,8 @@ func TestYoungActions(t *testing.T) {
 	if len(found) != 1 || found[0].Name != "o/fresh" || !strings.Contains(found[0].Detail, "6h0m0s ago") {
 		t.Fatalf("young = %+v, want only o/fresh", found)
 	}
-	if token != "Bearer secret" {
-		t.Errorf("Authorization = %q", token)
+	if got := token.Load(); got != "Bearer secret" {
+		t.Errorf("Authorization = %q", got)
 	}
 
 	for repo, want := range map[string]string{

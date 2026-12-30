@@ -87,8 +87,8 @@ cooldown:
 ## terraform-check: validate the Amazon ECS deployment module and its plan contracts
 terraform-check:
 	terraform -chdir=deploy/terraform/aws-ecs-scale-to-zero fmt -check -recursive
-	terraform -chdir=deploy/terraform/aws-ecs-scale-to-zero init -backend=false
-	terraform -chdir=deploy/terraform/aws-ecs-scale-to-zero/tests/fixtures/shared-unknown init -backend=false
+	terraform -chdir=deploy/terraform/aws-ecs-scale-to-zero init -backend=false -lockfile=readonly
+	terraform -chdir=deploy/terraform/aws-ecs-scale-to-zero/tests/fixtures/shared-unknown init -backend=false -lockfile=readonly
 	terraform -chdir=deploy/terraform/aws-ecs-scale-to-zero/tests/fixtures/shared-unknown validate
 	terraform -chdir=deploy/terraform/aws-ecs-scale-to-zero test -test-directory=tests
 

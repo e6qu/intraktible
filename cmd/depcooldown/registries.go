@@ -376,8 +376,9 @@ func (a advisory) fixedBy(o override) bool {
 	if !ok {
 		return false
 	}
+	ecosystem, name := o.advisedAs()
 	for _, affected := range a.Affected {
-		if affected.Package.Ecosystem != o.Ecosystem || !coversPackage(affected.Package.Name, o) {
+		if affected.Package.Ecosystem != ecosystem || !coversPackage(affected.Package.Name, ecosystem, name) {
 			continue
 		}
 		for _, rng := range affected.Ranges {
@@ -391,14 +392,29 @@ func (a advisory) fixedBy(o override) bool {
 	return false
 }
 
-// coversPackage matches an advisory's package name with an override's. A Go
-// advisory names a module or a package inside it; an override may name a tool's
-// package path, which lies inside the advised module.
-func coversPackage(advised string, o override) bool {
-	if advised == o.Name {
+// advisedAs returns the ecosystem and package name an advisory would use for
+// the overridden dependency. Advisories know nothing of Terraform: a provider
+// and the terraform program are Go modules to them, and the public registry
+// takes a provider only from the repository github.com/<namespace>/terraform-provider-<type>.
+func (o override) advisedAs() (ecosystem, name string) {
+	switch o.Ecosystem {
+	case terraformCLIEcosystem:
+		return "Go", "github.com/" + o.Name
+	case terraformEcosystem:
+		namespace, kind, _ := strings.Cut(o.Name, "/")
+		return "Go", "github.com/" + namespace + "/terraform-provider-" + kind
+	}
+	return o.Ecosystem, o.Name
+}
+
+// coversPackage matches an advisory's package name with a dependency's. A Go
+// advisory names a module or a package inside it; a dependency may name a
+// tool's package path, which lies inside the advised module.
+func coversPackage(advised, ecosystem, name string) bool {
+	if advised == name {
 		return true
 	}
-	return o.Ecosystem == "Go" && (strings.HasPrefix(o.Name, advised+"/") || strings.HasPrefix(advised, o.Name+"/"))
+	return ecosystem == "Go" && (strings.HasPrefix(name, advised+"/") || strings.HasPrefix(advised, name+"/"))
 }
 
 // verifyOverride accepts an override only when its advisory, as OSV serves it,

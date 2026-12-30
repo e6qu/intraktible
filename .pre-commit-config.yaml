@@ -72,7 +72,7 @@ repos:
         name: 'supply chain · no dependency public for less than 72 hours'
         entry: make cooldown
         language: system
-        files: ^(go\.mod|go\.sum|web/package-lock\.json|\.dependency-cooldown\.json|Makefile|Dockerfile|\.pre-commit-config\.yaml|\.github/workflows/[^/]*\.yml|scripts/.*|cmd/depcooldown/[^/]*\.go)$
+        files: ^(go\.mod|go\.sum|web/package-lock\.json|\.dependency-cooldown\.json|Makefile|Dockerfile|\.pre-commit-config\.yaml|\.github/workflows/[^/]*\.yml|scripts/.*|cmd/depcooldown/[^/]*\.go|.*\.tf|(.*/)?\.terraform\.lock\.hcl)$
         pass_filenames: false
 
       - id: terraform

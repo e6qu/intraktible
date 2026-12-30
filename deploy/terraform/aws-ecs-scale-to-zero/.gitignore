@@ -1,6 +1,7 @@
-# Terraform working files — never commit state or provider binaries.
+# Terraform working files — never commit state or provider binaries. The
+# provider lock file (.terraform.lock.hcl) is committed: it pins each provider
+# to an exact version and to the checksums of its packages.
 .terraform/
-.terraform.lock.hcl
 .build/
 *.tfstate
 *.tfstate.*

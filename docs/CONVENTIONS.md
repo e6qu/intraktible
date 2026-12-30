@@ -115,10 +115,25 @@ installed before it passes), in `make ci`, and as a pre-commit hook. It checks:
   release must have been published 72 hours ago and its tag must point at the pinned
   commit. GitHub keeps no public record of a tag moved after its release, so that is
   not detected; pinning the commit is what makes a later move harmless.
+- **Terraform providers**, by the publish time `registry.terraform.io` records for each
+  version a tracked `.terraform.lock.hcl` pins. Every directory whose configuration
+  declares `required_providers` commits its lock file, which names each provider's exact
+  version and package checksums; a directory without one, or a provider the lock does
+  not name, fails as `UNPINNED`. `make terraform-check` runs `terraform init
+  -lockfile=readonly`, so CI installs exactly what is locked. To move a provider, run
+  `terraform init -upgrade` and `terraform providers lock -platform=linux_amd64
+  -platform=linux_arm64 -platform=darwin_arm64 -platform=darwin_amd64` in the module,
+  then copy the lock file to `tests/fixtures/shared-unknown`.
+- **The Terraform program** a workflow installs (`terraform_version:`), which must be an
+  exact version, by the publish time of its GitHub release.
+- **The Node.js release** a workflow installs (`node-version:`), which must be an exact
+  version, by the release date in `nodejs.org/dist/index.json`. The index gives a day, not
+  a time, so a release counts from the end of that day. No advisory database rates Node.js
+  releases, so there is no override: a Node.js security release waits out the 72 hours. It
+  is a build tool here and is not shipped.
 - **Container images** are covered separately by `make image-pins` (above), with the
   same 72 hours.
 
-Not covered: the Terraform providers the `terraform` CI job downloads (`BUGS.md` F-20).
 The `release` and `pages` workflows do not repeat the check; they run only on commits a
 checked pull request produced.
 
@@ -130,7 +145,9 @@ entry to `.dependency-cooldown.json`:
     "advisory": "GHSA-xxxx-xxxx-xxxx", "reason": "remote code execution in 1.2.3" } ] }
 ```
 
-`ecosystem` is `Go`, `npm`, or `GitHub Actions`. The check asks `api.osv.dev` for the
+`ecosystem` is `Go`, `npm`, `GitHub Actions`, `Terraform` (a provider, named
+`namespace/type`) or `Terraform CLI` (`hashicorp/terraform`); advisories list the last two
+as the Go modules they are built from. The check asks `api.osv.dev` for the
 advisory and accepts the entry only if it is a GitHub advisory rated **HIGH or
 CRITICAL**, names that package, and lists a fixed version at or below the one overridden.
 The severity is read from the advisory, never from the entry. An entry that fails this is

@@ -93,15 +93,9 @@ func (r *registries) tagCommit(ctx context.Context, base, repo, tag string) (str
 // see that — which is why the pin is a commit, not the tag: a tag moved after
 // the pin was taken changes nothing that runs, and makes this check fail.
 func (r *registries) actionPublished(ctx context.Context, base string, d dep) (time.Time, error) {
-	var release struct {
-		PublishedAt time.Time `json:"published_at"`
-		Draft       bool      `json:"draft"`
-	}
-	if err := r.getJSON(ctx, base+"/repos/"+d.Name+"/releases/tags/"+d.Version, "application/vnd.github+json", &release); err != nil {
+	publishedAt, err := r.releasePublished(ctx, base, d.Name, d.Version)
+	if err != nil {
 		return time.Time{}, err
-	}
-	if release.Draft || release.PublishedAt.IsZero() {
-		return time.Time{}, fmt.Errorf("%s: release %s is not published", d.Name, d.Version)
 	}
 	commit, err := r.tagCommit(ctx, base, d.Name, d.Version)
 	if err != nil {
@@ -110,6 +104,21 @@ func (r *registries) actionPublished(ctx context.Context, base string, d dep) (t
 	if commit != d.Commit {
 		return time.Time{}, fmt.Errorf("%s (%s): pinned commit %s is not the commit tag %s points at (%s)",
 			d.Name, d.Source, d.Commit, d.Version, commit)
+	}
+	return publishedAt, nil
+}
+
+// releasePublished returns when GitHub published a repository's release.
+func (r *registries) releasePublished(ctx context.Context, base, repo, tag string) (time.Time, error) {
+	var release struct {
+		PublishedAt time.Time `json:"published_at"`
+		Draft       bool      `json:"draft"`
+	}
+	if err := r.getJSON(ctx, base+"/repos/"+repo+"/releases/tags/"+tag, "application/vnd.github+json", &release); err != nil {
+		return time.Time{}, err
+	}
+	if release.Draft || release.PublishedAt.IsZero() {
+		return time.Time{}, fmt.Errorf("%s: release %s is not published", repo, tag)
 	}
 	return release.PublishedAt, nil
 }
