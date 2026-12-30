@@ -66,7 +66,7 @@ and the AWS deployment module) predates this file; `PLAN.md` §8 summarizes it a
 | #189–#191 | 10-11 | `d7ba182` | CI, build, and compose images pulled from mirrors, pinned by digest. |
 | #192 | 11-30 | `d558775` | Go 1.27.4, JOSE, x/net, x/crypto, compress, crewjam/saml 0.6.3 (closes GO-2026-6909), Debian 13 runtime. |
 
-## Branch `e9-truth-and-isolation` (2026-12-30, unmerged)
+## Branch `e9-truth-and-isolation` (PR #193, opened 2026-12-30, unmerged)
 
 Replace these with one table row when the pull request merges.
 

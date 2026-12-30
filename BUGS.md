@@ -54,7 +54,7 @@ tenant-stream indexes and paged history (phase 10); legal hold, retention,
 consent, GLBA opt-out, reconsideration, contest, and compliance registers
 (phase 11).
 
-Closed on branch `e9-truth-and-isolation` (2026-12-30), not yet merged: **F-1** (the
+Closed on branch `e9-truth-and-isolation` (PR #193, 2026-12-30), not yet merged: **F-1** (the
 packs, providers, and comms command folds read only the caller's tenant; a repository-wide
 test fails for any new tenant-blind fold), **F-2** (pack lifecycle claims are per
 transition), **F-16** (image pins bumped; quarantine raised to 72 hours), **F-18** (npm

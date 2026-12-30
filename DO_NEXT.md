@@ -15,10 +15,10 @@ Each entry carries the evidence needed to act on it cold; the one-line register 
 Everything below was read from `main` at `d558775` on 2026-12-30. The build-or-cut choices were
 delegated by the owner and are recorded as decided in PLAN §8b.9a — do not reopen them.
 
-**In flight:** branch `e9-truth-and-isolation`, local only (not pushed, no PR). It carries the
+**In flight:** PR #193 (branch `e9-truth-and-isolation`, opened 2026-12-30). It carries the
 documentation rewrite, the dependency update with the 72-hour cooldown and license gates, and
-every E9 item. Every gate was run by hand on 2026-12-30 (the list is in `WHAT_WE_DID.md`);
-GitHub CI has not run on it. Next: fetch `origin/main`, reconcile, push, open the one PR.
+every E9 item. Every gate was run by hand before the push (the list is in `WHAT_WE_DID.md`).
+Next: CI green on #193, merge, then E10. It is the one open PR; open nothing else until it lands.
 
 ### Before E9
 

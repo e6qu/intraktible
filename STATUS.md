@@ -19,11 +19,11 @@ twice. The corrective program is four serialized tranches, E9–E12, specified i
 `PLAN.md` §8b.9a. The owner delegated the build-or-cut choices; they are
 recorded there as decided.
 
-**State:** E9 is implemented on branch `e9-truth-and-isolation` (local; not
-pushed, no PR): the documentation rewrite, every dependency updated under a
-72-hour cooldown with license gates, and every E9 item in `PLAN.md` §8b.9a.
-All gates were run by hand; GitHub CI has not run. **Next:** push, open the one
-PR, merge, then E10.
+**State:** E9 is implemented on branch `e9-truth-and-isolation`, open as
+PR #193 (opened 2026-12-30): the documentation rewrite, every dependency
+updated under a 72-hour cooldown with license gates, and every E9 item in
+`PLAN.md` §8b.9a. All gates were run by hand before the push. **Next:** get
+CI green on #193, merge, fetch and reconcile `origin/main`, then E10.
 
 ## Standing rules (user-issued, non-negotiable)
 

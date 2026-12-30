@@ -407,7 +407,7 @@ document, UI label, or seeded record claims behaviour that does not exist.
 regenerated seed passes its labelling assertions in native and real-Wasm journeys; a reviewer
 reading only the docs cannot find a capability the code does not have.
 
-*Progress (branch `e9-truth-and-isolation`, unmerged, 2026-12-30):* every item above is
+*Progress (PR #193, branch `e9-truth-and-isolation`, unmerged, 2026-12-30):* every item above is
 implemented. The cross-tenant suite (`platform/eventlog/tenant_isolation_test.go`) passes on the
 memory, file, SQLite, NATS, and Postgres logs. The regenerated seed passes its labelling assertion
 in the seeder, in `TestSeedAssetReplays`, and in the real-Wasm journeys (`web/e2e-demo`). Found
