@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -227,6 +228,39 @@ func TestTrainingWorkerReproducesSignedArtifactAndRegistersLineage(t *testing.T)
 	model, found, err := decisionmodels.Read(ctx, st, id, "credit-risk-v1")
 	if err != nil || !found || model.Lineage == nil || model.Lineage.SnapshotHash != rowsHash {
 		t.Fatalf("model=%+v found=%v err=%v", model, found, err)
+	}
+
+	// A trained artifact is promoted on the bytes the platform stored for it.
+	// Bytes altered in the store are refused; the untouched ones are accepted.
+	reviewer := identity.Identity{Org: id.Org, Workspace: id.Workspace, Actor: "validator"}
+	blobKey := store.Key(id.Org, id.Workspace, second.Publication.StorageRef)
+	stored, found, err := store.GetDoc[artifactBlob](ctx, st, artifactBlobCollection, blobKey)
+	if err != nil || !found {
+		t.Fatalf("stored artifact found=%v err=%v", found, err)
+	}
+	tampered := stored
+	tampered.Content.SnapshotHash = "another snapshot"
+	if err := store.PutDoc(ctx, st, artifactBlobCollection, blobKey, tampered); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := modeling.ChangeArtifactStage(
+		ctx, reviewer, second.ArtifactID, domain.ArtifactValidated, "reviewed",
+	); err == nil || !strings.Contains(err.Error(), "hash mismatch") {
+		t.Fatalf("validated a trained artifact whose stored bytes were altered: %v", err)
+	}
+	if err := store.PutDoc(ctx, st, artifactBlobCollection, blobKey, stored); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := modeling.ChangeArtifactStage(
+		ctx, reviewer, second.ArtifactID, domain.ArtifactValidated, "reviewed",
+	); err != nil {
+		t.Fatal(err)
+	}
+	waitApplied(t, runtime, log)
+	validated, found, err := modelprojection.ReadArtifact(ctx, st, id, second.ArtifactID)
+	if err != nil || !found || validated.Stage != domain.ArtifactValidated ||
+		validated.Content == nil || validated.Content.Hash != second.Lineage.ArtifactHash {
+		t.Fatalf("validated=%+v content=%+v found=%v err=%v", validated, validated.Content, found, err)
 	}
 }
 

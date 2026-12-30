@@ -200,8 +200,8 @@
   "size_bytes": 1048576,
   "artifact_hash": "<64-character SHA-256 hex>",
   "signature": "<base64url Ed25519 signature over decoded artifact_hash>",
-  "public_key": "<base64url Ed25519 public key>",
-  "storage_ref": "s3://governed-models/external-credit-v1.onnx",
+  "public_key": "<base64url Ed25519 public key of a trusted publisher>",
+  "storage_ref": "https://artifacts.example.com/external-credit-v1.onnx",
   "source_revision": "git:0123456789ab",
   "build_id": "build-2026-001",
   "sbom_hash": "<64-character SHA-256 hex>",
@@ -949,15 +949,34 @@
                   {artifact.format} · {artifact.runtime} · {artifact.size_bytes} bytes
                 </small>
                 <p>{artifact.explanation.limitations}</p>
+                {#if artifact.origin === 'external'}
+                  <small data-testid="artifact-publisher">
+                    {artifact.publisher
+                      ? `Signed by trusted publisher ${artifact.publisher}`
+                      : 'Registered before publishers were listed: signature matched only the key supplied with it'}
+                  </small>
+                {/if}
+                <small data-testid="artifact-content">
+                  {artifact.content
+                    ? `Bytes fetched and hash checked by the platform ${new Date(artifact.content.checked_at).toLocaleString()}`
+                    : 'Bytes not yet checked by the platform'}
+                </small>
+                {#if artifact.vulnerability}
+                  <small data-testid="artifact-scan">
+                    Scan declared by the registrant, not verified by the platform:
+                    {artifact.vulnerability.scanner}
+                    {artifact.vulnerability.scanner_version} · {artifact.vulnerability.high} high
+                  </small>
+                {/if}
                 <button
                   class="text-btn"
                   disabled={!!busy}
                   onclick={() =>
-                    void act('Artifact signature verified', () =>
+                    void act('Artifact bytes, signature and publisher verified', () =>
                       verifyModelArtifact(key, artifact.artifact_id)
                     )}
                 >
-                  Verify signature & provenance
+                  Fetch & verify bytes
                 </button>
                 {#if roleAtLeast($user?.role, 'approver') && artifact.stage === 'registered'}
                   <button
@@ -969,7 +988,7 @@
                           key,
                           artifact.artifact_id,
                           'validated',
-                          'Independent supply-chain evidence review passed'
+                          'Independent review passed; bytes checked by the platform'
                         )
                       )}
                   >
@@ -1028,7 +1047,9 @@
             >
               <h3>Register signed external artifact</h3>
               <p class="muted">
-                Supply-chain evidence is verified without fetching or deserializing model bytes.
+                The signature must be by a publisher this deployment trusts. The bytes are fetched
+                from the https location and hashed when the artifact is validated or promoted, never
+                deserialized. Scan results are recorded as the registrant's declaration.
               </p>
               <label>
                 Registration JSON<textarea rows="14" bind:value={externalArtifactJSON}></textarea>
@@ -1244,6 +1265,7 @@
     margin: 0.45rem 0;
   }
   .card small {
+    display: block;
     color: var(--fg-subtle);
   }
   .danger-edge {

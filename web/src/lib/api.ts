@@ -7701,6 +7701,10 @@ export interface ModelArtifact {
   purpose: string;
   retention_until: string;
   external_registration?: ExternalArtifactRegistration;
+  /** The trusted publisher whose key verified an external artifact's signature. */
+  publisher?: string;
+  /** The platform's latest check of the bytes against the hash, made at a promotion. */
+  content?: { hash: string; size_bytes: number; storage_ref: string; checked_at: string };
   stage_history: Array<{
     from?: 'registered' | 'validated' | 'production';
     to: 'registered' | 'validated' | 'production' | 'archived';

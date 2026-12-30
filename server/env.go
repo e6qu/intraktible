@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/e6qu/intraktible/context-layer/connectors"
+	modelingdomain "github.com/e6qu/intraktible/modeling/domain"
 	"github.com/e6qu/intraktible/platform/ai"
 	"github.com/e6qu/intraktible/platform/auth"
 	"github.com/e6qu/intraktible/platform/httpx"
@@ -35,6 +36,20 @@ func artifactSigningKeyFromEnv() (ed25519.PrivateKey, error) {
 		return nil, fmt.Errorf("INTRAKTIBLE_ARTIFACT_SIGNING_KEY: %w", err)
 	}
 	return ed25519.NewKeyFromSeed(seed), nil
+}
+
+// trustedPublishersFromEnv reads INTRAKTIBLE_ARTIFACT_TRUSTED_PUBLISHERS, the
+// publishers whose signatures an external model artifact may carry, as
+// "name=key,name=key" with base64url Ed25519 public keys. Unset, the deployment
+// trusts no publisher and registers no external artifact.
+func trustedPublishersFromEnv() (modelingdomain.TrustedPublishers, error) {
+	publishers, err := modelingdomain.ParseTrustedPublishers(
+		os.Getenv("INTRAKTIBLE_ARTIFACT_TRUSTED_PUBLISHERS"),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("INTRAKTIBLE_ARTIFACT_TRUSTED_PUBLISHERS: %w", err)
+	}
+	return publishers, nil
 }
 
 // computeUnitPriceFromEnv reads INTRAKTIBLE_MODELING_COMPUTE_UNIT_USD, what the

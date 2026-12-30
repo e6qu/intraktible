@@ -27,10 +27,12 @@ const maxClaimRetries = 3
 
 // Handler owns modeling governance commands.
 type Handler struct {
-	log    eventlog.Log
-	now    func() time.Time
-	mu     sync.Mutex
-	quotas tenantgate.Quotas
+	log        eventlog.Log
+	now        func() time.Time
+	mu         sync.Mutex
+	quotas     tenantgate.Quotas
+	publishers domain.TrustedPublishers
+	verifier   ContentVerifier
 }
 
 // NewHandler constructs a Handler with the system clock.

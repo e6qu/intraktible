@@ -1232,8 +1232,9 @@ func openRows[T any](
 	return opened, nil
 }
 
-// VerifyArtifact re-reads the operational bytes, content hash, signature, and
-// immutable registry manifest.
+// VerifyArtifact fetches the artifact's bytes again and checks them against
+// the hash and signature its record claims. An external artifact's signing key
+// must also still be one the deployment trusts.
 func (s *Service) VerifyArtifact(
 	ctx context.Context,
 	id identity.Identity,
@@ -1246,6 +1247,11 @@ func (s *Service) VerifyArtifact(
 	if !found {
 		return fmt.Errorf("modeling: unknown artifact %q", artifactID)
 	}
+	content := domain.ArtifactContent{
+		ArtifactID: artifactID, Origin: view.Origin, Hash: view.Lineage.ArtifactHash,
+		StorageRef: view.Publication.StorageRef,
+		Signature:  view.Publication.Signature, PublicKey: view.Publication.PublicKey,
+	}
 	if view.Origin == domain.ArtifactExternal {
 		if view.External == nil {
 			return fmt.Errorf(
@@ -1255,28 +1261,18 @@ func (s *Service) VerifyArtifact(
 		if err := view.External.Validate(view.RegisteredAt); err != nil {
 			return fmt.Errorf("modeling: external artifact %q: %w", artifactID, err)
 		}
-		if view.ArtifactHash != view.External.ArtifactHash {
-			return fmt.Errorf("modeling: external artifact %q hash changed", artifactID)
+		if _, trusted := s.cmd.TrustedPublisher(view.External.PublicKey); !trusted {
+			return fmt.Errorf(
+				"modeling: external artifact %q is signed by a key this deployment does not trust",
+				artifactID,
+			)
 		}
-		return nil
+		content = domain.ArtifactContent{
+			ArtifactID: artifactID, Origin: view.Origin, Hash: view.External.ArtifactHash,
+			SizeBytes: view.External.SizeBytes, StorageRef: view.External.StorageRef,
+			Signature: view.External.Signature, PublicKey: view.External.PublicKey,
+		}
 	}
-	blob, found, err := store.GetDoc[artifactBlob](
-		ctx, s.store, artifactBlobCollection,
-		store.Key(id.Org, id.Workspace, view.Publication.StorageRef),
-	)
-	if err != nil {
-		return err
-	}
-	if !found {
-		return fmt.Errorf("modeling: artifact %q blob is unavailable", artifactID)
-	}
-	if err := verifyArtifactBlob(blob); err != nil {
-		return err
-	}
-	if blob.Hash != view.Lineage.ArtifactHash ||
-		blob.Signature != view.Publication.Signature ||
-		blob.PublicKey != view.Publication.PublicKey {
-		return fmt.Errorf("modeling: artifact %q manifest does not match stored bytes", artifactID)
-	}
-	return nil
+	_, err = s.VerifyContent(ctx, id, content)
+	return err
 }

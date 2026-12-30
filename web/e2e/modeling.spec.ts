@@ -472,6 +472,10 @@ test('a modeler builds a point-in-time snapshot and a validator approves the tra
   const artifactCard = trainingPanel.locator('article.card', { hasText: modelName }).first();
   await expect(artifactCard).toBeVisible({ timeout: 15_000 });
   await expect(artifactCard.getByText('production')).toBeVisible();
+  // Promotion rested on the platform's own check of the stored bytes.
+  await expect(artifactCard.getByTestId('artifact-content')).toContainText(
+    'Bytes fetched and hash checked by the platform'
+  );
   await expect(trainingPanel.getByText(/AUC/)).toBeVisible();
 
   const lineage = page.getByRole('region', { name: 'Lineage & challenger evidence' });

@@ -42,6 +42,8 @@ type Service struct {
 	// is configured, in which case no cost is reported.
 	computeUnitUSD *float64
 	tenants        *tenantgate.Checker
+	// fetcher fetches an external artifact's bytes to check their hash.
+	fetcher *http.Client
 }
 
 // WithTenants makes the modeling workers leave a refused tenant's jobs
@@ -136,6 +138,12 @@ func New(cmd *command.Handler, st store.Store, options ...Option) *Service {
 	service.privateKey, service.publicKey = privateKey, publicKey
 	for _, option := range options {
 		option(service)
+	}
+	// The registry promotes an artifact only on this service's check of its
+	// bytes, so the two are never assembled apart. A read-only service has no
+	// registry to bind.
+	if cmd != nil {
+		cmd.UseContentVerifier(service)
 	}
 	return service
 }

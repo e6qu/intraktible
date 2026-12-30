@@ -411,11 +411,19 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 	var modelingService *modelingservice.Service
 	var modelingScheduler *modelingservice.Scheduler
 	if enabled(cfg.Modules, "context-layer") || enabled(cfg.Modules, "decision-engine") {
-		modelingHandler := modelingcmd.NewHandler(log).WithNow(now).WithQuotas(quotas)
+		trustedPublishers, err := trustedPublishersFromEnv()
+		if err != nil {
+			return nil, err
+		}
+		modelingHandler := modelingcmd.NewHandler(log).WithNow(now).WithQuotas(quotas).
+			WithTrustedPublishers(trustedPublishers)
 		modelingOptions := []modelingservice.Option{
 			modelingservice.WithNow(now),
 			modelingservice.WithContentSealer(erasureVault),
 			modelingservice.WithTenants(tenants),
+			// An external artifact's bytes are fetched through the deployment's
+			// egress policy to check their hash before it can be validated.
+			modelingservice.WithArtifactFetcher(egress.Client(10 * time.Minute)),
 		}
 		if artifactSigningKey != nil {
 			modelingOptions = append(

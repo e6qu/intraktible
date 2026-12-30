@@ -5425,16 +5425,16 @@
     },
     "/v1/modeling/artifacts": {
       "get": { "tags": ["Modeling"], "summary": "List signed content-addressed model artifacts", "responses": { "200": { "description": "Model artifacts.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ArtifactList" } } } } } },
-      "post": { "tags": ["Modeling"], "summary": "Verify and register a signed external artifact without loading its bytes", "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ExternalArtifactRegistration" } } } }, "responses": { "202": { "description": "Artifact provenance registered.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" }, "429": { "$ref": "#/components/responses/QuotaRefusal" } } }
+      "post": { "tags": ["Modeling"], "summary": "Register an external artifact signed by a trusted publisher", "description": "The signature over the artifact hash must verify against a publisher key the operator listed in INTRAKTIBLE_ARTIFACT_TRUSTED_PUBLISHERS; a key supplied with the request is only used to find that publisher. A deployment that lists none registers no external artifact. Registration does not fetch the bytes: promotion does.", "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ExternalArtifactRegistration" } } } }, "responses": { "202": { "description": "Artifact provenance registered.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" }, "429": { "$ref": "#/components/responses/QuotaRefusal" } } }
     },
     "/v1/modeling/artifacts/{artifact_id}": {
       "get": { "tags": ["Modeling"], "summary": "Read one signed artifact manifest", "parameters": [{ "$ref": "#/components/parameters/ArtifactID" }], "responses": { "200": { "description": "Artifact manifest.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ModelArtifact" } } } }, "404": { "$ref": "#/components/responses/Error" } } }
     },
     "/v1/modeling/artifacts/{artifact_id}/verify": {
-      "get": { "tags": ["Modeling"], "summary": "Re-read artifact bytes and verify hash, signature, and registry manifest", "parameters": [{ "$ref": "#/components/parameters/ArtifactID" }], "responses": { "200": { "description": "Artifact is intact.", "content": { "application/json": { "schema": { "type": "object", "required": ["valid"], "properties": { "valid": { "type": "boolean", "const": true } } } } } }, "400": { "$ref": "#/components/responses/Error" } } }
+      "get": { "tags": ["Modeling"], "summary": "Fetch the artifact's bytes again and verify hash, size, signature, and publisher", "description": "A trained artifact is read from the platform's store. An external artifact is fetched from its storage_ref, and its signing key must still be a trusted publisher's.", "parameters": [{ "$ref": "#/components/parameters/ArtifactID" }], "responses": { "200": { "description": "Artifact is intact.", "content": { "application/json": { "schema": { "type": "object", "required": ["valid"], "properties": { "valid": { "type": "boolean", "const": true } } } } } }, "400": { "$ref": "#/components/responses/Error" } } }
     },
     "/v1/modeling/artifacts/{artifact_id}/stage": {
-      "post": { "tags": ["Modeling"], "summary": "Independently validate, promote, or archive an artifact", "parameters": [{ "$ref": "#/components/parameters/ArtifactID" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["stage", "reason"], "properties": { "stage": { "type": "string", "enum": ["validated", "production", "archived"] }, "reason": { "type": "string", "minLength": 1 } } } } } }, "responses": { "202": { "description": "Artifact stage changed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
+      "post": { "tags": ["Modeling"], "summary": "Independently validate, promote, or archive an artifact", "description": "A promotion to validated or to production is made only after the platform has fetched the artifact's bytes and found the hash, and for an external artifact the size, its record claims. The check is recorded on the artifact as content. It fails with 400 when the bytes cannot be fetched, do not match, or the publisher is no longer trusted. Archiving needs no bytes.", "parameters": [{ "$ref": "#/components/parameters/ArtifactID" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["stage", "reason"], "properties": { "stage": { "type": "string", "enum": ["validated", "production", "archived"] }, "reason": { "type": "string", "minLength": 1 } } } } } }, "responses": { "202": { "description": "Artifact stage changed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
     },
     "/v1/modeling/backfills": {
       "post": { "tags": ["Modeling"], "summary": "Queue an event-time feature backfill", "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BackfillRequest" } } } }, "responses": { "202": { "description": "Backfill job queued.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ModelingJobAccepted" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
@@ -6016,9 +6016,17 @@
           "owner_team": { "type": "string" }, "format": { "type": "string" }, "runtime": { "type": "string" }, "size_bytes": { "type": "integer", "format": "int64", "minimum": 1 },
           "dependencies": { "type": "array", "items": { "$ref": "#/components/schemas/ArtifactDependency" } }, "vulnerability": { "$ref": "#/components/schemas/VulnerabilityEvidence" }, "explanation": { "$ref": "#/components/schemas/ExplanationContract" },
           "purpose": { "type": "string" }, "retention_until": { "type": "string", "format": "date-time" }, "external_registration": { "$ref": "#/components/schemas/ExternalArtifactRegistration" },
+          "publisher": { "type": "string", "description": "The trusted publisher whose key verified an external artifact's signature. Absent on a trained artifact, and on an external one registered before the deployment listed publishers." },
+          "content": { "$ref": "#/components/schemas/ArtifactContentVerification" },
           "stage_history": { "type": "array", "items": { "$ref": "#/components/schemas/ArtifactStageHistory" } },
           "lineage": { "type": "object" }, "publication": { "type": "object" }, "registered_by": { "type": "string" }, "registered_at": { "type": "string", "format": "date-time" }
         }
+      },
+      "ArtifactContentVerification": {
+        "type": "object",
+        "description": "The platform's own latest check of the artifact's bytes, made at a promotion: it fetched them and their SHA-256 is hash. Absent until the first promotion.",
+        "required": ["hash", "size_bytes", "storage_ref", "checked_at"],
+        "properties": { "hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }, "size_bytes": { "type": "integer", "format": "int64" }, "storage_ref": { "type": "string" }, "checked_at": { "type": "string", "format": "date-time" } }
       },
       "ArtifactDependency": {
         "type": "object",
@@ -6027,6 +6035,7 @@
       },
       "VulnerabilityEvidence": {
         "type": "object",
+        "description": "A scan result declared by whoever registered the artifact. The platform does not run the scanner, does not read the report, and the publisher's signature does not cover it: it is an unverified attestation, shown as such, and no promotion rests on it. A registration that itself declares a critical finding is refused.",
         "required": ["scanner", "scanner_version", "scanned_at", "report_hash", "critical", "high"],
         "properties": { "scanner": { "type": "string" }, "scanner_version": { "type": "string" }, "scanned_at": { "type": "string", "format": "date-time" }, "report_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }, "critical": { "type": "integer", "minimum": 0, "maximum": 0 }, "high": { "type": "integer", "minimum": 0 } }
       },
@@ -6040,7 +6049,7 @@
         "required": ["artifact_id", "model_name", "owner_team", "format", "runtime", "size_bytes", "artifact_hash", "signature", "public_key", "storage_ref", "source_revision", "build_id", "sbom_hash", "dependencies", "vulnerability", "explanation", "purpose", "retention_until"],
         "properties": {
           "artifact_id": { "type": "string" }, "model_name": { "type": "string" }, "owner_team": { "type": "string" }, "format": { "type": "string" }, "runtime": { "type": "string" }, "size_bytes": { "type": "integer", "format": "int64", "minimum": 1 },
-          "artifact_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }, "signature": { "type": "string" }, "public_key": { "type": "string" }, "storage_ref": { "type": "string" }, "source_revision": { "type": "string" }, "build_id": { "type": "string" }, "sbom_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "artifact_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }, "signature": { "type": "string" }, "public_key": { "type": "string", "description": "Base64url Ed25519 public key of a publisher the deployment trusts." }, "storage_ref": { "type": "string", "format": "uri", "pattern": "^https://", "description": "The https location the platform fetches the bytes from to check their hash. No query, fragment, or credentials." }, "source_revision": { "type": "string" }, "build_id": { "type": "string" }, "sbom_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
           "dependencies": { "type": "array", "items": { "$ref": "#/components/schemas/ArtifactDependency" } }, "vulnerability": { "$ref": "#/components/schemas/VulnerabilityEvidence" }, "explanation": { "$ref": "#/components/schemas/ExplanationContract" },
           "purpose": { "type": "string" }, "retention_until": { "type": "string", "format": "date-time" }
         }
