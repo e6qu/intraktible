@@ -80,3 +80,13 @@ Replace these with one table row when the pull request merges.
   longer decompressed without a bound.
 - E9, first part: the packs, providers, and channel commands fold only the caller's tenant
   (F-1); pack lifecycle claims are per transition (F-2).
+- E9, second part: demo AI is recorded as `simulated` (F-10); modeling cost only at an
+  operator's price (F-12); the Providers and Packs pages send typed input, and the conformance
+  test takes no result from the caller (F-13); `GET /source` and the footer link (F-17); docs
+  site links (F-19); Terraform provider locks, and the Terraform and Node.js CI releases, under
+  the cooldown (F-20); erasure routes in OpenAPI.
+- Run by hand on the final tree: `make fmtcheck vet lint sast deadcode dupl vuln licenses
+  cooldown image-pins container-release-check terraform-check`, `go test -race ./...` with
+  `INTRAKTIBLE_TEST_POSTGRES` set, and in `web/` `check`, `lint`, `format:check`, unit tests,
+  `build:docs`, and the native, embedded, and wasm-demo Playwright suites. Not run: GitHub CI and
+  the real Shauth SSO test.

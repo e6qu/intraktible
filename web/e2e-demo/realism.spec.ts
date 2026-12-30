@@ -161,3 +161,40 @@ test('model actuals derive probability from a real seeded decision', async ({ pa
   await page.getByRole('button', { name: 'Record actual' }).click();
   await expect(page.getByTestId('model-performance')).toContainText('recorded actual');
 });
+
+// Nothing in the demo is produced by a model: the seeded agent history is scripted
+// and live runs are synthesized in the page. The banner must say so, and no seeded
+// agent may credit a real vendor or carry an unmarked model name.
+test('the demo labels its AI as simulated, in the banner and on every seeded agent', async ({
+  page
+}) => {
+  await page.goto('agents');
+  await expect(page.getByTestId('demo-ai-simulated')).toContainText('AI responses are simulated');
+  const agents = await api(page, async () => {
+    const response = await fetch('/v1/agents');
+    if (!response.ok) throw new Error(`list agents failed: ${response.status}`);
+    const listed = (await response.json()) as {
+      agents: { name: string; provider?: string; model?: string }[];
+    };
+    return listed.agents;
+  });
+  expect(agents.length).toBeGreaterThan(0);
+  for (const agent of agents) {
+    expect(agent.provider, `${agent.name} provider`).toBe('simulated');
+    expect(agent.model, `${agent.name} model`).toMatch(/^simulated-/);
+  }
+});
+
+// The demo is the same backend, so it makes the same source offer: the footer link
+// comes from the wasm backend's /source, not from a string in the page.
+test('the demo footer offers the source of the backend running in the page', async ({ page }) => {
+  await page.goto('engine');
+  const offer = await api(page, async () => {
+    const response = await fetch('/source');
+    if (!response.ok) throw new Error(`GET /source failed: ${response.status}`);
+    return (await response.json()) as { license: string; source_url: string };
+  });
+  expect(offer.license).toBe('AGPL-3.0-or-later');
+  expect(offer.source_url).toContain('https://github.com/e6qu/intraktible');
+  await expect(page.getByTestId('source-offer')).toHaveAttribute('href', offer.source_url);
+});

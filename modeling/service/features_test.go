@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"math"
 	"testing"
 	"time"
 
@@ -84,7 +85,7 @@ func TestGovernedFeatureJoinsSourceMaterializationCostAndConsumers(t *testing.T)
 		State: "completed", BackfillRequest: domain.BackfillRequest{
 			EntityType: "applicant", Features: []string{"risk_sum"},
 		},
-		ComputeUnits: 41, EstimatedCostUSD: 0.000041, UpdatedAt: now,
+		ComputeUnits: 41, UpdatedAt: now,
 	}
 	if err := store.PutDoc(
 		ctx, st, modelprojection.CollectionJobs,
@@ -107,5 +108,16 @@ func TestGovernedFeatureJoinsSourceMaterializationCostAndConsumers(t *testing.T)
 		len(got.DownstreamConsumers) != 1 ||
 		got.DownstreamConsumers[0] != "dataset:risk-development@1" {
 		t.Fatalf("governed feature = %+v", got)
+	}
+	if got.EstimatedCostUSD != nil {
+		t.Fatalf("cost without a configured price = %v, want none", *got.EstimatedCostUSD)
+	}
+
+	priced, err := New(nil, st, WithComputeUnitPrice(0.002)).governedFeatures(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cost := priced[0].EstimatedCostUSD; cost == nil || math.Abs(*cost-0.082) > 1e-12 {
+		t.Fatalf("cost at 0.002 USD a unit over 41 units = %v, want 0.082", cost)
 	}
 }

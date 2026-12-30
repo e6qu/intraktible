@@ -69,7 +69,6 @@ type JobView struct {
 	ProgressPercent   float64                  `json:"progress_percent"`
 	Phase             string                   `json:"phase,omitempty"`
 	ComputeUnits      int64                    `json:"compute_units"`
-	EstimatedCostUSD  float64                  `json:"estimated_cost_usd"`
 	Logs              []JobLog                 `json:"logs"`
 	CreatedBy         string                   `json:"created_by"`
 	CreatedAt         time.Time                `json:"created_at"`
@@ -262,7 +261,7 @@ func applyDatasetEvent(ctx context.Context, envelope eventlog.Envelope, st store
 			view.Worker, view.LeaseUntil = payload.Worker, payload.LeaseUntil
 			view.Error, view.Retryable = "", false
 			view.CompletedUnits, view.TotalUnits, view.ProgressPercent = 0, 0, 0
-			view.Phase, view.ComputeUnits, view.EstimatedCostUSD = "starting", 0, 0
+			view.Phase, view.ComputeUnits = "starting", 0
 			appendJobLog(view, envelope, "info", "starting", "job attempt claimed")
 			return nil
 		})
@@ -304,8 +303,7 @@ func applyDatasetEvent(ctx context.Context, envelope eventlog.Envelope, st store
 			}
 			if payload.CompletedUnits < view.CompletedUnits ||
 				(view.TotalUnits > 0 && payload.TotalUnits != view.TotalUnits) ||
-				payload.ComputeUnits < view.ComputeUnits ||
-				payload.EstimatedCostUSD < view.EstimatedCostUSD {
+				payload.ComputeUnits < view.ComputeUnits {
 				return fmt.Errorf(
 					"modeling projection: job %q progress regressed at seq %d",
 					view.JobID, envelope.Seq,
@@ -314,8 +312,7 @@ func applyDatasetEvent(ctx context.Context, envelope eventlog.Envelope, st store
 			view.CompletedUnits, view.TotalUnits = payload.CompletedUnits, payload.TotalUnits
 			view.ProgressPercent = 100 * float64(payload.CompletedUnits) / float64(payload.TotalUnits)
 			view.Phase = payload.Phase
-			view.ComputeUnits, view.EstimatedCostUSD =
-				payload.ComputeUnits, payload.EstimatedCostUSD
+			view.ComputeUnits = payload.ComputeUnits
 			appendJobLog(view, envelope, "info", payload.Phase, "progress checkpoint")
 			return nil
 		})

@@ -389,7 +389,8 @@ document, UI label, or seeded record claims behaviour that does not exist.
   misleading figure).
 - **Canned UI submissions.** The Providers page stops sending a fixed approval reason, an empty
   configuration, and a preset test result; the Packs page stops submitting placeholder artifact
-  content. Controls that cannot yet do real work are removed until E10 gives them something to do.
+  content. Each asks the operator for it instead, and the conformance-test endpoint takes no
+  result from any caller.
 - **Documentation and its tooling.** The documents were rewritten on 2026-12-30 to state what the
   code does. Remaining: the docs-site build rewrites links to unpublished files into dead pages and
   skips a missing page instead of failing; the erasure routes are absent from the OpenAPI document.
@@ -398,17 +399,21 @@ document, UI label, or seeded record claims behaviour that does not exist.
   downloaded an unpinned checker and looked at production packages only.
 - **Supply chain.** Every dependency is pinned and adopted only after 72 hours in public
   (`make cooldown`, `make image-pins`; `docs/CONVENTIONS.md`), with an override that a HIGH or
-  CRITICAL advisory must justify. Terraform providers are the remaining unpinned download.
+  CRITICAL advisory must justify. Terraform providers are locked by committed
+  `.terraform.lock.hcl` files, and the Terraform and Node.js releases CI installs are exact pins;
+  the cooldown reads all three.
 
 *Exit evidence:* the cross-tenant suite passes on the file, SQLite, and Postgres logs; the
 regenerated seed passes its labelling assertions in native and real-Wasm journeys; a reviewer
 reading only the docs cannot find a capability the code does not have.
 
-*Progress (branch `e9-truth-and-isolation`, unmerged, 2026-12-30):* tenant isolation, pack claim
-keys, the web license gate, and the supply-chain work are done, and the cross-tenant suite
-(`platform/eventlog/tenant_isolation_test.go`) passes on the memory, file, SQLite, NATS, and
-Postgres logs. Still open: seeded demo AI, source offer, invented numbers, canned UI submissions,
-the docs-site links, the erasure routes in OpenAPI, and the Terraform provider pins.
+*Progress (branch `e9-truth-and-isolation`, unmerged, 2026-12-30):* every item above is
+implemented. The cross-tenant suite (`platform/eventlog/tenant_isolation_test.go`) passes on the
+memory, file, SQLite, NATS, and Postgres logs. The regenerated seed passes its labelling assertion
+in the seeder, in `TestSeedAssetReplays`, and in the real-Wasm journeys (`web/e2e-demo`). Found
+and fixed along the way: the provider conformance endpoint accepted the caller's own result, and
+the CI Node.js release floated within a major version. The tranche is delivered when this branch
+merges with CI green; until then `main` still has every E9 defect.
 
 #### E10 — the ecosystem made real
 

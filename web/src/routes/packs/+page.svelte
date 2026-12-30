@@ -23,6 +23,7 @@
   let description = $state('');
   let signature = $state('');
   let flowID = $state('');
+  let content = $state('');
 
   function msg(e: unknown): string {
     return e instanceof Error ? e.message : String(e);
@@ -49,10 +50,24 @@
       !title.trim() ||
       !description.trim() ||
       !signature.trim() ||
-      !flowID.trim()
+      !flowID.trim() ||
+      !content.trim()
     )
       return;
     error = '';
+    // The artifact's content is what the pack installs, so it is what the author
+    // supplies: the page sends the object that was pasted and nothing else.
+    let artifactContent: Record<string, unknown>;
+    try {
+      const parsed: unknown = JSON.parse(content);
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+        throw new Error('it must be a JSON object');
+      }
+      artifactContent = parsed as Record<string, unknown>;
+    } catch (e) {
+      error = `The flow content is not usable: ${msg(e)}`;
+      return;
+    }
     busy = 'define';
     try {
       await definePack(key, {
@@ -60,13 +75,14 @@
         title: title.trim(),
         description: description.trim(),
         signature: signature.trim(),
-        artifacts: [{ kind: 'flow', id: flowID.trim(), content: { graph: '...' } }]
+        artifacts: [{ kind: 'flow', id: flowID.trim(), content: artifactContent }]
       });
       name = '';
       title = '';
       description = '';
       signature = '';
       flowID = '';
+      content = '';
       await load();
     } catch (e) {
       error = msg(e);
@@ -221,6 +237,14 @@
         </label>
         <label>Signature<input bind:value={signature} placeholder="sig" /></label>
         <label>Bundled flow id<input bind:value={flowID} placeholder="credit-stp" /></label>
+        <label>
+          Flow content (the flow's exported JSON)
+          <textarea
+            rows="5"
+            bind:value={content}
+            placeholder={'{"nodes": [], "edges": []}'}
+            aria-label="Flow content JSON"></textarea>
+        </label>
         <button disabled={busy === 'define'}>Define version</button>
       </form>
     </section>

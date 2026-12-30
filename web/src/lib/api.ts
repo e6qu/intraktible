@@ -7324,7 +7324,8 @@ export interface GovernedFeature {
   cardinality: number;
   storage_bytes: number;
   compute_units: number;
-  estimated_cost_usd: number;
+  /** Present only when the operator has configured a compute-unit price. */
+  estimated_cost_usd?: number;
   downstream_consumers: string[];
 }
 
@@ -7525,7 +7526,6 @@ export interface ModelingJob {
   progress_percent: number;
   phase?: string;
   compute_units: number;
-  estimated_cost_usd: number;
   logs: Array<{
     time: string;
     attempt: number;

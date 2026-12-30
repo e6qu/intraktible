@@ -14,6 +14,8 @@ import (
 	"maps"
 	"net/http"
 	"time"
+
+	"github.com/e6qu/intraktible/platform/ai"
 )
 
 type agentVersion struct {
@@ -22,6 +24,15 @@ type agentVersion struct {
 	system   string
 	by       string
 }
+
+// The seeded agents pin models by size, not by a vendor's product name: nothing
+// in the seed is produced by a model, and the names say so.
+const (
+	modelSmall  = "simulated-small"
+	modelMedium = "simulated-medium"
+	modelLarge  = "simulated-large"
+	modelGrader = "simulated-grader"
+)
 
 type agentSpec struct {
 	name     string
@@ -37,9 +48,9 @@ func agentSpecs() []agentSpec {
 			schema: objSchema(map[string]any{"narrative": map[string]any{"type": "string"}}),
 			tools:  []string{"lookup_entity", "sanctions_check"},
 			versions: []agentVersion{
-				{"anthropic", "claude-haiku", "Draft a SAR narrative.", actorAva},
-				{"anthropic", "claude-sonnet", "You write concise SAR narratives from transaction context.", actorPriya},
-				{"anthropic", "claude-sonnet", "You write concise SAR narratives from transaction context, citing the triggering typology.", actorPriya},
+				{ai.SimulatedProvider, modelSmall, "Draft a SAR narrative.", actorAva},
+				{ai.SimulatedProvider, modelMedium, "You write concise SAR narratives from transaction context.", actorPriya},
+				{ai.SimulatedProvider, modelMedium, "You write concise SAR narratives from transaction context, citing the triggering typology.", actorPriya},
 			},
 		},
 		{
@@ -49,8 +60,8 @@ func agentSpecs() []agentSpec {
 				"doc_number": map[string]any{"type": "string"},
 			}),
 			versions: []agentVersion{
-				{"anthropic", "claude-haiku", "Extract KYC fields.", actorPriya},
-				{"anthropic", "claude-haiku", "Extract structured KYC fields from a submitted identity document.", actorPriya},
+				{ai.SimulatedProvider, modelSmall, "Extract KYC fields.", actorPriya},
+				{ai.SimulatedProvider, modelSmall, "Extract structured KYC fields from a submitted identity document.", actorPriya},
 			},
 		},
 		{
@@ -60,15 +71,15 @@ func agentSpecs() []agentSpec {
 			}),
 			tools: []string{"lookup_transaction"},
 			versions: []agentVersion{
-				{"anthropic", "claude-haiku", "Summarize a dispute.", actorPriya},
-				{"anthropic", "claude-haiku", "Summarize a cardholder dispute and recommend representment or refund.", actorPriya},
+				{ai.SimulatedProvider, modelSmall, "Summarize a dispute.", actorPriya},
+				{ai.SimulatedProvider, modelSmall, "Summarize a cardholder dispute and recommend representment or refund.", actorPriya},
 			},
 		},
 		{
 			name: "fraud-explainer",
 			versions: []agentVersion{
-				{"anthropic", "claude-haiku", "Explain a fraud score.", actorPriya},
-				{"anthropic", "claude-sonnet", "Explain a fraud model score in plain language for an analyst.", actorPriya},
+				{ai.SimulatedProvider, modelSmall, "Explain a fraud score.", actorPriya},
+				{ai.SimulatedProvider, modelMedium, "Explain a fraud model score in plain language for an analyst.", actorPriya},
 			},
 		},
 		{
@@ -79,8 +90,8 @@ func agentSpecs() []agentSpec {
 			}),
 			tools: []string{"income_verification", "account_lookup"},
 			versions: []agentVersion{
-				{"anthropic", "claude-sonnet", "Propose a hardship payment plan.", actorPriya},
-				{"anthropic", "claude-sonnet", "Propose a hardship payment plan within program guardrails from the verified income change and balance.", actorPriya},
+				{ai.SimulatedProvider, modelMedium, "Propose a hardship payment plan.", actorPriya},
+				{ai.SimulatedProvider, modelMedium, "Propose a hardship payment plan within program guardrails from the verified income change and balance.", actorPriya},
 			},
 		},
 		{
@@ -90,15 +101,15 @@ func agentSpecs() []agentSpec {
 			}),
 			tools: []string{"policy_lookup", "claim_history"},
 			versions: []agentVersion{
-				{"anthropic", "claude-haiku", "Draft an adjuster brief.", actorPriya},
-				{"anthropic", "claude-sonnet", "Draft an adjuster brief for a purchase-protection claim: liability, coverage position, recommendation.", actorPriya},
+				{ai.SimulatedProvider, modelSmall, "Draft an adjuster brief.", actorPriya},
+				{ai.SimulatedProvider, modelMedium, "Draft an adjuster brief for a purchase-protection claim: liability, coverage position, recommendation.", actorPriya},
 			},
 		},
 		{
 			name:  "merchant-memo",
 			tools: []string{"registry_lookup", "web_research"},
 			versions: []agentVersion{
-				{"anthropic", "claude-opus", "Write an underwriting memo for a merchant application from its risk profile.", actorAva},
+				{ai.SimulatedProvider, modelLarge, "Write an underwriting memo for a merchant application from its risk profile.", actorAva},
 			},
 		},
 	}
@@ -328,7 +339,7 @@ func (s *seeder) governedAgentActions(cfg *timeCursor) []action {
 	)
 	spec := map[string]any{
 		"instructions": "Produce cited working assistance for the accountable case reviewer. Never make the terminal decision.",
-		"provider":     "anthropic", "model": "claude-3-5-sonnet",
+		"provider":     ai.SimulatedProvider, "model": modelMedium,
 		"input_schema":  map[string]any{"type": "object"},
 		"output_schema": map[string]any{"type": "object"},
 		"tools": []map[string]any{{
@@ -382,7 +393,7 @@ func (s *seeder) governedAgentActions(cfg *timeCursor) []action {
 			},
 		},
 		"semantic_grader": map[string]any{
-			"provider": "anthropic", "model": "claude-grader",
+			"provider": ai.SimulatedProvider, "model": modelGrader,
 			"instructions": "Apply the governed semantic-fidelity rubric consistently.",
 			"version":      "semantic-rubric-2026-07",
 			"budget": map[string]any{
@@ -487,7 +498,7 @@ func (s *seeder) governedAgentActions(cfg *timeCursor) []action {
 		acts = append(acts,
 			action{at: cfg.step(3 * time.Minute), name: fmt.Sprintf("governed release %d", release), run: func() {
 				releaseSpec := maps.Clone(spec)
-				releaseSpec["model"] = fmt.Sprintf("claude-3-5-sonnet-r%d", release)
+				releaseSpec["model"] = fmt.Sprintf("%s-r%d", modelMedium, release)
 				s.call(actorPriya, http.MethodPost,
 					fmt.Sprintf("/v1/agent-templates/%s/releases", templateID),
 					map[string]any{"spec": releaseSpec}, nil)

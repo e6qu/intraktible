@@ -129,6 +129,8 @@ runbook: [docs/DEPLOY.md](docs/DEPLOY.md); backups/DR: [docs/DR.md](docs/DR.md).
 | `INTRAKTIBLE_AI_BASE_URL` · `_API_KEY` · `_MODEL` · `_PROVIDER` | Use a real OpenAI-compatible AI provider. Without one, AI nodes/agents/copilot **fail loudly** |
 | `INTRAKTIBLE_AI_STUB` | Opt in to the deterministic canned Stub provider (dev/tests only — never silently substituted) |
 | `INTRAKTIBLE_AI_PRICES` | Per-model token prices (e.g. `gpt-4o=2.5/10`, USD per million input/output tokens) to derive AI run cost on the Observability page |
+| `INTRAKTIBLE_SOURCE_URL` | Where the source of **your** build is published, if you run a modified version. `GET /source` and the page footer offer it to every user, as AGPL §13 requires; unset, they point at this build's commit in the upstream repository |
+| `INTRAKTIBLE_MODELING_COMPUTE_UNIT_USD` | What you pay for one modeling compute unit, in USD. Without it the feature catalogue reports compute units and no cost |
 | `INTRAKTIBLE_POSTGRES_DSN` | Postgres DSN for `--store=postgres` / `--log=postgres` |
 | `INTRAKTIBLE_MONITORING_TOKEN` | Optional deployment-only bearer credential (at least 32 non-whitespace characters) for `GET /monitoring/observation`. The endpoint reports projection, event-log, scheduler/worker, and process evidence using `e6qu.monitoring/v2`; without a token it refuses every caller |
 | `INTRAKTIBLE_NATS_URL` | NATS server URL for `--log=nats` (JetStream; the account must create/update the event stream, publish `intraktible.events` + `intraktible.events.claim.*`, and support multi-filter consumers) |

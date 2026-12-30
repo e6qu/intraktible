@@ -65,3 +65,15 @@ func TestRegistry(t *testing.T) {
 		t.Fatal("unknown provider must error")
 	}
 }
+
+func TestSimulatedModelMarksANameOnce(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                 "simulated-llm",
+		"medium":           "simulated-medium",
+		"simulated-medium": "simulated-medium",
+	} {
+		if got := ai.SimulatedModel(in); got != want {
+			t.Errorf("SimulatedModel(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

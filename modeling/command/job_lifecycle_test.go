@@ -42,12 +42,12 @@ func TestJobPauseResumeProgressAndReviewedRetryAreReplayable(t *testing.T) {
 		t.Fatalf("first claim attempt=%d err=%v", attempt, err)
 	}
 	if _, err := handler.ReportJobProgress(
-		ctx, id, jobID, attempt, "worker-1", 2, 4, "materializing", 10, 0,
+		ctx, id, jobID, attempt, "worker-1", 2, 4, "materializing", 10,
 	); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := handler.ReportJobProgress(
-		ctx, id, jobID, attempt, "worker-1", 1, 4, "regressed", 9, 0,
+		ctx, id, jobID, attempt, "worker-1", 1, 4, "regressed", 9,
 	); err == nil || !strings.Contains(err.Error(), "monotonic") {
 		t.Fatalf("progress regression error = %v", err)
 	}

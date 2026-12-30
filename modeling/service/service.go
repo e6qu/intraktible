@@ -37,6 +37,9 @@ type Service struct {
 	privateKey    ed25519.PrivateKey
 	publicKey     ed25519.PublicKey
 	contentSealer ContentSealer
+	// computeUnitUSD is the operator's price of one compute unit; nil when none
+	// is configured, in which case no cost is reported.
+	computeUnitUSD *float64
 }
 
 // ContentSealer protects each source subject independently so erasure destroys
@@ -75,6 +78,22 @@ type Option func(*Service)
 // WithNow overrides the evidence clock for deterministic tests and demo builds.
 func WithNow(now func() time.Time) Option {
 	return func(service *Service) { service.now = now }
+}
+
+// WithComputeUnitPrice sets what the operator pays for one compute unit, in USD.
+// Compute units are reported either way; a cost is derived from them only with
+// this price, because a built-in rate would be a number nobody is charged.
+func WithComputeUnitPrice(usd float64) Option {
+	return func(service *Service) { service.computeUnitUSD = &usd }
+}
+
+// computeCost prices compute units, or returns nil when no price is configured.
+func (s *Service) computeCost(computeUnits int64) *float64 {
+	if s.computeUnitUSD == nil {
+		return nil
+	}
+	cost := float64(computeUnits) * *s.computeUnitUSD
+	return &cost
 }
 
 // WithContentSealer binds model-data rows to the platform subject-key vault.

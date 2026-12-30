@@ -11,10 +11,13 @@ later version). Full text: [`../LICENSE`](../LICENSE).
   - Go: `// SPDX-License-Identifier: AGPL-3.0-or-later`
   - Svelte/TS: `<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->` / `// SPDX-License-Identifier: AGPL-3.0-or-later`
 - Because intraktible is a **network service**, the AGPL §13 "remote interaction" clause applies: a
-  hosted instance must offer its (modified) source to users. The served application does not yet
-  carry that offer — a source link in the UI and a `/source` endpoint are planned and tracked in
-  [BUGS.md](https://github.com/e6qu/intraktible/blob/main/BUGS.md). Until then an operator hosting a
-  modified build must publish the offer themselves.
+  hosted instance must offer its (modified) source to users. The application carries that offer:
+  `GET /source` (public, like `/version`) reports the license, the repository, the commit the
+  build was made from, and where to get the source, and the footer of every page — the sign-in
+  page included — links there. An unmodified build points at its own commit in the upstream
+  repository. **An operator who runs a modified build sets `INTRAKTIBLE_SOURCE_URL`** to where
+  that build's source is published; the upstream repository does not hold their changes. A
+  build made with uncommitted changes reports `"modified": true`.
 
 ## Hard rule: dependencies must be AGPL-compatible
 A dependency may only be used if its license permits inclusion in an AGPL-3.0-or-later work

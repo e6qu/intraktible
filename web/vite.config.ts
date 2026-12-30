@@ -61,7 +61,8 @@ export default defineConfig({
       '/auth': apiTarget,
       '/healthz': apiTarget,
       '/readyz': apiTarget,
-      '/version': apiTarget
+      '/version': apiTarget,
+      '/source': apiTarget
     }
   },
   preview: {
@@ -70,7 +71,8 @@ export default defineConfig({
       '/auth': apiTarget,
       '/healthz': apiTarget,
       '/readyz': apiTarget,
-      '/version': apiTarget
+      '/version': apiTarget,
+      '/source': apiTarget
     }
   }
 });

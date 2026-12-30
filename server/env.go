@@ -37,6 +37,20 @@ func artifactSigningKeyFromEnv() (ed25519.PrivateKey, error) {
 	return ed25519.NewKeyFromSeed(seed), nil
 }
 
+// computeUnitPriceFromEnv reads INTRAKTIBLE_MODELING_COMPUTE_UNIT_USD, what the
+// operator pays for one modeling compute unit. Unset means no cost is reported.
+func computeUnitPriceFromEnv() (price float64, priced bool, err error) {
+	value := strings.TrimSpace(os.Getenv("INTRAKTIBLE_MODELING_COMPUTE_UNIT_USD"))
+	if value == "" {
+		return 0, false, nil
+	}
+	price, err = strconv.ParseFloat(value, 64)
+	if err != nil || price < 0 || math.IsNaN(price) || math.IsInf(price, 0) {
+		return 0, false, fmt.Errorf("INTRAKTIBLE_MODELING_COMPUTE_UNIT_USD: %q is not a non-negative price in USD", value)
+	}
+	return price, true, nil
+}
+
 // aiGuardrailsFromEnv reads the AI guardrail config: per-provider rate limit
 // (INTRAKTIBLE_AI_RATE_LIMIT_RPS / _BURST), free-text PII redaction
 // (INTRAKTIBLE_AI_GUARDRAIL_PII), structured-output field redaction

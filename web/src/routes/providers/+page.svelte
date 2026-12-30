@@ -84,33 +84,79 @@
     }
   }
 
+  // The actions that need something only the operator knows: why a version is
+  // approved, paused or retired, and what its configuration is. The page asks
+  // for it in the card and sends exactly what was typed.
+  type InputAction = 'approve' | 'configure' | 'pause' | 'retire';
+  type Pending = { action: InputAction; name: string; version: number; environment: string };
+  let pending = $state<Pending | null>(null);
+  let reason = $state('');
+  let configText = $state('');
+
+  function isPending(p: ProviderView): boolean {
+    return pending !== null && pending.name === p.name && pending.version === p.version;
+  }
+
+  function begin(action: InputAction, provider: ProviderView, environment: string) {
+    pending = { action, name: provider.name, version: provider.version, environment };
+    reason = '';
+    configText = '';
+    error = '';
+  }
+
+  // parseConfig reads the typed configuration, which must be a JSON object.
+  function parseConfig(text: string): Record<string, unknown> {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch (e) {
+      throw new Error(`The configuration is not valid JSON: ${msg(e)}`, { cause: e });
+    }
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      throw new Error('The configuration must be a JSON object, such as {"url": "https://…"}.');
+    }
+    return parsed as Record<string, unknown>;
+  }
+
+  async function confirmPending() {
+    if (busy || !pending) return;
+    const { action, name: providerName, version, environment } = pending;
+    error = '';
+    let body: unknown;
+    try {
+      if (action === 'configure') body = { environment, config: parseConfig(configText) };
+      else if (!reason.trim()) throw new Error('A reason is required.');
+      else if (action === 'approve')
+        body = { request_id: `req-${providerName}-v${version}`, reason: reason.trim() };
+      else body = { environment, reason: reason.trim() };
+    } catch (e) {
+      error = msg(e);
+      return;
+    }
+    busy = `${action}-${providerName}-v${version}`;
+    try {
+      await providerAction(key, providerName, version, action, body);
+      pending = null;
+      await load();
+    } catch (e) {
+      error = msg(e);
+    } finally {
+      busy = '';
+    }
+  }
+
+  // The remaining actions carry no operator input: the conformance test is run
+  // and judged by the backend, and deploy and resume name only the environment.
   async function act(
-    label: string,
     provider: ProviderView,
-    action: 'approve' | 'deploy' | 'pause' | 'resume' | 'retire' | 'test' | 'configure',
+    action: 'deploy' | 'resume' | 'test',
     environment: string
   ) {
     if (busy) return;
     error = '';
     busy = `${action}-${provider.name}-v${provider.version}`;
     try {
-      let body: unknown = { environment };
-      if (action === 'approve')
-        body = {
-          request_id: `req-${provider.name}-v${provider.version}`,
-          reason: 'Independent review passed'
-        };
-      else if (action === 'pause' || action === 'retire')
-        body = {
-          environment,
-          reason:
-            window.prompt(
-              `${label} ${provider.name} v${provider.version} in ${environment}: reason`
-            ) ?? ''
-        };
-      else if (action === 'test')
-        body = { passed: true, fixture: 'sandbox', details: 'conformance ok' };
-      else if (action === 'configure') body = { environment, config: {} };
+      const body = action === 'test' ? {} : { environment };
       await providerAction(key, provider.name, provider.version, action, body);
       await load();
     } catch (e) {
@@ -198,7 +244,7 @@
                   <button
                     class="text-btn"
                     disabled={!!busy}
-                    onclick={() => void act('Test', p, 'test', 'sandbox')}
+                    onclick={() => void act(p, 'test', 'sandbox')}
                   >
                     Test
                   </button>
@@ -207,7 +253,7 @@
                   <button
                     class="text-btn"
                     disabled={!!busy}
-                    onclick={() => void act('Approve', p, 'approve', 'production')}
+                    onclick={() => begin('approve', p, 'production')}
                   >
                     Approve
                   </button>
@@ -216,14 +262,14 @@
                   <button
                     class="text-btn"
                     disabled={!!busy}
-                    onclick={() => void act('Deploy', p, 'configure', 'production')}
+                    onclick={() => begin('configure', p, 'production')}
                   >
                     Configure
                   </button>
                   <button
                     class="text-btn"
                     disabled={!!busy}
-                    onclick={() => void act('Deploy', p, 'deploy', 'production')}
+                    onclick={() => void act(p, 'deploy', 'production')}
                   >
                     Deploy prod
                   </button>
@@ -239,7 +285,7 @@
                   <button
                     class="text-btn"
                     disabled={!!busy}
-                    onclick={() => void act('Pause', p, 'pause', 'production')}
+                    onclick={() => begin('pause', p, 'production')}
                   >
                     Pause
                   </button>
@@ -248,7 +294,7 @@
                   <button
                     class="text-btn"
                     disabled={!!busy}
-                    onclick={() => void act('Resume', p, 'resume', 'production')}
+                    onclick={() => void act(p, 'resume', 'production')}
                   >
                     Resume
                   </button>
@@ -257,12 +303,55 @@
                   <button
                     class="text-btn danger-btn"
                     disabled={!!busy}
-                    onclick={() => void act('Retire', p, 'retire', 'production')}
+                    onclick={() => begin('retire', p, 'production')}
                   >
                     Retire
                   </button>
                 {/if}
               </div>
+              {#if pending && isPending(p)}
+                <form
+                  class="action-form"
+                  data-testid="provider-action-form"
+                  onsubmit={(e) => {
+                    e.preventDefault();
+                    void confirmPending();
+                  }}
+                >
+                  {#if pending.action === 'configure'}
+                    <label>
+                      Configuration for {pending.environment} (a JSON object)
+                      <textarea
+                        rows="4"
+                        bind:value={configText}
+                        placeholder={'{"url": "https://bureau.example"}'}
+                        aria-label="Configuration JSON"></textarea>
+                    </label>
+                  {:else}
+                    <label>
+                      {#if pending.action === 'approve'}
+                        Why this version may be deployed
+                      {:else if pending.action === 'pause'}
+                        Why {pending.environment} is being paused
+                      {:else}
+                        Why this version is being retired from {pending.environment}
+                      {/if}
+                      <input bind:value={reason} aria-label="Reason" />
+                    </label>
+                  {/if}
+                  <div class="actions">
+                    <button
+                      disabled={!!busy ||
+                        (pending.action === 'configure' ? !configText.trim() : !reason.trim())}
+                    >
+                      Confirm {pending.action}
+                    </button>
+                    <button type="button" class="text-btn" onclick={() => (pending = null)}>
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              {/if}
             </li>
           {/each}
         </ul>
@@ -405,6 +494,18 @@
   }
   .muted {
     color: var(--fg-muted);
+    font-size: 0.85rem;
+  }
+  .action-form {
+    margin-top: 0.6rem;
+    padding-top: 0.6rem;
+    border-top: 1px dashed var(--border);
+    display: grid;
+    gap: 0.5rem;
+  }
+  .action-form label {
+    display: grid;
+    gap: 0.2rem;
     font-size: 0.85rem;
   }
   .inline-form {

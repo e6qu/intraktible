@@ -69,3 +69,37 @@ test('a domain owner installs, upgrades, rolls back, and retires a solution pack
   await expect(card).toBeVisible({ timeout: 15_000 });
   await expect(card.getByText('retired')).toBeVisible();
 });
+
+// The pack's artifact content is what the author pastes: text that is not a JSON
+// object is refused in the page, and an object is stored as written.
+test('the packs page sends the flow content that was entered', async ({ page, request }) => {
+  const suffix = Math.random().toString(36).slice(2, 8);
+  const name = `e2e-typed-pack-${suffix}`;
+
+  await page.goto('/packs');
+  const panel = page.getByRole('region', { name: 'Solution packs' });
+  await panel.getByLabel('Name').fill(name);
+  await panel.getByLabel('Title').fill(`Typed pack ${suffix}`);
+  await panel.getByLabel('Description').fill('A pack defined from the page.');
+  await panel.getByLabel('Signature').fill('sig');
+  await panel.getByLabel('Bundled flow id').fill(`flow-${suffix}`);
+  await panel.getByLabel('Flow content JSON').fill('[1, 2]');
+  await panel.getByRole('button', { name: 'Define version' }).click();
+  await expect(page.getByRole('alert')).toContainText('must be a JSON object');
+
+  await panel.getByLabel('Flow content JSON').fill(`{"nodes": [{"id": "start-${suffix}"}]}`);
+  await panel.getByRole('button', { name: 'Define version' }).click();
+  await expect(panel.locator('li.card', { hasText: name }).first()).toBeVisible({
+    timeout: 15_000
+  });
+
+  const listed = (await (
+    await request.get('/v1/packs', { headers: { 'X-Api-Key': KEY } })
+  ).json()) as {
+    packs: { name: string; manifests: Record<string, { artifacts: { content: unknown }[] }> }[];
+  };
+  const defined = listed.packs.find((pack) => pack.name === name);
+  expect(defined?.manifests['1'].artifacts[0].content).toEqual({
+    nodes: [{ id: `start-${suffix}` }]
+  });
+});

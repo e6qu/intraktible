@@ -13,23 +13,16 @@ Format: `ID | severity | component | description | tranche`.
 
 Found by the 2026-12-30 code audit of `main` at `d558775`.
 
-- `F-3 | HIGH | packs | Install appends an event and creates no artifact. The signature is any non-empty string. The UI submits placeholder artifact content. | E10`
+- `F-3 | HIGH | packs | Install appends an event and creates no artifact. The signature is any non-empty string. | E10`
 - `F-4 | HIGH | comms | The delivery endpoint stores caller-authored "delivered" evidence; there is no sender. No tests, SDK, CLI, or UI. | E10`
 - `F-5 | HIGH | providers | Provider state is not read by the connector or decision path, so pause, retire, and not-deployed block nothing. The conformance contract is never enforced; the test passes on any valid JSON and marks every environment tested. | E10`
 - `F-6 | MED | providers | Health counts only successful manual fetches. Failed fetches record nothing and Connect-node traffic is not counted, so the error count is always zero. | E10`
 - `F-7 | MED | case-manager | The evidence-requirement source field is never validated, enforced, projected, or shown. | E10`
 - `F-8 | HIGH | tenancy + auth | Suspending or deleting an organization or workspace, or revoking a membership, changes no key's or session's access. | E11`
 - `F-9 | MED | tenancy | Only the workspace-count quota is enforced. Decision, artifact, and spend quotas, residency region, plan, retention days, and feature flags are stored and never read. | E11`
-- `F-10 | MED | demo seed | Handcrafted AI output is recorded with provider "anthropic" and unprefixed claude model names; live demo runs are labelled simulated, the seeded history is not. | E9`
 - `F-11 | MED | modeling | External artifact registration verifies the signature against a public key from the same request, never fetches the bytes it hashes, and accepts caller-declared vulnerability counts. | E11`
-- `F-12 | LOW | modeling | Job cost is compute units multiplied by a hard-coded rate. | E9`
-- `F-13 | MED | web | The Providers page sends a fixed approval reason, an empty configuration, and a preset test result. | E9`
 - `F-14 | MED | agents, models, flows | Three concepts are modelled twice with different rigor: AI nodes call the ungoverned agent registry while governed releases serve only case assists; hand-authored and synchronously trained models bypass the lineage path; deployment-level percentage challengers coexist with governed experiments. | E12`
 - `F-15 | MED | connectors + auth | Connectors have no environment, so sandbox and production decisions call the same endpoint with the same credentials. API-key scope has no staging value. | E10, E11`
-- `F-17 | MED | web + httpx | AGPL §13 source offer: docs/LICENSING.md promises a source link in the UI and a /source endpoint. Neither exists in the served application; only the public demo banner links the repository. | E9`
-- `F-19 | LOW | web/scripts/build-docs.mjs | The docs site rewrites every relative .md link to <name>.html, so links to unpublished files (PLAN.md, BUGS.md, STATUS.md, docs/DEPLOY.md, …) are broken on the published site; and a missing source page is skipped with a warning instead of failing the build. Rewrite unpublished targets to the repository URL and fail on a missing page. | E9`
-
-- `F-20 | LOW | ci + terraform | The terraform CI job runs `terraform init` with `>=` provider constraints and no committed lock file (the module's .gitignore excludes it), so the newest AWS, archive, and random providers are downloaded on every run: unpinned, and outside the 72-hour dependency cooldown. | E9`
 
 Not code, and not closable by a PR:
 
@@ -66,7 +59,19 @@ packs, providers, and comms command folds read only the caller's tenant; a repos
 test fails for any new tenant-blind fold), **F-2** (pack lifecycle claims are per
 transition), **F-16** (image pins bumped; quarantine raised to 72 hours), **F-18** (npm
 licenses gated by `cmd/npmlicenses`; the entry was wrong to say nothing ran — CI ran
-`npx license-checker` over production packages only, fetched unpinned on every run).
+`npx license-checker` over production packages only, fetched unpinned on every run);
+**F-10** (the seeded and live demo AI answer to the provider `simulated` with `simulated-`
+model names; the seeder and its test refuse any other, and the banner says so); **F-12**
+(the invented compute rate is gone; a cost appears only at
+`INTRAKTIBLE_MODELING_COMPUTE_UNIT_USD`); **F-13** (the Providers and Packs pages send
+what the operator types; found with it and fixed: `POST …/test` accepted the caller's own
+`passed: true`, and now takes an empty body and records only what its fetch did, and the
+CLI's `providers configure` sent an empty configuration); **F-17** (`GET /source` and a
+footer link on every page); **F-19** (docs-site links to unpublished files go to the
+repository, and a missing page or dead link fails the build — which found two); **F-20**
+(Terraform provider lock files are committed and read by the cooldown, with the Terraform
+and Node.js releases CI installs, both now exact pins). The erasure routes are in the
+OpenAPI document.
 
 | Date | Round |
 | --- | --- |

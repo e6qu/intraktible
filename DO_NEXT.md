@@ -16,9 +16,9 @@ Everything below was read from `main` at `d558775` on 2026-12-30. The build-or-c
 delegated by the owner and are recorded as decided in PLAN §8b.9a — do not reopen them.
 
 **In flight:** branch `e9-truth-and-isolation`, local only (not pushed, no PR). It carries the
-documentation rewrite, the dependency update with the 72-hour cooldown and license gates, and the
-first E9 fixes (F-1, F-2, F-16, F-18). E9 is **not** delivered: the items below remain. Fetch
-`origin/main` and reconcile before pushing.
+documentation rewrite, the dependency update with the 72-hour cooldown and license gates, and
+every E9 item. Every gate was run by hand on 2026-12-30 (the list is in `WHAT_WE_DID.md`);
+GitHub CI has not run on it. Next: fetch `origin/main`, reconcile, push, open the one PR.
 
 ### Before E9
 
@@ -28,44 +28,21 @@ first E9 fixes (F-1, F-2, F-16, F-18). E9 is **not** delivered: the items below 
 
 ### E9 — truth and isolation
 
-4. **[F-10] Seeded AI recorded as a real vendor.** `cmd/intraktible-seed/provider.go:46` names
-   the scripted provider `anthropic`; the shipped seed has 43 `provider: anthropic` records and 82
-   `claude-*` model fields with `len/4` token counts. Live demo runs are prefixed `simulated-`
-   (`web/src/lib/backend/ai-sim.ts:222`); the seed is not, and `DemoBanner.svelte` does not mention
-   simulated AI. Fix the provider name and model names, regenerate with `make demo-seed`, label
-   the banner.
-5. **[F-13] Canned UI bodies.** `web/src/routes/providers/+page.svelte:101,112,113` sends a fixed
-   approval reason, an empty configuration, and a preset test result;
-   `web/src/routes/packs/+page.svelte:63` sends `content: { graph: '...' }`. Until E10 rebuilds
-   these pages, they must collect real input or not offer the action.
-6. **[F-12] Invented cost.** `modeling/service/worker.go:41` multiplies compute units by
-   `0.000001`. Remove the rate; report compute units, and a cost only from an operator-supplied
-   price.
-7. **[F-17] AGPL source offer.** No `/source` endpoint or UI link exists in the served
-   application; only the demo banner links the repository. `/version` already knows the build
-   revision.
-9. **[F-19] Docs site links.** `web/scripts/build-docs.mjs` rewrites every relative `.md` link to
-   `<name>.html`, so links to unpublished files break on the published site, and a missing page is
-   skipped with a warning. Rewrite unpublished targets to the repository URL; fail on a missing
-   page.
-11. **Erasure routes are missing from OpenAPI.** `/v1/erasure/*` is allowlisted out in
-    `platform/openapi/drift_test.go`. Document the routes and drop the allowlist entry.
+Implemented on the branch; nothing is queued. Two things are held, not forgotten:
 
-11a. **[F-20] Terraform providers are unpinned in CI.** `make terraform-check` runs
-    `terraform init` against `>= 5.60` / `>= 2.4` / `>= 3.5` constraints, and
-    `deploy/terraform/aws-ecs-scale-to-zero/.gitignore` excludes `.terraform.lock.hcl`. Commit a
-    lock file for the module and its fixture (a deliberate reversal of that ignore rule — confirm
-    with the owner) and teach `cmd/depcooldown` to read it
-    (`registry.terraform.io/v1/providers/<ns>/<name>/<version>` reports `published_at`).
 11b. **TypeScript 7 is held at 6.0.x.** `typescript-eslint` 8.77 accepts `<6.1.0` only. Move when
     it supports 7; nothing else in `web/` is behind (`npm outdated` lists only this).
+11c. **The real Shauth SSO test was not run** for this branch (`make test-shauth-sso` needs
+    `SHAUTH_SOURCE_DIR`). Nothing on the branch touches the OIDC flow beyond dependency updates
+    and one shell fix in `scripts/test-shauth-sso.sh`; run it before or right after merging.
 
 ### E10 — the ecosystem made real
 
 12. **[F-5, F-6] Providers govern nothing.** Nothing in `context-layer/` or `decision-engine/`
     reads provider state. The conformance test is one `tester.Fetch(ctx, id, connector, {})` that
-    passes on any valid JSON (`providers/service/service.go:163`) and marks all three environments
-    tested (`providers/command/command.go:108`). Health counts only `context.connector_fetched`,
+    passes on any valid JSON (`providers/service/service.go`, `test`) and marks all three
+    environments tested (`providers/command/command.go`, `Test`); it no longer accepts a result
+    from the caller. Health counts only `context.connector_fetched`,
     emitted only after a successful manual fetch (`context-layer/service/service.go:566`); failures
     return 502 and record nothing, and Connect-node traffic is not counted. Decided: providers
     become the governance and environment layer of connectors.

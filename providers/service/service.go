@@ -23,9 +23,9 @@ import (
 	"github.com/e6qu/intraktible/providers/projection"
 )
 
-// ConformanceTester fetches a connector under a timeout so the provider
-// conformance test endpoint can actually validate the runtime, not just record
-// a declared boolean. The connectors.Provider satisfies this interface.
+// ConformanceTester fetches a connector, so that the conformance test reports
+// what the connector did and not what a caller says it did. connectors.Provider
+// satisfies this interface.
 type ConformanceTester interface {
 	Fetch(ctx context.Context, id identity.Identity, connector string, params json.RawMessage) (json.RawMessage, error)
 }
@@ -37,17 +37,13 @@ type Service struct {
 	tester ConformanceTester
 }
 
-// New constructs a providers Service.
-func New(cmd *command.Handler, st store.Store) *Service {
-	return &Service{cmd: cmd, store: st}
-}
-
-// WithConformanceTester enables real connector fetches during the conformance
-// test. Without it, the test endpoint records the caller's declared evidence
-// (the test/single-node configuration).
-func (s *Service) WithConformanceTester(t ConformanceTester) *Service {
-	s.tester = t
-	return s
+// New constructs a providers Service. The tester is required: the test endpoint
+// produces its evidence by fetching through it and accepts none from the caller.
+func New(cmd *command.Handler, st store.Store, tester ConformanceTester) *Service {
+	if tester == nil {
+		panic("providers: a conformance tester is required")
+	}
+	return &Service{cmd: cmd, store: st, tester: tester}
 }
 
 // Routes registers the provider lifecycle endpoints.
@@ -126,13 +122,16 @@ func (s *Service) configure(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// test runs the conformance test: one fetch through the provider's connector,
+// under the timeout its manifest declares. Every field of the recorded evidence
+// comes from that fetch. The body is an empty object; a body that states a
+// result is refused as an unknown field.
 func (s *Service) test(w http.ResponseWriter, r *http.Request) {
-	var request domain.TestEvidence
 	id, ok := httpx.Caller(w, r)
 	if !ok {
 		return
 	}
-	if err := httpx.DecodeJSON(r, &request); err != nil {
+	if err := httpx.DecodeJSON(r, &struct{}{}); err != nil {
 		httpx.Error(w, http.StatusBadRequest, err)
 		return
 	}
@@ -141,41 +140,45 @@ func (s *Service) test(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, err)
 		return
 	}
-	// When a conformance tester is wired, actually fetch the connector under
-	// the declared timeout and validate the response. This makes the conformance
-	// contract real rather than a declared boolean.
-	if s.tester != nil {
-		view, found, perr := readProvider(r.Context(), s.store, id, r.PathValue("name"), version)
-		if perr != nil || !found {
-			httpx.Error(w, http.StatusBadRequest, fmt.Errorf(
-				"providers: cannot test unknown %q v%d", r.PathValue("name"), version,
-			))
-			return
-		}
-		connector := view.Manifest.Connector
-		timeout := view.Manifest.Conformance.TimeoutSeconds
-		if timeout <= 0 {
-			timeout = 10
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), time.Duration(timeout)*time.Second)
-		defer cancel()
-		start := time.Now()
-		resp, ferr := s.tester.Fetch(ctx, id, connector, json.RawMessage(`{}`))
-		latency := time.Since(start).Milliseconds()
-		request.LatencyMs = latency
-		switch {
-		case ferr != nil:
-			request.Passed = false
-			request.Details = "conformance fetch failed: " + ferr.Error()
-		case !json.Valid(resp):
-			request.Passed = false
-			request.Details = "conformance response is not valid JSON"
-		default:
-			request.Passed = true
-			request.Details = "conformance fetch succeeded; response validated as JSON"
-		}
+	view, found, err := readProvider(r.Context(), s.store, id, r.PathValue("name"), version)
+	if err != nil {
+		httpx.Error(w, http.StatusInternalServerError, err)
+		return
 	}
-	envelope, err := s.cmd.Test(r.Context(), id, r.PathValue("name"), version, request)
+	if !found {
+		httpx.Error(w, http.StatusBadRequest, fmt.Errorf(
+			"providers: cannot test unknown %q v%d", r.PathValue("name"), version,
+		))
+		return
+	}
+	connector := view.Manifest.Connector
+	timeout := view.Manifest.Conformance.TimeoutSeconds
+	if timeout <= 0 {
+		timeout = 10
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(timeout)*time.Second)
+	defer cancel()
+	start := time.Now()
+	response, fetchErr := s.tester.Fetch(ctx, id, connector, json.RawMessage(`{}`))
+	evidence := domain.TestEvidence{
+		Passed: true, Fixture: connector, LatencyMs: time.Since(start).Milliseconds(),
+		Details: "conformance fetch succeeded; response validated as JSON",
+	}
+	switch {
+	case fetchErr != nil:
+		httpx.Error(w, http.StatusBadRequest, fmt.Errorf(
+			"providers: conformance test of %q v%d failed: fetching connector %q: %w",
+			view.Manifest.Name, version, connector, fetchErr,
+		))
+		return
+	case !json.Valid(response):
+		httpx.Error(w, http.StatusBadRequest, fmt.Errorf(
+			"providers: conformance test of %q v%d failed: connector %q did not return valid JSON",
+			view.Manifest.Name, version, connector,
+		))
+		return
+	}
+	envelope, err := s.cmd.Test(r.Context(), id, r.PathValue("name"), version, evidence)
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, err)
 		return

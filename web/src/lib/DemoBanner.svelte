@@ -70,6 +70,7 @@
     <span class="msg">
       <b>Live demo.</b> A real decision engine runs in your browser — no backend. Build flows, run
       decisions, and inspect their traces; changes persist locally.
+      <span data-testid="demo-ai-simulated">AI responses are simulated; no model is called.</span>
       <a class="how" href={docsHref} target="_blank" rel="noreferrer noopener">How it works ↗</a>
     </span>
     {#if users.length > 0}

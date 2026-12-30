@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"sort"
 	"strings"
 	"time"
@@ -173,7 +172,6 @@ type jobState struct {
 	progress   int64
 	total      int64
 	compute    int64
-	cost       float64
 }
 
 func (h *Handler) foldJob(
@@ -236,7 +234,7 @@ func (h *Handler) foldJob(
 			if payload.JobID == jobID && payload.Attempt > state.attempt {
 				state.attempt, state.worker, state.leaseUntil = payload.Attempt, payload.Worker, payload.LeaseUntil
 				state.state = "running"
-				state.progress, state.total, state.compute, state.cost = 0, 0, 0, 0
+				state.progress, state.total, state.compute = 0, 0, 0
 			}
 		case events.TypeJobHeartbeat:
 			var payload events.JobHeartbeat
@@ -263,7 +261,7 @@ func (h *Handler) foldJob(
 			if payload.JobID == jobID && payload.Attempt == state.attempt &&
 				payload.Worker == state.worker && state.state == "running" {
 				state.progress, state.total = payload.CompletedUnits, payload.TotalUnits
-				state.compute, state.cost = payload.ComputeUnits, payload.EstimatedCostUSD
+				state.compute = payload.ComputeUnits
 			}
 		case events.TypeJobPauseRequested:
 			var payload events.JobTransition
@@ -668,15 +666,12 @@ func (h *Handler) ReportJobProgress(
 	totalUnits int64,
 	phase string,
 	computeUnits int64,
-	estimatedCostUSD float64,
 ) (eventlog.Envelope, error) {
 	if err := id.Valid(); err != nil {
 		return eventlog.Envelope{}, err
 	}
 	if completedUnits < 0 || totalUnits <= 0 || completedUnits > totalUnits ||
-		computeUnits < 0 || estimatedCostUSD < 0 ||
-		math.IsNaN(estimatedCostUSD) || math.IsInf(estimatedCostUSD, 0) ||
-		strings.TrimSpace(phase) == "" {
+		computeUnits < 0 || strings.TrimSpace(phase) == "" {
 		return eventlog.Envelope{}, errors.New("modeling: valid job progress evidence is required")
 	}
 	state, err := h.foldJob(ctx, id, jobID)
@@ -688,14 +683,13 @@ func (h *Handler) ReportJobProgress(
 	}
 	if completedUnits < state.progress ||
 		(state.total > 0 && totalUnits != state.total) ||
-		computeUnits < state.compute || estimatedCostUSD < state.cost {
+		computeUnits < state.compute {
 		return eventlog.Envelope{}, errors.New("modeling: job progress must be monotonic")
 	}
 	return h.appendUnique(ctx, id, events.TypeJobProgressed, events.JobProgressed{
 		JobID: jobID, Attempt: attempt, Worker: worker,
 		CompletedUnits: completedUnits, TotalUnits: totalUnits,
 		Phase: strings.TrimSpace(phase), ComputeUnits: computeUnits,
-		EstimatedCostUSD: estimatedCostUSD,
 	}, "")
 }
 

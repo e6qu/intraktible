@@ -8,7 +8,7 @@ operating history are not code and are listed separately.
 
 intraktible is a **decision engine with durable human review**, not a general process-orchestration
 engine, and its data and connector layers are thinner than commercial decisioning SaaS. Read
-[Honest gaps & scope](./gaps.html) alongside this page.
+[Honest gaps & scope](GAPS.md) alongside this page.
 
 ## Implemented controls
 

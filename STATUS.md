@@ -19,10 +19,11 @@ twice. The corrective program is four serialized tranches, E9–E12, specified i
 `PLAN.md` §8b.9a. The owner delegated the build-or-cut choices; they are
 recorded there as decided.
 
-**State:** E9 in progress on branch `e9-truth-and-isolation` (local; not pushed,
-no PR). Done there: the documentation rewrite, every dependency updated under a
-72-hour cooldown with license gates, and the tenant-isolation and pack-claim
-fixes. **Next:** the remaining E9 items in `DO_NEXT.md`, then one PR.
+**State:** E9 is implemented on branch `e9-truth-and-isolation` (local; not
+pushed, no PR): the documentation rewrite, every dependency updated under a
+72-hour cooldown with license gates, and every E9 item in `PLAN.md` §8b.9a.
+All gates were run by hand; GitHub CI has not run. **Next:** push, open the one
+PR, merge, then E10.
 
 ## Standing rules (user-issued, non-negotiable)
 
@@ -64,18 +65,19 @@ on every page.
 
 **Not real** (evidence in `DO_NEXT.md`; one-line register in `BUGS.md`):
 
-- (Fixed on the branch: the packs, providers, and comms command folds ignored the
-  tenant.)
+- (Fixed on the branch: tenant-blind packs, providers, and comms folds; demo AI
+  recorded under a real vendor's name; the invented modeling cost; canned
+  Providers and Packs submissions; a conformance test that took the caller's
+  word; the missing source offer.)
 - Solution packs install nothing; the signature is any non-empty string.
 - Communication channels have no sender.
 - The provider lifecycle does not affect the connector it names.
 - Evidence-source boundaries are one unread field.
 - Tenancy suspension, deletion, membership, and all quotas except the workspace
   count change nobody's access.
-- The seeded demo history records handcrafted AI output as provider
-  `anthropic`.
+- The provider conformance test is one fetch that passes on any valid JSON.
 - External model-artifact "verification" checks a signature against a key from
-  the same request; modeling job cost uses an invented rate.
+  the same request.
 
 **Not re-audited on 2026-12-30:** the internals of the decision engine, Case
 Manager, and agent governance. Earlier rounds covered them and nothing read
@@ -83,13 +85,15 @@ since contradicts those rounds.
 
 ## Environment facts
 
-- Go 1.27.5 (`go.mod`); Node 22.17 or newer for the UI (CI and the build image
-  use Node 26). Web dependencies are not installed in this checkout by default;
+- Go 1.27.5 (`go.mod`); Node 22.17 or newer for the UI (CI pins Node 26.15.1;
+  the build image uses Node 26). `make terraform-check` needs Terraform 1.17.3. Web dependencies are not installed in this checkout by default;
   run `npm ci` in `web/` before any web gate.
 - `make cooldown` calls the GitHub API; anonymous use is limited to 60 calls an
   hour, so set `GITHUB_TOKEN` when running it repeatedly.
 - On `main` the scheduled `image-pins` workflow fails daily until this branch
   merges (it bumps the six drifted pins).
-- The served application carries no AGPL source offer yet (`BUGS.md` F-17).
+- `GET /source` is the AGPL source offer; an operator running a modified build
+  sets `INTRAKTIBLE_SOURCE_URL`.
+- Pre-commit hooks are not installed in this checkout: run the gates by hand.
 - Local Docker for macOS distorts fsync-bound measurements; throughput numbers
   in `docs/PERFORMANCE.md` are from Linux.

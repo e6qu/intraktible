@@ -224,6 +224,9 @@ func (h *Handler) Configure(
 	if !config.Environment.Valid() {
 		return eventlog.Envelope{}, fmt.Errorf("providers: invalid environment %q", config.Environment)
 	}
+	if config.Config == nil {
+		return eventlog.Envelope{}, errors.New("providers: a configuration object is required")
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	st, err := h.requireVersion(ctx, id, name, version)

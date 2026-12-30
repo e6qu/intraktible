@@ -3,7 +3,7 @@
 # Honest gaps & competitive scope
 
 Where intraktible is **missing, thin, or not what its name suggests**. It complements
-[Enterprise readiness](./enterprise.html), which lists the implemented controls. Read this page
+[Enterprise readiness](ENTERPRISE.md), which lists the implemented controls. Read this page
 before relying on any claim elsewhere.
 
 ## Surfaces that record but do not act
@@ -25,8 +25,9 @@ are in [BUGS.md](https://github.com/e6qu/intraktible/blob/main/BUGS.md).
 Two further limits of the same kind:
 
 - **The demo's AI is simulated.** Live AI calls in the hosted demo are answered by an in-browser
-  simulator. Seeded historical runs are scripted as well, and are currently recorded under a real
-  provider's name and model names — a labelling defect, scheduled for correction.
+  simulator, and the seeded historical runs are scripted. Both are recorded under the provider
+  `simulated` with `simulated-` model names, and the demo banner says so; token counts in the
+  seeded history are derived from text length, not metered.
 - **External model artifacts have no trust anchor.** Registering an externally trained artifact
   verifies its signature against a key supplied in the same request and accepts caller-declared
   scan results.

@@ -701,7 +701,8 @@
                     </td>
                     <td>{feature.cardinality} / {feature.storage_bytes}</td>
                     <td>
-                      {feature.compute_units} / ${feature.estimated_cost_usd.toFixed(6)}
+                      {feature.compute_units}{#if feature.estimated_cost_usd !== undefined}
+                        {' '}/ ${feature.estimated_cost_usd.toFixed(6)}{/if}
                     </td>
                     <td>{feature.downstream_consumers.join(', ') || 'none'}</td>
                   </tr>
