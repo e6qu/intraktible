@@ -60,14 +60,11 @@ func (c *Client) ConfigureProvider(
 	return do[CommandResult](ctx, c, http.MethodPost, providerPath(name, version)+"/configure", config)
 }
 
-// TestProvider records a conformance test against a provider version.
-func (c *Client) TestProvider(
-	ctx context.Context,
-	name string,
-	version int,
-	evidence domain.TestEvidence,
-) (CommandResult, error) {
-	return do[CommandResult](ctx, c, http.MethodPost, providerPath(name, version)+"/test", evidence)
+// TestProvider runs the conformance test of a provider version. The platform
+// fetches through the provider's connector and records what happened; the
+// caller supplies no result.
+func (c *Client) TestProvider(ctx context.Context, name string, version int) (CommandResult, error) {
+	return do[CommandResult](ctx, c, http.MethodPost, providerPath(name, version)+"/test", struct{}{})
 }
 
 // ApproveProvider approves a tested provider version for deployment (four-eyes).

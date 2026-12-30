@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -145,7 +146,7 @@ func providersAction(command string, args []string) error {
 	reason := fs.String("reason", "", "reason (approve/pause/retire)")
 	requestID := fs.String("request-id", "", "approval request id (approve)")
 	toVersion := fs.Int("to-version", 0, "target version (upgrade)")
-	fixture := fs.String("fixture", "sandbox", "test fixture (test)")
+	configJSON := fs.String("config", "", "configuration as a JSON object (configure)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -162,16 +163,18 @@ func providersAction(command string, args []string) error {
 		if *version < 1 || !env.Valid() {
 			return errors.New("providers configure: positive --version and --environment are required")
 		}
+		var config map[string]any
+		if err := json.Unmarshal([]byte(*configJSON), &config); err != nil || config == nil {
+			return errors.New("providers configure: --config must be a JSON object")
+		}
 		result, err = c.ConfigureProvider(ctx, *name, *version, domain.Configuration{
-			Environment: env, Config: map[string]any{},
+			Environment: env, Config: config,
 		})
 	case "test":
 		if *version < 1 {
 			return errors.New("providers test: positive --version is required")
 		}
-		result, err = c.TestProvider(ctx, *name, *version, domain.TestEvidence{
-			Passed: true, Fixture: *fixture,
-		})
+		result, err = c.TestProvider(ctx, *name, *version)
 	case "approve":
 		if *version < 1 || *requestID == "" || *reason == "" {
 			return errors.New("providers approve: positive --version, --request-id, and --reason are required")

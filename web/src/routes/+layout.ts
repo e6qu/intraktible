@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Static SPA: prerender the shell, render client-side (talks to the API).
-import { browser } from '$app/environment';
+import { browser } from '$app/env';
 
 export const prerender = true;
 export const ssr = false;
@@ -13,7 +13,7 @@ export const ssr = false;
 // imported demo shell — is dead-code-eliminated from the embedded production bundle.
 export async function load() {
   if (import.meta.env.VITE_DEMO && browser) {
-    const { startEmbeddedDemo } = await import('$lib/backend/demo');
+    const { startEmbeddedDemo } = await import('#lib/backend/demo');
     await startEmbeddedDemo();
   }
   return {};

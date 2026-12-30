@@ -134,14 +134,13 @@ type JobFailed struct {
 
 // JobProgressed records a fenced attempt's durable operational progress.
 type JobProgressed struct {
-	JobID            string  `json:"job_id"`
-	Attempt          int     `json:"attempt"`
-	Worker           string  `json:"worker"`
-	CompletedUnits   int64   `json:"completed_units"`
-	TotalUnits       int64   `json:"total_units"`
-	Phase            string  `json:"phase"`
-	ComputeUnits     int64   `json:"compute_units"`
-	EstimatedCostUSD float64 `json:"estimated_cost_usd"`
+	JobID          string `json:"job_id"`
+	Attempt        int    `json:"attempt"`
+	Worker         string `json:"worker"`
+	CompletedUnits int64  `json:"completed_units"`
+	TotalUnits     int64  `json:"total_units"`
+	Phase          string `json:"phase"`
+	ComputeUnits   int64  `json:"compute_units"`
 }
 
 // JobTransition requests or finishes a lifecycle transition.

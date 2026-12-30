@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-  import { page } from '$app/stores';
-  import Icon from '$lib/Icon.svelte';
-  import Copyable from '$lib/Copyable.svelte';
+  import { page } from '$app/state';
+  import Icon from '#lib/Icon.svelte';
+  import Copyable from '#lib/Copyable.svelte';
   import {
     getCase,
     assignCase,
@@ -37,19 +37,19 @@
     type Decision,
     type AgentDeployment,
     type AgentAssist
-  } from '$lib/api';
-  import { displayEntries } from '$lib/kv';
-  import Breadcrumb from '$lib/Breadcrumb.svelte';
-  import CommentThread from '$lib/CommentThread.svelte';
-  import RelativeTime from '$lib/RelativeTime.svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
-  import EmptyState from '$lib/EmptyState.svelte';
-  import Badge from '$lib/Badge.svelte';
-  import { caseStatusTone, slaTone, statusTone } from '$lib/badge';
-  import { roleAtLeast } from '$lib/roles';
-  import { user } from '$lib/session';
-  import { appHref } from '$lib/paths';
-  import { toast } from '$lib/toast';
+  } from '#lib/api';
+  import { displayEntries } from '#lib/kv';
+  import Breadcrumb from '#lib/Breadcrumb.svelte';
+  import CommentThread from '#lib/CommentThread.svelte';
+  import RelativeTime from '#lib/RelativeTime.svelte';
+  import Skeleton from '#lib/Skeleton.svelte';
+  import EmptyState from '#lib/EmptyState.svelte';
+  import Badge from '#lib/Badge.svelte';
+  import { caseStatusTone, slaTone, statusTone } from '#lib/badge';
+  import { roleAtLeast } from '#lib/roles';
+  import { user } from '#lib/session';
+  import { appHref } from '#lib/paths';
+  import { toast } from '#lib/toast';
 
   // API calls authenticate via the session cookie (empty key -> no X-Api-Key header).
   const key = '';
@@ -104,7 +104,7 @@
   let statusSeeded = false;
 
   // Derive from the route param so navigating between sibling cases reloads.
-  const caseID = $derived($page.params.caseId ?? '');
+  const caseID = $derived(page.params.caseId ?? '');
 
   const allowedTransitions = $derived(
     definition?.definition.transitions.filter(
@@ -528,17 +528,17 @@
   <Breadcrumb sectionHref="/cases" sectionLabel="Cases" current={caseID} />
   {#if !notFound}
     <div class="row reload-row">
-      <button onclick={load} title="Re-fetch this case and its activity"
-        ><Icon name="reload" size={15} /> Reload</button
-      >
+      <button onclick={load} title="Re-fetch this case and its activity">
+        <Icon name="reload" size={15} /> Reload
+      </button>
     </div>
   {/if}
   {#if c}
     <div class="head">
       <h1>{c.company_name}</h1>
-      <Badge tone={caseStatusTone(c.status)}
-        ><span data-testid="case-status">{c.status}</span></Badge
-      >
+      <Badge tone={caseStatusTone(c.status)}>
+        <span data-testid="case-status">{c.status}</span>
+      </Badge>
       {#if !closed && c.sla_state && c.sla_state !== 'on_track'}
         <Badge tone={slaTone(c.sla_state)} title="SLA urgency">
           {c.sla_state === 'overdue' ? '⚠ overdue' : 'due soon'} · {c.days_left}d left
@@ -559,8 +559,10 @@
       <dt>days left</dt>
       <dd class={closed ? '' : `sla-${c.sla_state ?? ''}`} data-testid="days-left">
         {#if closed}<span class="muted">—</span>{:else}{c.days_left}{#if c.sla_state}<span
-              class="muted">{' ('}{slaLabel(c.sla_state)})</span
-            >{/if}{/if}
+              class="muted"
+            >
+              {' ('}{slaLabel(c.sla_state)})
+            </span>{/if}{/if}
       </dd>
       {#if c.sla_breached}
         <dt>external SLA alert</dt>
@@ -604,9 +606,9 @@
         {#each c.sla_delivery_attempts as attempt (`${attempt.round}-${attempt.attempt}`)}
           <li>
             <span class="when muted"><RelativeTime value={attempt.at} /></span>
-            <span class="what"
-              >round {attempt.round + 1}, attempt {attempt.attempt}: {attempt.outcome}</span
-            >
+            <span class="what">
+              round {attempt.round + 1}, attempt {attempt.attempt}: {attempt.outcome}
+            </span>
           </li>
         {/each}
       </ol>
@@ -623,8 +625,10 @@
                 await retryCaseWebhook(key, caseID, retryReason);
                 retryReason = '';
               }, 'Webhook delivery requeued')}
-            disabled={busy || !retryReason.trim()}>Retry delivery</button
+            disabled={busy || !retryReason.trim()}
           >
+            Retry delivery
+          </button>
         </div>
       {/if}
     {/if}
@@ -633,7 +637,7 @@
       <h2>Context</h2>
       <div class="facts" data-testid="context">
         {#each contextEntries() as [k, v] (k)}
-          <div class="fact" class:risk={isRisk(k)}>
+          <div class={['fact', { risk: isRisk(k) }]}>
             <span class="fact-key">{fieldLabel(k)}</span>
             <span class="fact-val">{factValue(k, v)}</span>
           </div>
@@ -657,8 +661,7 @@
                 <textarea
                   bind:value={fieldDrafts[field.key]}
                   rows="2"
-                  aria-label={`edit ${field.label}`}
-                ></textarea>
+                  aria-label={`edit ${field.label}`}></textarea>
               {:else}
                 <input
                   bind:value={fieldDrafts[field.key]}
@@ -670,8 +673,10 @@
           {/each}
           <button
             onclick={() => run(saveFields, 'Case fields updated')}
-            disabled={busy || !roleAtLeast($user?.role, 'operator')}>Save fields</button
+            disabled={busy || !roleAtLeast($user?.role, 'operator')}
           >
+            Save fields
+          </button>
         </div>
       </div>
     {/if}
@@ -705,8 +710,10 @@
       <a
         class="resolve"
         data-testid="case-resume-decision"
-        href={appHref(`/decisions/${c.source_decision_id}`)}>Review decision →</a
+        href={appHref(`/decisions/${c.source_decision_id}`)}
       >
+        Review decision →
+      </a>
     </div>
   {:else if c && !closed && c.case_type_version === 0}
     <div class="resolve-bar">
@@ -738,8 +745,10 @@
         {#if !c.queue}
           <button
             onclick={() => run(() => routeCase(key, caseID), 'Case routed')}
-            disabled={busy || closed || !roleAtLeast($user?.role, 'operator')}>Route now</button
+            disabled={busy || closed || !roleAtLeast($user?.role, 'operator')}
           >
+            Route now
+          </button>
         {/if}
         <input
           bind:value={assignee}
@@ -755,8 +764,9 @@
             }, 'Assignee updated')}
           disabled={busy || closed || !assignee.trim() || !roleAtLeast($user?.role, 'operator')}
           title={!roleAtLeast($user?.role, 'operator') ? 'Requires the operator role' : undefined}
-          >{c.assignee ? 'Reassign' : 'Assign'}</button
         >
+          {c.assignee ? 'Reassign' : 'Assign'}
+        </button>
         <button
           onclick={() => run(() => claim($user?.actor ?? ''), 'Assigned to you')}
           disabled={busy ||
@@ -768,8 +778,10 @@
             ? 'This case is already yours'
             : !roleAtLeast($user?.role, 'operator')
               ? 'Requires the operator role'
-              : undefined}>{c.assignee ? 'Take over' : 'Assign to me'}</button
+              : undefined}
         >
+          {c.assignee ? 'Take over' : 'Assign to me'}
+        </button>
       </div>
       <div class="row">
         <select bind:value={newStatus} aria-label="set status" disabled={closed || sourceSuspended}>
@@ -791,12 +803,14 @@
             ? 'Requires the operator role'
             : sourceSuspended
               ? 'Record the outcome on the suspended decision to change this case lifecycle'
-              : undefined}>Set status</button
+              : undefined}
         >
+          Set status
+        </button>
       </div>
       <div class="row">
         <select bind:value={priority} aria-label="case priority" disabled={closed}>
-          {#each definition?.definition.priorities ?? ['low', 'normal', 'high', 'critical'] as item}
+          {#each definition?.definition.priorities ?? ['low', 'normal', 'high', 'critical'] as item (item)}
             <option value={item}>{item}</option>
           {/each}
         </select>
@@ -805,8 +819,10 @@
           disabled={busy ||
             closed ||
             priority === c.priority ||
-            !roleAtLeast($user?.role, 'operator')}>Set priority</button
+            !roleAtLeast($user?.role, 'operator')}
         >
+          Set priority
+        </button>
       </div>
       <div class="row">
         <input bind:value={noteText} placeholder="note" aria-label="note" />
@@ -852,8 +868,9 @@
               'Disposition recorded'
             )}
           disabled={busy || !disposition || !reasonCode || !roleAtLeast($user?.role, 'operator')}
-          >Record outcome</button
         >
+          Record outcome
+        </button>
       </div>
     </div>
   {/if}
@@ -895,8 +912,9 @@
                   };
                 }, 'Attachment access audited; storage reference revealed')}
               disabled={busy || !roleAtLeast($user?.role, 'operator')}
-              >Reveal storage reference</button
             >
+              Reveal storage reference
+            </button>
           {/if}
         </li>
       {/each}
@@ -916,20 +934,26 @@
         {#if configuredAssistPolicies.length > 0}
           <div class="policy-list">
             {#each configuredAssistPolicies as configured (`${configured.sourceKind}-${configured.sourceKey}-${configured.policy.key}`)}
-              {@const policyAssist = agentAssists.find(
-                (assist) =>
-                  assist.policy_source?.kind === configured.sourceKind &&
-                  assist.policy_source.key === configured.sourceKey &&
-                  assist.policy_source.policy_key === configured.policy.key
+              {const policyAssist = $derived(
+                agentAssists.find(
+                  (assist) =>
+                    assist.policy_source?.kind === configured.sourceKind &&
+                    assist.policy_source.key === configured.sourceKey &&
+                    assist.policy_source.policy_key === configured.policy.key
+                )
               )}
-              {@const policyDeployment = activeAgentDeployments.find(
-                (deployment) =>
-                  deployment.template_id === configured.policy.template_id &&
-                  deployment.environment === configured.policy.environment
+              {const policyDeployment = $derived(
+                activeAgentDeployments.find(
+                  (deployment) =>
+                    deployment.template_id === configured.policy.template_id &&
+                    deployment.environment === configured.policy.environment
+                )
               )}
-              {@const missingEvidence = configured.policy.evidence_requirements.filter(
-                (requirement) =>
-                  !(c?.evidence ?? []).some((evidence) => evidence.requirement === requirement)
+              {const missingEvidence = $derived(
+                configured.policy.evidence_requirements.filter(
+                  (requirement) =>
+                    !(c?.evidence ?? []).some((evidence) => evidence.requirement === requirement)
+                )
               )}
               <div class="policy">
                 <span>
@@ -1067,7 +1091,7 @@
               </p>
               {#if assist.result.tool_calls?.length}
                 <ul class="citations">
-                  {#each assist.result.tool_calls as tool}
+                  {#each assist.result.tool_calls as tool (tool.result_hash)}
                     <li>
                       <code>{tool.name}</code> · {tool.mode} · result proof
                       <code title={tool.result_hash}>{tool.result_hash.slice(0, 12)}…</code>
@@ -1078,7 +1102,7 @@
                 </ul>
               {/if}
               <ul class="citations">
-                {#each assist.result.citations ?? [] as citation}
+                {#each assist.result.citations ?? [] as citation (citation.evidence_id + citation.claim)}
                   <li><code>{citation.evidence_id}</code> — {citation.claim}</li>
                 {/each}
               </ul>
@@ -1113,9 +1137,9 @@
                   <code title={assist.suggestion_hash}>{assist.suggestion_hash.slice(0, 12)}…</code>
                 {/if}
                 {#if assist.final_hash}
-                  · final proof <code title={assist.final_hash}
-                    >{assist.final_hash.slice(0, 12)}…</code
-                  >
+                  · final proof <code title={assist.final_hash}>
+                    {assist.final_hash.slice(0, 12)}…
+                  </code>
                 {/if}
               </p>
               {#if assist.action_final_erased}
@@ -1138,7 +1162,7 @@
                       : 's'}
                   </summary>
                   <ul class="diff-list">
-                    {#each assist.differences as difference}
+                    {#each assist.differences as difference (difference.kind + difference.path)}
                       <li>
                         <Badge tone="neutral">{difference.kind}</Badge>
                         <code>{difference.path}</code>
@@ -1158,8 +1182,7 @@
                       ...assistDrafts,
                       [assist.assist_id]: event.currentTarget.value
                     };
-                  }}
-                ></textarea>
+                  }}></textarea>
               </label>
               <label class="time-saved">
                 Estimated time saved (minutes)
@@ -1177,19 +1200,27 @@
                 />
               </label>
               <div class="row">
-                <button onclick={() => actOnAssist(assist, 'accepted')} disabled={assistBusy !== ''}
-                  >Accept as working aid</button
+                <button
+                  onclick={() => actOnAssist(assist, 'accepted')}
+                  disabled={assistBusy !== ''}
                 >
-                <button onclick={() => actOnAssist(assist, 'edited')} disabled={assistBusy !== ''}
-                  >Record edited version</button
+                  Accept as working aid
+                </button>
+                <button onclick={() => actOnAssist(assist, 'edited')} disabled={assistBusy !== ''}>
+                  Record edited version
+                </button>
+                <button
+                  onclick={() => actOnAssist(assist, 'rejected')}
+                  disabled={assistBusy !== ''}
                 >
-                <button onclick={() => actOnAssist(assist, 'rejected')} disabled={assistBusy !== ''}
-                  >Reject</button
-                >
+                  Reject
+                </button>
                 <button
                   onclick={() => actOnAssist(assist, 'escalated')}
-                  disabled={assistBusy !== ''}>Escalate concern</button
+                  disabled={assistBusy !== ''}
                 >
+                  Escalate concern
+                </button>
               </div>
             {/if}
           </article>
@@ -1226,8 +1257,10 @@
               evidenceSubject = '';
               evidenceLabel = '';
             }, 'Evidence linked')}
-          disabled={busy || !evidenceSubject || !evidenceLabel}>Link</button
+          disabled={busy || !evidenceSubject || !evidenceLabel}
         >
+          Link
+        </button>
       </div>
       <strong>Register attachment metadata</strong>
       <div class="row">
@@ -1264,8 +1297,10 @@
               attachmentSHA = '';
               attachmentRef = '';
             }, 'Attachment metadata registered')}
-          disabled={busy || !attachmentName || !attachmentSHA || !attachmentRef}>Register</button
+          disabled={busy || !attachmentName || !attachmentSHA || !attachmentRef}
         >
+          Register
+        </button>
       </div>
     </div>
   {/if}
@@ -1304,8 +1339,10 @@
                   ),
                 'QA review recorded'
               )}
-            disabled={busy || !qaDisposition || !qaReason}>Complete QA</button
+            disabled={busy || !qaDisposition || !qaReason}
           >
+            Complete QA
+          </button>
         </div>
       {:else if c.qa.status === 'completed'}
         <div class="row">
@@ -1316,8 +1353,10 @@
                 await addCaseQAFeedback(key, caseID, c?.qa?.sample_id ?? '', qaFeedback);
                 qaFeedback = '';
               }, 'Feedback recorded')}
-            disabled={busy || !qaFeedback}>Add feedback</button
+            disabled={busy || !qaFeedback}
           >
+            Add feedback
+          </button>
         </div>
       {/if}
     {:else}
@@ -1334,8 +1373,10 @@
               () => selectCaseQA(key, caseID, qaSample, qaReviewer, 10000),
               'Case selected for QA'
             )}
-          disabled={busy || !qaSample || !qaReviewer}>Select for QA</button
+          disabled={busy || !qaSample || !qaReviewer}
         >
+          Select for QA
+        </button>
       </div>
     {/if}
   {/if}

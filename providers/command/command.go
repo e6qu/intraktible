@@ -47,12 +47,10 @@ type versionState struct {
 	currentStage domain.Stage
 }
 
-// foldVersions folds the providers stream into all versions of one provider
-// name, keyed by version number.
-func (h *Handler) foldVersions(ctx context.Context, name string) (map[int]*versionState, error) {
-	// The providers stream only; the loop below skipped every other stream after
-	// paying to read and decrypt it.
-	envelopes, err := h.log.ReadStream(ctx, events.StreamProviders, 0)
+// foldVersions folds every version of one provider name in the caller's
+// organization and workspace, keyed by version number.
+func (h *Handler) foldVersions(ctx context.Context, id identity.Identity, name string) (map[int]*versionState, error) {
+	envelopes, err := h.log.ReadTenantStream(ctx, id.Org, id.Workspace, events.StreamProviders, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -73,9 +71,6 @@ func (h *Handler) foldVersions(ctx context.Context, name string) (map[int]*versi
 		return st
 	}
 	for _, e := range envelopes {
-		if e.Stream != events.StreamProviders {
-			continue
-		}
 		switch e.Type {
 		case events.TypeProviderInstalled:
 			var p events.Installed
@@ -192,7 +187,7 @@ func (h *Handler) Install(
 ) (int, eventlog.Envelope, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	versions, err := h.foldVersions(ctx, name)
+	versions, err := h.foldVersions(ctx, id, name)
 	if err != nil {
 		return 0, eventlog.Envelope{}, err
 	}
@@ -229,9 +224,12 @@ func (h *Handler) Configure(
 	if !config.Environment.Valid() {
 		return eventlog.Envelope{}, fmt.Errorf("providers: invalid environment %q", config.Environment)
 	}
+	if config.Config == nil {
+		return eventlog.Envelope{}, errors.New("providers: a configuration object is required")
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	st, err := h.requireVersion(ctx, name, version)
+	st, err := h.requireVersion(ctx, id, name, version)
 	if err != nil {
 		return eventlog.Envelope{}, err
 	}
@@ -256,7 +254,7 @@ func (h *Handler) Test(
 ) (eventlog.Envelope, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if _, err := h.requireVersion(ctx, name, version); err != nil {
+	if _, err := h.requireVersion(ctx, id, name, version); err != nil {
 		return eventlog.Envelope{}, err
 	}
 	if !evidence.Passed {
@@ -283,7 +281,7 @@ func (h *Handler) Approve(
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	st, err := h.requireVersion(ctx, name, version)
+	st, err := h.requireVersion(ctx, id, name, version)
 	if err != nil {
 		return eventlog.Envelope{}, err
 	}
@@ -318,7 +316,7 @@ func (h *Handler) Deploy(
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	st, err := h.requireVersion(ctx, name, version)
+	st, err := h.requireVersion(ctx, id, name, version)
 	if err != nil {
 		return eventlog.Envelope{}, err
 	}
@@ -356,7 +354,7 @@ func (h *Handler) Pause(
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	st, err := h.requireVersion(ctx, name, version)
+	st, err := h.requireVersion(ctx, id, name, version)
 	if err != nil {
 		return eventlog.Envelope{}, err
 	}
@@ -380,7 +378,7 @@ func (h *Handler) Resume(
 ) (eventlog.Envelope, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	st, err := h.requireVersion(ctx, name, version)
+	st, err := h.requireVersion(ctx, id, name, version)
 	if err != nil {
 		return eventlog.Envelope{}, err
 	}
@@ -405,7 +403,7 @@ func (h *Handler) Upgrade(
 ) (eventlog.Envelope, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	versions, err := h.foldVersions(ctx, name)
+	versions, err := h.foldVersions(ctx, id, name)
 	if err != nil {
 		return eventlog.Envelope{}, err
 	}
@@ -446,7 +444,7 @@ func (h *Handler) Retire(
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	st, err := h.requireVersion(ctx, name, version)
+	st, err := h.requireVersion(ctx, id, name, version)
 	if err != nil {
 		return eventlog.Envelope{}, err
 	}
@@ -463,10 +461,11 @@ func (h *Handler) Retire(
 // requireVersion folds and returns a provider version, failing when it does not exist.
 func (h *Handler) requireVersion(
 	ctx context.Context,
+	id identity.Identity,
 	name string,
 	version int,
 ) (*versionState, error) {
-	versions, err := h.foldVersions(ctx, name)
+	versions, err := h.foldVersions(ctx, id, name)
 	if err != nil {
 		return nil, err
 	}

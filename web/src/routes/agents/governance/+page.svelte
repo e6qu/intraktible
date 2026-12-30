@@ -1,15 +1,15 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import Breadcrumb from '$lib/Breadcrumb.svelte';
-  import Badge from '$lib/Badge.svelte';
-  import EmptyState from '$lib/EmptyState.svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
-  import RelativeTime from '$lib/RelativeTime.svelte';
-  import { appHref } from '$lib/paths';
-  import { roleAtLeast } from '$lib/roles';
-  import { user } from '$lib/session';
-  import { toast } from '$lib/toast';
+  import Breadcrumb from '#lib/Breadcrumb.svelte';
+  import Badge from '#lib/Badge.svelte';
+  import EmptyState from '#lib/EmptyState.svelte';
+  import Skeleton from '#lib/Skeleton.svelte';
+  import RelativeTime from '#lib/RelativeTime.svelte';
+  import { appHref } from '#lib/paths';
+  import { roleAtLeast } from '#lib/roles';
+  import { user } from '#lib/session';
+  import { toast } from '#lib/toast';
   import {
     listAgentTemplates,
     createAgentTemplate,
@@ -31,7 +31,7 @@
     type AgentToolApproval,
     type AgentAnalyticsReport,
     type AgentSafetyIncident
-  } from '$lib/api';
+  } from '#lib/api';
 
   const key = '';
   let templates = $state<AgentTemplate[]>([]);
@@ -321,8 +321,9 @@
   </div>
 
   <div class="journey" aria-label="governed agent lifecycle">
-    <span>1 · Template</span><span>2 · Release</span><span>3 · Evaluate</span><span>4 · Review</span
-    ><span>5 · Deploy</span><span>6 · Learn</span>
+    <span>1 · Template</span><span>2 · Release</span><span>3 · Evaluate</span><span>
+      4 · Review
+    </span><span>5 · Deploy</span><span>6 · Learn</span>
   </div>
 
   {#if loading}
@@ -345,19 +346,19 @@
           <div>
             <span>Adoption</span>
             <strong>{percent(analytics.totals.adoption_rate)}</strong>
-            <small
-              >{analytics.totals.adopted}/{analytics.totals.actioned} actioned · 95% CI {percent(
+            <small>
+              {analytics.totals.adopted}/{analytics.totals.actioned} actioned · 95% CI {percent(
                 analytics.totals.adoption_ci_low
-              )}–{percent(analytics.totals.adoption_ci_high)}</small
-            >
+              )}–{percent(analytics.totals.adoption_ci_high)}
+            </small>
           </div>
           <div>
             <span>Independent QA agreement</span>
             <strong>{percent(analytics.totals.qa_agreement_rate)}</strong>
-            <small
-              >{analytics.totals.qa_agreed}/{analytics.totals.qa_assessed} assessed · {analytics
-                .totals.missing_outcomes} missing validated outcome(s)</small
-            >
+            <small>
+              {analytics.totals.qa_agreed}/{analytics.totals.qa_assessed} assessed · {analytics
+                .totals.missing_outcomes} missing validated outcome(s)
+            </small>
           </div>
           <div>
             <span>Latency</span>
@@ -367,31 +368,32 @@
           <div>
             <span>Spend</span>
             <strong>${analytics.totals.cost_usd.toFixed(4)}</strong>
-            <small
-              >{analytics.totals.prompt_tokens + analytics.totals.output_tokens} tokens · {analytics
-                .totals.tool_executions} tool effect(s)</small
-            >
+            <small>
+              {analytics.totals.prompt_tokens + analytics.totals.output_tokens} tokens · {analytics
+                .totals.tool_executions} tool effect(s)
+            </small>
           </div>
         </div>
         {#if analytics.groups.length > 0}
           <div class="table-wrap">
             <table>
               <thead>
-                <tr
-                  ><th>Exact release</th><th>Use / outcome</th><th>Quality</th><th
-                    >Latency / cost</th
-                  ><th>Safety</th></tr
-                >
+                <tr>
+                  <th>Exact release</th><th>Use / outcome</th><th>Quality</th><th>
+                    Latency / cost
+                  </th><th>Safety</th>
+                </tr>
               </thead>
               <tbody>
                 {#each analytics.groups as group (`${group.template_id}-${group.release}-${group.environment}`)}
                   <tr>
                     <td>
-                      <a href={appHref(`/agents/governance/${group.template_id}`)}
-                        >{group.template_name || group.template_id} · r{group.release}</a
-                      ><br />
-                      <span class="muted">{group.provider}/{group.model} · {group.environment}</span
-                      >
+                      <a href={appHref(`/agents/governance/${group.template_id}`)}>
+                        {group.template_name || group.template_id} · r{group.release}
+                      </a><br />
+                      <span class="muted">
+                        {group.provider}/{group.model} · {group.environment}
+                      </span>
                     </td>
                     <td>
                       {group.metrics.completed}/{group.metrics.assists} completed · {group.metrics
@@ -401,10 +403,10 @@
                     <td>
                       {percent(group.metrics.adoption_rate)} adoption ({group.metrics
                         .adopted}/{group.metrics.actioned})<br />
-                      <span class="muted"
-                        >{percent(group.metrics.qa_agreement_rate)} QA ({group.metrics
-                          .qa_agreed}/{group.metrics.qa_assessed})</span
-                      >
+                      <span class="muted">
+                        {percent(group.metrics.qa_agreement_rate)} QA ({group.metrics
+                          .qa_agreed}/{group.metrics.qa_assessed})
+                      </span>
                     </td>
                     <td>
                       {Math.round(group.metrics.average_latency_ms)} ms avg · ${group.metrics.cost_usd.toFixed(
@@ -438,8 +440,10 @@
         </div>
         <button
           onclick={() => (templateOpen = !templateOpen)}
-          disabled={!roleAtLeast($user?.role, 'editor')}>+ Register template</button
+          disabled={!roleAtLeast($user?.role, 'editor')}
         >
+          + Register template
+        </button>
       </div>
       {#if templates.length === 0}
         <EmptyState
@@ -450,7 +454,7 @@
       {:else}
         <div class="cards">
           {#each templates as template (template.template_id)}
-            {@const live = deploymentFor(template.template_id)}
+            {const live = $derived(deploymentFor(template.template_id))}
             <a class="card" href={appHref(`/agents/governance/${template.template_id}`)}>
               <div class="card-head">
                 <strong>{template.name}</strong>
@@ -458,15 +462,13 @@
               </div>
               <p>{template.task}</p>
               <div class="meta">
-                <span
-                  >{template.latest_release ?? 0} release{template.latest_release === 1
-                    ? ''
-                    : 's'}</span
-                >
+                <span>
+                  {template.latest_release ?? 0} release{template.latest_release === 1 ? '' : 's'}
+                </span>
                 {#if live}
-                  <Badge tone={live.status === 'active' ? 'ok' : 'warn'}
-                    >{live.environment} · r{live.release} · {live.status}</Badge
-                  >
+                  <Badge tone={live.status === 'active' ? 'ok' : 'warn'}>
+                    {live.environment} · r{live.release} · {live.status}
+                  </Badge>
                 {:else}
                   <Badge tone="neutral">not deployed</Badge>
                 {/if}
@@ -485,33 +487,33 @@
         >
           <h3>Register reusable task</h3>
           <div class="grid">
-            <label
-              >Name <input bind:value={name} required placeholder="Case evidence copilot" /></label
-            >
-            <label
-              >Slug <input
+            <label>
+              Name <input bind:value={name} required placeholder="Case evidence copilot" />
+            </label>
+            <label>
+              Slug <input
                 bind:value={slug}
                 required
                 pattern="[a-z0-9-]+"
                 placeholder="case-evidence-copilot"
-              /></label
-            >
+              />
+            </label>
           </div>
-          <label
-            >Task <input
+          <label>
+            Task <input
               bind:value={task}
               required
               placeholder="Produce cited case-review assistance"
-            /></label
-          >
+            />
+          </label>
           <label>Description <textarea bind:value={description} rows="2"></textarea></label>
-          <label class="check"
-            ><input type="checkbox" bind:checked={highImpact} /> High-impact use; require a human gate
-            and adversarial evaluation</label
-          >
-          <button disabled={busy === 'template'}
-            >{busy === 'template' ? 'Registering…' : 'Register template'}</button
-          >
+          <label class="check">
+            <input type="checkbox" bind:checked={highImpact} /> High-impact use; require a human gate
+            and adversarial evaluation
+          </label>
+          <button disabled={busy === 'template'}>
+            {busy === 'template' ? 'Registering…' : 'Register template'}
+          </button>
         </form>
       {/if}
     </section>
@@ -524,15 +526,17 @@
         </div>
         <button
           onclick={() => (suiteOpen = !suiteOpen)}
-          disabled={!roleAtLeast($user?.role, 'editor')}>+ Publish suite</button
+          disabled={!roleAtLeast($user?.role, 'editor')}
         >
+          + Publish suite
+        </button>
       </div>
       {#if suites.length > 0}
         <div class="table-wrap">
           <table>
-            <thead
-              ><tr><th>Suite</th><th>Version</th><th>Cases × trials</th><th>Gate</th></tr></thead
-            >
+            <thead>
+              <tr><th>Suite</th><th>Version</th><th>Cases × trials</th><th>Gate</th></tr>
+            </thead>
             <tbody>
               {#each suites as suite (`${suite.suite_id}-${suite.version}`)}
                 <tr>
@@ -542,10 +546,9 @@
                     {#if suite.required}<Badge tone="danger">required</Badge>{/if}
                     {#if suite.adversarial}<Badge tone="warn">adversarial</Badge>{/if}
                     {#if suite.semantic_grader}
-                      <Badge tone="neutral"
-                        >semantic · {suite.semantic_grader.provider}/{suite.semantic_grader
-                          .model}</Badge
-                      >
+                      <Badge tone="neutral">
+                        semantic · {suite.semantic_grader.provider}/{suite.semantic_grader.model}
+                      </Badge>
                     {/if}
                   </td>
                 </tr>
@@ -565,9 +568,9 @@
           <h3>Publish immutable suite</h3>
           <p class="muted">The backend computes and records the dataset hash and next version.</p>
           <textarea bind:value={suiteJSON} rows="18" aria-label="evaluation suite JSON"></textarea>
-          <button disabled={busy === 'suite'}
-            >{busy === 'suite' ? 'Publishing…' : 'Publish suite'}</button
-          >
+          <button disabled={busy === 'suite'}>
+            {busy === 'suite' ? 'Publishing…' : 'Publish suite'}
+          </button>
         </form>
       {/if}
     </section>
@@ -579,31 +582,33 @@
       {:else}
         <div class="table-wrap">
           <table>
-            <thead
-              ><tr
-                ><th>Template / release</th><th>Environment</th><th>Status</th><th>Window</th><th
-                ></th></tr
-              ></thead
-            >
+            <thead>
+              <tr>
+                <th>Template / release</th><th>Environment</th><th>Status</th><th>Window</th><th
+                ></th>
+              </tr>
+            </thead>
             <tbody>
               {#each deployments as deployment (deployment.deployment_id)}
                 <tr>
-                  <td
-                    ><a href={appHref(`/agents/governance/${deployment.template_id}`)}
-                      >{deployment.template_id}</a
-                    >
-                    · r{deployment.release}</td
-                  >
+                  <td>
+                    <a href={appHref(`/agents/governance/${deployment.template_id}`)}>
+                      {deployment.template_id}
+                    </a>
+                    · r{deployment.release}
+                  </td>
                   <td>{deployment.environment}</td>
-                  <td
-                    ><Badge
+                  <td>
+                    <Badge
                       tone={deployment.status === 'active'
                         ? 'ok'
                         : deployment.status === 'paused'
                           ? 'danger'
-                          : 'warn'}>{deployment.status}</Badge
-                    ></td
-                  >
+                          : 'warn'}
+                    >
+                      {deployment.status}
+                    </Badge>
+                  </td>
                   <td>
                     {#if deployment.activate_at}<RelativeTime value={deployment.activate_at} />{/if}
                     {#if deployment.expires_at}
@@ -614,28 +619,36 @@
                       <button
                         onclick={() => activate(deployment)}
                         disabled={busy === deployment.deployment_id ||
-                          !roleAtLeast($user?.role, 'approver')}>Activate now</button
+                          !roleAtLeast($user?.role, 'approver')}
                       >
+                        Activate now
+                      </button>
                     {/if}
                     {#if deployment.status === 'active'}
                       <button
                         onclick={() => rollback(deployment)}
                         disabled={busy === deployment.deployment_id ||
-                          !roleAtLeast($user?.role, 'approver')}>Roll back</button
+                          !roleAtLeast($user?.role, 'approver')}
                       >
+                        Roll back
+                      </button>
                     {/if}
                     {#if deployment.status === 'active' || deployment.status === 'scheduled'}
                       <button
                         onclick={() => pause(deployment)}
                         disabled={busy === deployment.deployment_id ||
-                          !roleAtLeast($user?.role, 'approver')}>Pause</button
+                          !roleAtLeast($user?.role, 'approver')}
                       >
+                        Pause
+                      </button>
                       <button
                         class="danger"
                         onclick={() => reportIncident(deployment)}
                         disabled={busy === deployment.deployment_id ||
-                          !roleAtLeast($user?.role, 'operator')}>Report critical incident</button
+                          !roleAtLeast($user?.role, 'operator')}
                       >
+                        Report critical incident
+                      </button>
                     {/if}
                   </td>
                 </tr>
@@ -662,9 +675,9 @@
         <div class="table-wrap">
           <table>
             <thead>
-              <tr
-                ><th>Tool / purpose</th><th>Argument proof</th><th>Status / expiry</th><th></th></tr
-              >
+              <tr>
+                <th>Tool / purpose</th><th>Argument proof</th><th>Status / expiry</th><th></th>
+              </tr>
             </thead>
             <tbody>
               {#each toolApprovals as approval (approval.approval_id)}
@@ -674,9 +687,9 @@
                     <span class="muted">{approval.purpose}</span>
                   </td>
                   <td>
-                    <code title={approval.arguments_hash}
-                      >{approval.arguments_hash.slice(0, 12)}…</code
-                    ><br />
+                    <code title={approval.arguments_hash}>
+                      {approval.arguments_hash.slice(0, 12)}…
+                    </code><br />
                     <span class="muted">assist {approval.assist_id.slice(0, 12)}</span>
                   </td>
                   <td>
@@ -685,8 +698,10 @@
                         ? 'warn'
                         : approval.status === 'approved'
                           ? 'ok'
-                          : 'danger'}>{approval.status}</Badge
+                          : 'danger'}
                     >
+                      {approval.status}
+                    </Badge>
                     {#if approval.status === 'pending'}
                       · expires <RelativeTime value={approval.expires_at} />
                     {:else if approval.decided_at}
@@ -699,14 +714,18 @@
                       <button
                         onclick={() => decideToolApproval(approval, 'approved')}
                         disabled={busy === approval.approval_id ||
-                          !roleAtLeast($user?.role, 'approver')}>Approve & execute</button
+                          !roleAtLeast($user?.role, 'approver')}
                       >
+                        Approve & execute
+                      </button>
                       <button
                         class="danger"
                         onclick={() => decideToolApproval(approval, 'rejected')}
                         disabled={busy === approval.approval_id ||
-                          !roleAtLeast($user?.role, 'approver')}>Reject</button
+                          !roleAtLeast($user?.role, 'approver')}
                       >
+                        Reject
+                      </button>
                     {/if}
                   </td>
                 </tr>
@@ -758,19 +777,21 @@
                       {incident.template_id} · r{incident.release}
                     </a>
                   </td>
-                  <td
-                    ><Badge tone={incident.severity === 'critical' ? 'danger' : 'warn'}
-                      >{incident.severity}</Badge
-                    ></td
-                  >
+                  <td>
+                    <Badge tone={incident.severity === 'critical' ? 'danger' : 'warn'}>
+                      {incident.severity}
+                    </Badge>
+                  </td>
                   <td>{incident.status}</td>
                   <td>
                     {#if incident.status === 'open'}
                       <button
                         onclick={() => resolveIncident(incident)}
                         disabled={busy === incident.incident_id ||
-                          !roleAtLeast($user?.role, 'approver')}>Resolve</button
+                          !roleAtLeast($user?.role, 'approver')}
                       >
+                        Resolve
+                      </button>
                     {/if}
                   </td>
                 </tr>

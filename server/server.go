@@ -405,6 +405,15 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 				modelingservice.WithArtifactSigningKey(artifactSigningKey),
 			)
 		}
+		// The price of one modeling compute unit derives the cost shown beside a
+		// feature's compute units; absent, only the units are reported.
+		computeUnitPrice, priced, err := computeUnitPriceFromEnv()
+		if err != nil {
+			return nil, err
+		}
+		if priced {
+			modelingOptions = append(modelingOptions, modelingservice.WithComputeUnitPrice(computeUnitPrice))
+		}
 		modelingService = modelingservice.New(
 			modelingHandler, st, modelingOptions...,
 		)
@@ -670,9 +679,7 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 
 	// Providers: versioned provider lifecycle (install → test → approve → deploy →
 	// pause/resume → upgrade → retire) per environment, plus health reads.
-	providersSvc := providersservice.New(providerscmd.NewHandler(log).WithNow(now), st)
-	providersSvc.WithConformanceTester(connectorProvider)
-	providersSvc.Routes(api)
+	providersservice.New(providerscmd.NewHandler(log).WithNow(now), st, connectorProvider).Routes(api)
 
 	// Solution packs: signed, versioned, dependency-pinned pack manifests with an
 	// install/upgrade/rollback/retire lifecycle into the workspace.
@@ -874,6 +881,13 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 	})
 	// /version reports the build (VCS revision + Go) so ops can confirm what's live.
 	root.HandleFunc("GET /version", httpx.Version())
+	// /source offers the running build's source to everyone who uses it, as the
+	// license requires of a program used over a network.
+	sourceOffer, err := httpx.Source()
+	if err != nil {
+		return nil, err
+	}
+	root.HandleFunc("GET /source", sourceOffer)
 	// /auth/validation is the app-owned, deployment-neutral SSO validation
 	// surface. It accepts only a real application session cookie and exposes the
 	// verified identity, normalized role, release revision, and ordinary logout.

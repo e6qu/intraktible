@@ -120,9 +120,8 @@ function jsonResponse(status: number, body: unknown): Response {
 }
 
 function fetcherReturning(status: number, body: unknown) {
-  return vi.fn(
-    async (_input: RequestInfo | URL, _init?: RequestInit): Promise<Response> =>
-      jsonResponse(status, body)
+  return vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit): Promise<Response> =>
+    jsonResponse(status, body)
   );
 }
 

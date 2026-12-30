@@ -2086,7 +2086,7 @@
       "post": { "tags": ["Providers"], "summary": "Configure a provider version for an environment", "parameters": [{ "$ref": "#/components/parameters/ProviderName" }, { "$ref": "#/components/parameters/ProviderVersion" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProviderConfigure" } } } }, "responses": { "202": { "description": "Configured.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
     },
     "/v1/providers/{name}/{version}/test": {
-      "post": { "tags": ["Providers"], "summary": "Record a conformance test against a provider version", "parameters": [{ "$ref": "#/components/parameters/ProviderName" }, { "$ref": "#/components/parameters/ProviderVersion" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProviderTest" } } } }, "responses": { "202": { "description": "Test recorded.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
+      "post": { "tags": ["Providers"], "summary": "Run the conformance test of a provider version: one fetch through its connector, judged by the platform", "parameters": [{ "$ref": "#/components/parameters/ProviderName" }, { "$ref": "#/components/parameters/ProviderVersion" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProviderTest" } } } }, "responses": { "202": { "description": "The connector answered with valid JSON; the test is recorded as passed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
     },
     "/v1/providers/{name}/{version}/approve": {
       "post": { "tags": ["Providers"], "summary": "Approve a tested provider version for deployment (four-eyes)", "parameters": [{ "$ref": "#/components/parameters/ProviderName" }, { "$ref": "#/components/parameters/ProviderVersion" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["request_id", "reason"], "properties": { "request_id": { "type": "string" }, "reason": { "type": "string" } } } } } }, "responses": { "202": { "description": "Approved.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
@@ -3572,6 +3572,120 @@
           },
           "400": { "$ref": "#/components/responses/Error" },
           "401": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/erasure/subjects": {
+      "get": {
+        "tags": ["Erasure"],
+        "summary": "List the subjects whose data has been erased",
+        "description": "Admin only. Erasure is crypto-shredding: each subject's personal data is sealed under that subject's own key, and erasing the subject destroys the key, so what was sealed in the event log and the projections can no longer be read.",
+        "responses": {
+          "200": { "description": "The erased subjects.", "content": { "application/json": { "schema": { "type": "object", "required": ["erased"], "properties": { "erased": { "type": "array", "items": { "type": "string" } } } } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/erasure/subjects/{subject}": {
+      "get": {
+        "tags": ["Erasure"],
+        "summary": "Whether a subject is erased or under legal hold",
+        "parameters": [{ "name": "subject", "in": "path", "required": true, "schema": { "type": "string" }, "description": "The data subject, as the opaque string decisions key it by (for example 'applicant/a-123')." }],
+        "responses": {
+          "200": { "description": "The subject's erasure state.", "content": { "application/json": { "schema": { "type": "object", "required": ["subject", "erased", "held"], "properties": { "subject": { "type": "string" }, "erased": { "type": "boolean" }, "held": { "type": "boolean" } } } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "post": {
+        "tags": ["Erasure"],
+        "summary": "Erase a subject (right to erasure)",
+        "description": "Destroys the subject's key. It cannot be undone. Refused with 409 while the subject is under a legal hold or a record about them is inside a statutory retention window; the response says which.",
+        "parameters": [{ "name": "subject", "in": "path", "required": true, "schema": { "type": "string" }, "description": "The data subject, as the opaque string decisions key it by (for example 'applicant/a-123')." }],
+        "responses": {
+          "200": { "description": "The subject's key is destroyed.", "content": { "application/json": { "schema": { "type": "object", "required": ["subject", "erased"], "properties": { "subject": { "type": "string" }, "erased": { "type": "boolean" } } } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/erasure/subjects/{subject}/hold": {
+      "post": {
+        "tags": ["Erasure"],
+        "summary": "Place a legal hold on a subject",
+        "description": "A held subject is not erased on request or by the retention sweep until the hold is released. The body is optional.",
+        "parameters": [{ "name": "subject", "in": "path", "required": true, "schema": { "type": "string" }, "description": "The data subject, as the opaque string decisions key it by (for example 'applicant/a-123')." }],
+        "requestBody": { "required": false, "content": { "application/json": { "schema": { "type": "object", "properties": { "reason": { "type": "string" } } } } } },
+        "responses": {
+          "200": { "description": "The subject is held.", "content": { "application/json": { "schema": { "type": "object", "required": ["subject", "held"], "properties": { "subject": { "type": "string" }, "held": { "type": "boolean" } } } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/erasure/subjects/{subject}/release": {
+      "post": {
+        "tags": ["Erasure"],
+        "summary": "Release a subject's legal hold",
+        "parameters": [{ "name": "subject", "in": "path", "required": true, "schema": { "type": "string" }, "description": "The data subject, as the opaque string decisions key it by (for example 'applicant/a-123')." }],
+        "responses": {
+          "200": { "description": "The hold is released.", "content": { "application/json": { "schema": { "type": "object", "required": ["subject", "held"], "properties": { "subject": { "type": "string" }, "held": { "type": "boolean" } } } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/erasure/holds": {
+      "get": {
+        "tags": ["Erasure"],
+        "summary": "List the subjects under legal hold",
+        "responses": {
+          "200": { "description": "The held subjects.", "content": { "application/json": { "schema": { "type": "object", "required": ["held"], "properties": { "held": { "type": "array", "items": { "type": "object", "required": ["subject", "since"], "properties": { "subject": { "type": "string" }, "reason": { "type": "string" }, "since": { "type": "string", "format": "date-time" } } } } } } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/erasure/retention-policy": {
+      "get": {
+        "tags": ["Erasure"],
+        "summary": "Read the workspace's retention window",
+        "responses": {
+          "200": { "description": "The retention policy; retention_days 0 means no scheduled erasure.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RetentionPolicy" } } } },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "put": {
+        "tags": ["Erasure"],
+        "summary": "Set the workspace's retention window",
+        "description": "The scheduled sweep applies the window; this call erases nothing itself. 0 disables scheduled erasure.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["retention_days"], "properties": { "retention_days": { "type": "integer", "minimum": 0 } } } } } },
+        "responses": {
+          "200": { "description": "The window is stored.", "content": { "application/json": { "schema": { "type": "object", "required": ["retention_days"], "properties": { "retention_days": { "type": "integer", "minimum": 0 } } } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/erasure/retention": {
+      "post": {
+        "tags": ["Erasure"],
+        "summary": "Erase every subject older than a given age, now",
+        "description": "Runs one retention sweep. Subjects under legal hold or inside a statutory retention window are kept and counted.",
+        "parameters": [{ "name": "max_age_days", "in": "query", "required": true, "schema": { "type": "integer", "minimum": 1 } }],
+        "responses": {
+          "200": { "description": "What the sweep did.", "content": { "application/json": { "schema": { "type": "object", "required": ["erased", "held", "statutory_retained", "max_age_days"], "properties": { "erased": { "type": "integer" }, "held": { "type": "integer" }, "statutory_retained": { "type": "integer" }, "max_age_days": { "type": "integer" } } } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" }
         }
       }
     },
@@ -5443,13 +5557,13 @@
       "SourceHealthList": { "type": "object", "required": ["sources"], "properties": { "sources": { "type": "array", "items": { "type": "object", "required": ["ref", "record_count", "late_count", "correction_count", "retraction_count", "violation_count", "updated_at"], "properties": { "ref": { "$ref": "#/components/schemas/SchemaRef" }, "record_count": { "type": "integer" }, "late_count": { "type": "integer" }, "correction_count": { "type": "integer" }, "retraction_count": { "type": "integer" }, "violation_count": { "type": "integer" }, "watermark": { "type": "string", "format": "date-time" }, "last_received_at": { "type": "string", "format": "date-time" }, "watermark_lag_seconds": { "type": "integer" }, "last_schema_version": { "type": "integer" }, "updated_at": { "type": "string", "format": "date-time" } } } } } },
       "GovernedFeature": {
         "type": "object",
-        "required": ["definition", "source_ref", "materialization_status", "cardinality", "storage_bytes", "compute_units", "estimated_cost_usd", "downstream_consumers"],
+        "required": ["definition", "source_ref", "materialization_status", "cardinality", "storage_bytes", "compute_units", "downstream_consumers"],
         "properties": {
           "definition": { "type": "object", "required": ["name", "entity_type", "event_name", "aggregation", "window_hours", "version", "updated_at"], "properties": { "name": { "type": "string" }, "entity_type": { "type": "string" }, "event_name": { "type": "string" }, "aggregation": { "type": "string" }, "field": { "type": "string" }, "window_hours": { "type": "integer" }, "version": { "type": "integer" }, "updated_at": { "type": "string", "format": "date-time" } } },
           "source_ref": { "$ref": "#/components/schemas/SchemaRef" }, "source_schema_version": { "type": "integer" }, "source_schema_hash": { "type": "string" }, "freshness_seconds": { "type": "integer" },
           "source_health": { "type": "object" }, "materialization_status": { "type": "string" }, "last_success": { "$ref": "#/components/schemas/BackfillManifest" },
           "last_error": { "type": "string" }, "last_job_id": { "type": "string" }, "last_job_updated_at": { "type": "string", "format": "date-time" },
-          "cardinality": { "type": "integer", "minimum": 0 }, "storage_bytes": { "type": "integer", "format": "int64", "minimum": 0 }, "compute_units": { "type": "integer", "format": "int64", "minimum": 0 }, "estimated_cost_usd": { "type": "number", "minimum": 0 },
+          "cardinality": { "type": "integer", "minimum": 0 }, "storage_bytes": { "type": "integer", "format": "int64", "minimum": 0 }, "compute_units": { "type": "integer", "format": "int64", "minimum": 0 }, "estimated_cost_usd": { "type": "number", "minimum": 0, "description": "Compute units at the operator-configured price (INTRAKTIBLE_MODELING_COMPUTE_UNIT_USD). Absent when no price is configured." },
           "downstream_consumers": { "type": "array", "items": { "type": "string" } }
         }
       },
@@ -5528,7 +5642,7 @@
       },
       "ModelingJob": {
         "type": "object",
-        "required": ["org", "workspace", "job_id", "kind", "state", "attempt", "request_hash", "completed_units", "total_units", "progress_percent", "compute_units", "estimated_cost_usd", "logs", "created_by", "created_at", "updated_at"],
+        "required": ["org", "workspace", "job_id", "kind", "state", "attempt", "request_hash", "completed_units", "total_units", "progress_percent", "compute_units", "logs", "created_by", "created_at", "updated_at"],
         "properties": {
           "org": { "type": "string" }, "workspace": { "type": "string" }, "job_id": { "type": "string" },
           "kind": { "type": "string", "enum": ["snapshot", "training", "evaluation", "backfill"] },
@@ -5539,7 +5653,7 @@
           "error": { "type": "string" }, "retryable": { "type": "boolean" },
           "completed_units": { "type": "integer", "minimum": 0 }, "total_units": { "type": "integer", "minimum": 0 },
           "progress_percent": { "type": "number", "minimum": 0, "maximum": 100 }, "phase": { "type": "string" },
-          "compute_units": { "type": "integer", "minimum": 0 }, "estimated_cost_usd": { "type": "number", "minimum": 0 },
+          "compute_units": { "type": "integer", "minimum": 0 },
           "logs": { "type": "array", "items": { "type": "object", "required": ["time", "attempt", "level", "phase", "message"], "properties": { "time": { "type": "string", "format": "date-time" }, "attempt": { "type": "integer" }, "worker": { "type": "string" }, "level": { "type": "string", "enum": ["info", "error"] }, "phase": { "type": "string" }, "message": { "type": "string" }, "completed_units": { "type": "integer" }, "total_units": { "type": "integer" }, "compute_units": { "type": "integer" } } } },
           "created_by": { "type": "string" }, "created_at": { "type": "string", "format": "date-time" }, "updated_at": { "type": "string", "format": "date-time" }, "expires_at": { "type": "string", "format": "date-time" }
         }
@@ -6925,6 +7039,15 @@
           "conformance": { "type": "object" }
         }
       },
+      "RetentionPolicy": {
+        "type": "object",
+        "required": ["org", "workspace", "retention_days"],
+        "properties": {
+          "org": { "type": "string" },
+          "workspace": { "type": "string" },
+          "retention_days": { "type": "integer", "minimum": 0 }
+        }
+      },
       "ProviderConfigure": {
         "type": "object",
         "required": ["environment", "config"],
@@ -6935,13 +7058,8 @@
       },
       "ProviderTest": {
         "type": "object",
-        "required": ["passed"],
-        "properties": {
-          "passed": { "type": "boolean" },
-          "fixture": { "type": "string" },
-          "latency_ms": { "type": "integer" },
-          "details": { "type": "string" }
-        }
+        "description": "Empty. The platform runs the test and records its own evidence; a body that states a result is refused.",
+        "additionalProperties": false
       },
       "ProviderEnvironment": {
         "type": "object",

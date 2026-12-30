@@ -4,7 +4,7 @@
 // node's config and an accent colour per type. Pure and config-tolerant (a node
 // being edited may hold partial/invalid JSON), so the card never throws.
 
-import { assertNever } from '$lib/api';
+import { assertNever } from '#lib/api';
 import type { NodeType } from './enums.generated';
 
 // NodeType is the closed set of flow-builder node kinds, GENERATED from the Go

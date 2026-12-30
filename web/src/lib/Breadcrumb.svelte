@@ -3,8 +3,8 @@
      current item, so a deep page (a decision, a case, an agent) always shows where
      it sits and offers one click back up. -->
 <script lang="ts">
-  import Icon from '$lib/Icon.svelte';
-  import { appHref } from '$lib/paths';
+  import Icon from '#lib/Icon.svelte';
+  import { appHref } from '#lib/paths';
 
   let {
     sectionHref,

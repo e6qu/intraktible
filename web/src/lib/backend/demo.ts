@@ -10,10 +10,15 @@
 // downloads and replays the seed, and any failure replaces it with a loud
 // full-page error — there is no degraded or mocked mode to fall back to.
 
-import { base } from '$app/paths';
+import { asset } from '$app/paths';
+
+// asset() is typed to the files present in static/ when the types are generated.
+// The demo's assets are build outputs (`make wasm`, `make demo-seed`) and are not
+// in a fresh checkout, where that type is empty, so they are named by string.
+const demoAsset = asset as (file: string) => string;
 import { bootEmbeddedBackend, bridgeFetch, clearEmbeddedDelta, hasEmbeddedDelta } from './bridge';
 import { installEmbeddedStreams } from './streams';
-import { createApiKey, login, type Role, type Scope } from '$lib/api';
+import { createApiKey, login, type Role, type Scope } from '#lib/api';
 
 // The dev admin key the wasm server is assembled with (cmd/intraktible-wasm) —
 // used once per boot to mint the roster's session keys, exactly like a local
@@ -76,10 +81,10 @@ export async function startEmbeddedDemo(): Promise<void> {
 
     ui.status('Downloading the decision engine…');
     const assets = {
-      wasmURL: `${base}/intraktible.wasm`,
-      wasmExecURL: `${base}/wasm_exec.js`,
-      seedURL: `${base}/demo-seed.json`,
-      stateURL: `${base}/demo-state.json`
+      wasmURL: demoAsset('intraktible.wasm'),
+      wasmExecURL: demoAsset('wasm_exec.js'),
+      seedURL: demoAsset('demo-seed.json'),
+      stateURL: demoAsset('demo-state.json')
     };
     try {
       await bootEmbeddedBackend(assets, ui.progress);
@@ -134,7 +139,7 @@ export async function startEmbeddedDemo(): Promise<void> {
 
 // loadRoster fetches the demo cast (a static asset, not an API route).
 async function loadRoster(): Promise<DemoUser[]> {
-  const res = await fetch(`${base}/demo-users.json`);
+  const res = await fetch(demoAsset('demo-users.json'));
   if (!res.ok) throw new Error(`demo roster: HTTP ${res.status}`);
   const roster = (await res.json()) as DemoUser[];
   if (!Array.isArray(roster) || roster.length === 0) throw new Error('demo roster is empty');
@@ -168,9 +173,9 @@ function keyOf(keys: Map<string, string>, actor: string): string {
   return key;
 }
 
-// installBridgedFetch routes the backend's routes (/v1/* plus health/readiness)
-// through the
-// worker and leaves every other request (assets, docs, external) untouched.
+// installBridgedFetch routes the backend's routes (/v1/* plus health, readiness
+// and the source offer) through the worker and leaves every other request
+// (assets, docs, external) untouched.
 function installBridgedFetch(): void {
   const original = window.fetch.bind(window);
   window.fetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -180,6 +185,7 @@ function installBridgedFetch(): void {
       url.origin === window.location.origin &&
       (url.pathname === '/healthz' ||
         url.pathname === '/readyz' ||
+        url.pathname === '/source' ||
         url.pathname === '/v1' ||
         url.pathname.startsWith('/v1/'));
     return embedded ? bridgeFetch(input, init) : original(input, init);

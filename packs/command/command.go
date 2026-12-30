@@ -41,19 +41,20 @@ type packState struct {
 	installed  int // the currently installed version (0 = none)
 	retired    bool
 	upgradeLog []int
+	// transitions counts the install, upgrade, rollback and retire events folded
+	// so far. The next transition claims this number, so two commands that both
+	// decided from the same state cannot both be recorded.
+	transitions int
 }
 
-// foldPacks folds the packs stream into all pack states keyed by pack name.
-func (h *Handler) foldPacks(ctx context.Context, name string) (*packState, error) {
-	envelopes, err := h.log.Read(ctx, 0)
+// foldPacks folds one pack's events in the caller's organization and workspace.
+func (h *Handler) foldPacks(ctx context.Context, id identity.Identity, name string) (*packState, error) {
+	envelopes, err := h.log.ReadTenantStream(ctx, id.Org, id.Workspace, events.StreamPacks, 0)
 	if err != nil {
 		return nil, err
 	}
 	state := &packState{manifests: map[int]domain.Manifest{}}
 	for _, e := range envelopes {
-		if e.Stream != events.StreamPacks {
-			continue
-		}
 		switch e.Type {
 		case events.TypePackDefined:
 			var p events.Defined
@@ -74,6 +75,7 @@ func (h *Handler) foldPacks(ctx context.Context, name string) (*packState, error
 			}
 			state.installed = p.Version
 			state.retired = false
+			state.transitions++
 		case events.TypePackUpgraded:
 			var p events.Upgraded
 			if err := decode(e, &p); err != nil {
@@ -84,6 +86,7 @@ func (h *Handler) foldPacks(ctx context.Context, name string) (*packState, error
 			}
 			state.installed = p.ToVersion
 			state.upgradeLog = append(state.upgradeLog, p.ToVersion)
+			state.transitions++
 		case events.TypePackRolledBack:
 			var p events.RolledBack
 			if err := decode(e, &p); err != nil {
@@ -93,6 +96,7 @@ func (h *Handler) foldPacks(ctx context.Context, name string) (*packState, error
 				continue
 			}
 			state.installed = p.ToVersion
+			state.transitions++
 		case events.TypePackRetired:
 			var p events.Retired
 			if err := decode(e, &p); err != nil {
@@ -103,6 +107,7 @@ func (h *Handler) foldPacks(ctx context.Context, name string) (*packState, error
 			}
 			state.installed = 0
 			state.retired = true
+			state.transitions++
 		}
 	}
 	return state, nil
@@ -119,7 +124,7 @@ func (h *Handler) Define(
 ) (int, eventlog.Envelope, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	state, err := h.foldPacks(ctx, name)
+	state, err := h.foldPacks(ctx, id, name)
 	if err != nil {
 		return 0, eventlog.Envelope{}, err
 	}
@@ -156,7 +161,7 @@ func (h *Handler) Install(
 ) (eventlog.Envelope, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	state, err := h.foldPacks(ctx, name)
+	state, err := h.foldPacks(ctx, id, name)
 	if err != nil {
 		return eventlog.Envelope{}, err
 	}
@@ -177,7 +182,7 @@ func (h *Handler) Install(
 	}
 	return h.appendUnique(ctx, id, events.TypePackInstalled, events.Installed{
 		Name: name, Version: version, InstalledBy: id.Actor,
-	}, "packs.install\x00"+name+"\x00"+fmt.Sprint(version))
+	}, transitionClaim(name, state))
 }
 
 // Upgrade moves an installed pack to a newer version. The target version must
@@ -190,7 +195,7 @@ func (h *Handler) Upgrade(
 ) (eventlog.Envelope, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	state, err := h.foldPacks(ctx, name)
+	state, err := h.foldPacks(ctx, id, name)
 	if err != nil {
 		return eventlog.Envelope{}, err
 	}
@@ -222,7 +227,7 @@ func (h *Handler) Upgrade(
 	}
 	return h.appendUnique(ctx, id, events.TypePackUpgraded, events.Upgraded{
 		Name: name, FromVersion: state.installed, ToVersion: toVersion, UpgradedBy: id.Actor,
-	}, "packs.upgrade\x00"+name+"\x00"+fmt.Sprint(state.installed)+"\x00"+fmt.Sprint(toVersion))
+	}, transitionClaim(name, state))
 }
 
 // Rollback reverts an installed pack to a prior version.
@@ -234,7 +239,7 @@ func (h *Handler) Rollback(
 ) (eventlog.Envelope, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	state, err := h.foldPacks(ctx, name)
+	state, err := h.foldPacks(ctx, id, name)
 	if err != nil {
 		return eventlog.Envelope{}, err
 	}
@@ -251,7 +256,7 @@ func (h *Handler) Rollback(
 	}
 	return h.appendUnique(ctx, id, events.TypePackRolledBack, events.RolledBack{
 		Name: name, FromVersion: state.installed, ToVersion: toVersion, RolledBy: id.Actor,
-	}, "")
+	}, transitionClaim(name, state))
 }
 
 // Retire removes an installed pack from the workspace.
@@ -266,7 +271,7 @@ func (h *Handler) Retire(
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	state, err := h.foldPacks(ctx, name)
+	state, err := h.foldPacks(ctx, id, name)
 	if err != nil {
 		return eventlog.Envelope{}, err
 	}
@@ -275,7 +280,7 @@ func (h *Handler) Retire(
 	}
 	return h.appendUnique(ctx, id, events.TypePackRetired, events.Retired{
 		Name: name, Version: state.installed, Reason: reason, RetiredBy: id.Actor,
-	}, "packs.retire\x00"+name+"\x00"+fmt.Sprint(state.installed))
+	}, transitionClaim(name, state))
 }
 
 // checkDependencies verifies every pack dependency is satisfiable. A "pack"
@@ -291,7 +296,7 @@ func (h *Handler) checkDependencies(
 	for _, dep := range dependencies {
 		switch dep.Kind {
 		case "pack":
-			other, err := h.foldPacks(ctx, dep.Name)
+			other, err := h.foldPacks(ctx, id, dep.Name)
 			if err != nil {
 				return err
 			}
@@ -304,7 +309,7 @@ func (h *Handler) checkDependencies(
 		case "provider":
 			// Providers deploy into production through the providers lifecycle; a
 			// dependency is satisfied when the pinned version is deployed there.
-			deployed, err := h.providerDeployed(ctx, dep.Name, dep.Version)
+			deployed, err := h.providerDeployed(ctx, id, dep.Name, dep.Version)
 			if err != nil {
 				return err
 			}
@@ -319,13 +324,22 @@ func (h *Handler) checkDependencies(
 	return nil
 }
 
-// providerDeployed reports whether a provider version is deployed in production.
-func (h *Handler) providerDeployed(ctx context.Context, name string, version int) (bool, error) {
-	envelopes, err := h.log.Read(ctx, 0)
+// transitionClaim is the uniqueness claim of a pack's next lifecycle transition.
+// It names the transition's position in the pack's history, not the version
+// involved, so a pack can be reinstalled after it is retired and upgraded again
+// after a rollback, while two commands racing from the same state still collide.
+func transitionClaim(name string, state *packState) string {
+	return "packs.transition\x00" + name + "\x00" + fmt.Sprint(state.transitions)
+}
+
+// providerDeployed reports whether a provider version is deployed in production
+// in the caller's organization and workspace.
+func (h *Handler) providerDeployed(ctx context.Context, id identity.Identity, name string, version int) (bool, error) {
+	const streamProviders = "providers"
+	envelopes, err := h.log.ReadTenantStream(ctx, id.Org, id.Workspace, streamProviders, 0)
 	if err != nil {
 		return false, err
 	}
-	const streamProviders = "providers"
 	const typeDeployed = "providers.deployed"
 	const typeRetired = "providers.retired"
 	const typeUpgraded = "providers.upgraded"
@@ -347,9 +361,6 @@ func (h *Handler) providerDeployed(ctx context.Context, name string, version int
 	}
 	deployed := false
 	for _, e := range envelopes {
-		if e.Stream != streamProviders {
-			continue
-		}
 		switch e.Type {
 		case typeDeployed:
 			var p deployedPayload

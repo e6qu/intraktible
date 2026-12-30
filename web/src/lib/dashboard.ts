@@ -16,8 +16,8 @@ import {
   type Experiment,
   type CaseSummary,
   type RunSummary
-} from '$lib/api';
-import type { HomeStatId } from '$lib/persona';
+} from '#lib/api';
+import type { HomeStatId } from '#lib/persona';
 
 export interface DashboardData {
   flows: Flow[];

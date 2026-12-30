@@ -3,7 +3,7 @@
 # The build images come from the Amazon ECR Public copy of Docker's official
 # images, pinned to the same index digest Docker Hub serves: Docker Hub limits
 # anonymous pulls per address, and the shared CI runners exhaust it.
-FROM public.ecr.aws/docker/library/node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS web
+FROM public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS web
 # Build provenance shown in the UI footer. .git is not in this build context, so the
 # values come from build args (the release workflow passes the short SHA + UTC build
 # time); they default to 'dev'/now for a bare `docker build`.
@@ -18,7 +18,7 @@ ENV PUBLIC_BUILD_TIME=$BUILD_TIME
 RUN npm run build
 
 # Stage 2: build the static Go binary with the UI embedded
-FROM public.ecr.aws/docker/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS build
+FROM public.ecr.aws/docker/library/golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS build
 ARG GIT_SHA=dev
 ARG BUILD_TIME=
 WORKDIR /src

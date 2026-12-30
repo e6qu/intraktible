@@ -3,11 +3,11 @@
      dependency-pinned manifests with install → upgrade → rollback → retire. -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import EmptyState from '$lib/EmptyState.svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
-  import Badge from '$lib/Badge.svelte';
-  import RelativeTime from '$lib/RelativeTime.svelte';
-  import { definePack, listPacks, packAction, retirePack, ApiError, type PackView } from '$lib/api';
+  import EmptyState from '#lib/EmptyState.svelte';
+  import Skeleton from '#lib/Skeleton.svelte';
+  import Badge from '#lib/Badge.svelte';
+  import RelativeTime from '#lib/RelativeTime.svelte';
+  import { definePack, listPacks, packAction, retirePack, ApiError, type PackView } from '#lib/api';
 
   const key = '';
 
@@ -23,6 +23,7 @@
   let description = $state('');
   let signature = $state('');
   let flowID = $state('');
+  let content = $state('');
 
   function msg(e: unknown): string {
     return e instanceof Error ? e.message : String(e);
@@ -49,10 +50,24 @@
       !title.trim() ||
       !description.trim() ||
       !signature.trim() ||
-      !flowID.trim()
+      !flowID.trim() ||
+      !content.trim()
     )
       return;
     error = '';
+    // The artifact's content is what the pack installs, so it is what the author
+    // supplies: the page sends the object that was pasted and nothing else.
+    let artifactContent: Record<string, unknown>;
+    try {
+      const parsed: unknown = JSON.parse(content);
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+        throw new Error('it must be a JSON object');
+      }
+      artifactContent = parsed as Record<string, unknown>;
+    } catch (e) {
+      error = `The flow content is not usable: ${msg(e)}`;
+      return;
+    }
     busy = 'define';
     try {
       await definePack(key, {
@@ -60,13 +75,14 @@
         title: title.trim(),
         description: description.trim(),
         signature: signature.trim(),
-        artifacts: [{ kind: 'flow', id: flowID.trim(), content: { graph: '...' } }]
+        artifacts: [{ kind: 'flow', id: flowID.trim(), content: artifactContent }]
       });
       name = '';
       title = '';
       description = '';
       signature = '';
       flowID = '';
+      content = '';
       await load();
     } catch (e) {
       error = msg(e);
@@ -169,25 +185,33 @@
                   <button
                     class="text-btn"
                     disabled={!!busy}
-                    onclick={() => void act(pack, 'install')}>Install</button
+                    onclick={() => void act(pack, 'install')}
                   >
+                    Install
+                  </button>
                 {/if}
                 {#if pack.installed > 0}
                   <button
                     class="text-btn"
                     disabled={!!busy}
-                    onclick={() => void act(pack, 'upgrade')}>Upgrade</button
+                    onclick={() => void act(pack, 'upgrade')}
                   >
+                    Upgrade
+                  </button>
                   <button
                     class="text-btn"
                     disabled={!!busy}
-                    onclick={() => void act(pack, 'rollback')}>Roll back</button
+                    onclick={() => void act(pack, 'rollback')}
                   >
+                    Roll back
+                  </button>
                   <button
                     class="text-btn danger-btn"
                     disabled={!!busy}
-                    onclick={() => void retire(pack)}>Retire</button
+                    onclick={() => void retire(pack)}
                   >
+                    Retire
+                  </button>
                 {/if}
               </div>
             </li>
@@ -205,14 +229,22 @@
         <h3>Define a solution pack</h3>
         <label>Name<input bind:value={name} placeholder="credit" /></label>
         <label>Title<input bind:value={title} placeholder="Credit origination pack" /></label>
-        <label
-          >Description<input
+        <label>
+          Description<input
             bind:value={description}
             placeholder="Complete credit origination journey."
-          /></label
-        >
+          />
+        </label>
         <label>Signature<input bind:value={signature} placeholder="sig" /></label>
         <label>Bundled flow id<input bind:value={flowID} placeholder="credit-stp" /></label>
+        <label>
+          Flow content (the flow's exported JSON)
+          <textarea
+            rows="5"
+            bind:value={content}
+            placeholder={'{"nodes": [], "edges": []}'}
+            aria-label="Flow content JSON"></textarea>
+        </label>
         <button disabled={busy === 'define'}>Define version</button>
       </form>
     </section>

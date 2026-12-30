@@ -5,14 +5,14 @@
      policy/disposition framework. -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import Icon from '$lib/Icon.svelte';
-  import EmptyState from '$lib/EmptyState.svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
-  import RelativeTime from '$lib/RelativeTime.svelte';
-  import Badge from '$lib/Badge.svelte';
-  import { lifecycleTone } from '$lib/badge';
-  import { now } from '$lib/time';
-  import { toast } from '$lib/toast';
+  import Icon from '#lib/Icon.svelte';
+  import EmptyState from '#lib/EmptyState.svelte';
+  import Skeleton from '#lib/Skeleton.svelte';
+  import RelativeTime from '#lib/RelativeTime.svelte';
+  import Badge from '#lib/Badge.svelte';
+  import { lifecycleTone } from '#lib/badge';
+  import { now } from '#lib/time';
+  import { toast } from '#lib/toast';
   import {
     listPreApprovals,
     grantPreApproval,
@@ -21,9 +21,9 @@
     type PreApproval,
     type Flow,
     type Disposition
-  } from '$lib/api';
-  import { roleAtLeast } from '$lib/roles';
-  import { user } from '$lib/session';
+  } from '#lib/api';
+  import { roleAtLeast } from '#lib/roles';
+  import { user } from '#lib/session';
 
   const key = '';
   const DISPOSITIONS = ['approve', 'decline'];
@@ -238,18 +238,18 @@
         </thead>
         <tbody>
           {#each items as p (p.preapproval_id)}
-            {@const st = effectiveStatus(p)}
-            <tr class:dim={st !== 'active'}>
+            {const st = $derived(effectiveStatus(p))}
+            <tr class={{ dim: st !== 'active' }}>
               <td class="entity">{p.entity_type}<span class="sep">:</span>{p.entity_id}</td>
               <td><span class="disp {p.disposition}">{p.disposition}</span></td>
               <td class="muted">{p.flow_slug || 'any'}</td>
               <td><code class="terms">{termsPreview(p.terms)}</code></td>
               <td class="num">{p.honored_count}</td>
-              <td
-                >{#if st === 'revoked'}<span class="muted" title="Revoked — no longer honored"
-                    >—</span
-                  >{:else}<RelativeTime value={p.valid_until} />{/if}</td
-              >
+              <td>
+                {#if st === 'revoked'}<span class="muted" title="Revoked — no longer honored">
+                    —
+                  </span>{:else}<RelativeTime value={p.valid_until} />{/if}
+              </td>
               <td><Badge tone={lifecycleTone(st)}>{st}</Badge></td>
               <td class="right">
                 {#if st === 'active' && revokingId !== p.preapproval_id}
@@ -259,8 +259,10 @@
                     disabled={!roleAtLeast($user?.role, 'operator')}
                     title={!roleAtLeast($user?.role, 'operator')
                       ? 'Requires the operator role'
-                      : undefined}>Revoke</button
+                      : undefined}
                   >
+                    Revoke
+                  </button>
                 {/if}
               </td>
             </tr>
@@ -274,14 +276,14 @@
                       confirmRevoke(p);
                     }}
                   >
-                    <label
-                      >Revoke reason
+                    <label>
+                      Revoke reason
                       <input
                         bind:value={revokeReason}
                         aria-label="revoke reason"
                         placeholder="no longer valid"
-                      /></label
-                    >
+                      />
+                    </label>
                     <button type="submit" class="danger" disabled={revokeBusy}>
                       {revokeBusy ? 'Revoking…' : 'Confirm revoke'}
                     </button>
@@ -291,11 +293,12 @@
               </tr>
             {/if}
             {#if p.note || p.revoked_reason}
-              <tr class="noterow" class:dim={st !== 'active'}>
+              <tr class={['noterow', { dim: st !== 'active' }]}>
                 <td colspan="8">
                   {#if p.note}<span class="note">{p.note}</span>{/if}
-                  {#if p.revoked_reason}<span class="note revoked">revoked: {p.revoked_reason}</span
-                    >{/if}
+                  {#if p.revoked_reason}<span class="note revoked">
+                      revoked: {p.revoked_reason}
+                    </span>{/if}
                 </td>
               </tr>
             {/if}

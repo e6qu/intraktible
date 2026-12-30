@@ -9,9 +9,17 @@
 // the non-literal-fs lint doesn't apply.
 /* eslint-disable security/detect-non-literal-fs-filename */
 import { marked } from 'marked';
-import { readFileSync, writeFileSync, mkdirSync, copyFileSync, existsSync } from 'node:fs';
+import {
+  readFileSync,
+  writeFileSync,
+  mkdirSync,
+  copyFileSync,
+  existsSync,
+  statSync
+} from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
+import { rewriteLinks } from './docs-links.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const OUT = resolve(ROOT, 'web', 'build-docs');
@@ -61,26 +69,17 @@ const PAGES = [
   { file: 'docs/LICENSING.md', slug: 'licensing', title: 'Licensing', nav: 'Licensing' }
 ];
 
-// slugFor maps a Markdown filename to its output page slug, so cross-doc .md links
-// resolve to the rendered .html (README → index). Unknown files keep their basename.
-function slugFor(name) {
-  const base = name.replace(/^.*\//, '').replace(/\.md$/i, '');
-  if (/^readme$/i.test(base)) return 'index';
-  const hit = PAGES.find((p) => p.file.replace(/^.*\//, '').replace(/\.md$/i, '') === base);
-  return hit ? hit.slug : base.toLowerCase();
-}
-
-// rewriteLinks points cross-doc .md links at the rendered .html pages (preserving any
-// #anchor); external/absolute/anchor links are left alone.
-function rewriteLinks(html) {
-  return html.replace(/href="([^"]+)"/g, (m, href) => {
-    if (/^(https?:|mailto:|#|\/)/.test(href)) return m;
-    // eslint-disable-next-line security/detect-unsafe-regex -- trusted build-time input
-    const match = href.match(/([^/]+)\.md(#.*)?$/i);
-    if (!match) return m;
-    return `href="${slugFor(match[1])}.html${match[2] ?? ''}"`;
-  });
-}
+// What a relative link in a page can resolve to: a published page, or a file or
+// directory that is in the repository but not on the site (see docs-links.mjs).
+const SITE = {
+  pages: new Map(PAGES.map((p) => [p.file, p.slug])),
+  repository: 'https://github.com/e6qu/intraktible',
+  kind(path) {
+    const stat = statSync(join(ROOT, path), { throwIfNoEntry: false });
+    if (!stat) return undefined;
+    return stat.isDirectory() ? 'directory' : 'file';
+  }
+};
 
 function sidebar(activeSlug) {
   return PAGES.map(
@@ -159,21 +158,16 @@ a{color:#8fa6ff;text-decoration:none}a:hover{text-decoration:underline}
 
 marked.setOptions({ gfm: true, breaks: false });
 mkdirSync(OUT, { recursive: true });
-let built = 0;
+// A page that is listed but missing, or a link to a file that is not there, stops
+// the build: readFileSync and rewriteLinks both throw.
 for (const page of PAGES) {
-  const src = join(ROOT, page.file);
-  if (!existsSync(src)) {
-    console.warn(`skip (missing): ${page.file}`);
-    continue;
-  }
-  const md = readFileSync(src, 'utf8');
-  const html = rewriteLinks(marked.parse(md));
+  const md = readFileSync(join(ROOT, page.file), 'utf8');
+  const html = rewriteLinks(marked.parse(md), page.file, SITE);
   writeFileSync(join(OUT, `${page.slug}.html`), template(page, html));
-  built += 1;
 }
 // A .nojekyll so GitHub Pages serves the assets verbatim (defensive).
 writeFileSync(join(OUT, '.nojekyll'), '');
 if (existsSync(join(ROOT, 'web', 'static', 'favicon.png'))) {
   copyFileSync(join(ROOT, 'web', 'static', 'favicon.png'), join(OUT, 'favicon.png'));
 }
-console.log(`docs site: built ${built} page(s) → ${OUT}`);
+console.log(`docs site: built ${PAGES.length} page(s) → ${OUT}`);

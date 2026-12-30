@@ -3,9 +3,9 @@
      developer/maintainer — versions, latency percentiles, pending deploys, and a
      live decision tape. Monospace numerals, hairline grid, signal accent. -->
 <script lang="ts">
-  import Icon from '$lib/Icon.svelte';
-  import { decisionStats, deployStats, pct, type DashboardData } from '$lib/dashboard';
-  import { appHref } from '$lib/paths';
+  import Icon from '#lib/Icon.svelte';
+  import { decisionStats, deployStats, pct, type DashboardData } from '#lib/dashboard';
+  import { appHref } from '#lib/paths';
 
   let { data }: { data: DashboardData } = $props();
 
@@ -48,7 +48,7 @@
   <section class="readouts">
     <div class="ro"><span class="k">flows</span><span class="v">{data.flows.length}</span></div>
     <div class="ro"><span class="k">live envs</span><span class="v">{dep.live}</span></div>
-    <div class="ro" class:alert={dep.pending > 0}>
+    <div class={['ro', { alert: dep.pending > 0 }]}>
       <span class="k">pending deploy</span><span class="v">{dep.pending}</span>
     </div>
     <div class="ro"><span class="k">decisions</span><span class="v">{ds.total}</span></div>
@@ -58,7 +58,7 @@
     <div class="ro">
       <span class="k">p95</span><span class="v">{ds.p95Ms}<small>ms</small></span>
     </div>
-    <div class="ro" class:alert={ds.failed > 0}>
+    <div class={['ro', { alert: ds.failed > 0 }]}>
       <span class="k">failed</span><span class="v">{ds.failed}</span>
     </div>
     <div class="ro">
@@ -78,15 +78,15 @@
           <tbody>
             {#each recent as d (d.decision_id)}
               <tr>
-                <td class="st"
-                  ><span class="dot {d.status}" role="img" aria-label={d.status}></span></td
-                >
+                <td class="st">
+                  <span class="dot {d.status}" role="img" aria-label={d.status}></span>
+                </td>
                 <td class="slug"><a href={appHref(`/decisions/${d.decision_id}`)}>{d.slug}</a></td>
                 <td class="dim">{d.environment}</td>
                 <td class="dim">v{d.version}</td>
-                <td class="num"
-                  >{#if d.duration_ms != null}{d.duration_ms}<small>ms</small>{:else}—{/if}</td
-                >
+                <td class="num">
+                  {#if d.duration_ms != null}{d.duration_ms}<small>ms</small>{:else}—{/if}
+                </td>
                 <td class="dim time">{clock(d.started_at)}</td>
               </tr>
             {/each}
@@ -104,9 +104,9 @@
           {#each attention as f (f.flow_id)}
             <li>
               <a href={appHref(`/engine/${f.flow_id}`)}>{f.slug}</a>
-              <span class="badge"
-                >{(f.deployment_requests ?? []).filter((r) => r.status === 'pending').length} pending</span
-              >
+              <span class="badge">
+                {(f.deployment_requests ?? []).filter((r) => r.status === 'pending').length} pending
+              </span>
             </li>
           {/each}
         </ul>

@@ -13,8 +13,8 @@
 //	       serves that digest too
 //	HELD   Docker Hub has something newer (a new digest for the tag, or a newer
 //	       release with the same variant and major version), but it is less
-//	       than 24 hours old
-//	DRIFT  Docker Hub has had something newer for at least 24 hours, or the
+//	       than 72 hours old
+//	DRIFT  Docker Hub has had something newer for at least 72 hours, or the
 //	       mirror serves a different digest than the pin: fails
 //
 // ECR Public allows one unauthenticated request per second, so the check takes
@@ -41,7 +41,7 @@ import (
 	"time"
 )
 
-const quarantine = 24 * time.Hour
+const quarantine = 72 * time.Hour
 
 var (
 	pinPattern = regexp.MustCompile(
@@ -165,7 +165,7 @@ func verdict(pinned, hubDigest string, hubPushed time.Time, mirrorDigest string,
 		}
 	}
 	if len(problems) == 0 && len(newer) > 0 {
-		held = append(held, fmt.Sprintf("newer release %s is inside the 24-hour quarantine", newer[0].Tag))
+		held = append(held, fmt.Sprintf("newer release %s is inside the 72-hour quarantine", newer[0].Tag))
 	}
 	switch {
 	case len(problems) > 0:

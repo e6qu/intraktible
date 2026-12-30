@@ -4,8 +4,8 @@
      every other node a task with a type marker. Same model, BPMN skin. -->
 <script lang="ts">
   import { Handle, Position, type NodeProps } from '@xyflow/svelte';
-  import Icon from '$lib/Icon.svelte';
-  import { bpmnKind, nodeAccent } from '$lib/nodevis';
+  import Icon from '#lib/Icon.svelte';
+  import { bpmnKind, nodeAccent } from '#lib/nodevis';
 
   type BpmnData = { type: string; name: string };
   let { data, selected }: NodeProps & { data: BpmnData } = $props();
@@ -14,7 +14,7 @@
   const label = $derived(data.name || data.type);
 </script>
 
-<div class="bpmn {kind}" class:selected style="--accent: {accent}">
+<div class={[`bpmn ${kind}`, { selected }]} style="--accent: {accent}">
   {#if data.type !== 'input'}<Handle type="target" position={Position.Left} />{/if}
 
   {#if kind === 'task'}

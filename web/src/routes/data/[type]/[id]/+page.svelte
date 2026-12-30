@@ -1,12 +1,12 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-  import { page } from '$app/stores';
-  import { displayEntries } from '$lib/kv';
-  import CommentThread from '$lib/CommentThread.svelte';
-  import EmptyState from '$lib/EmptyState.svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
-  import RelativeTime from '$lib/RelativeTime.svelte';
-  import { now } from '$lib/time';
+  import { page } from '$app/state';
+  import { displayEntries } from '#lib/kv';
+  import CommentThread from '#lib/CommentThread.svelte';
+  import EmptyState from '#lib/EmptyState.svelte';
+  import Skeleton from '#lib/Skeleton.svelte';
+  import RelativeTime from '#lib/RelativeTime.svelte';
+  import { now } from '#lib/time';
   import {
     getEntity,
     listEntityEvents,
@@ -33,11 +33,11 @@
     type FeatureValue,
     type ConsentRecord,
     type ConsentEvidence
-  } from '$lib/api';
-  import { appHref } from '$lib/paths';
-  import { roleAtLeast } from '$lib/roles';
-  import { user } from '$lib/session';
-  import { toast } from '$lib/toast';
+  } from '#lib/api';
+  import { appHref } from '#lib/paths';
+  import { roleAtLeast } from '#lib/roles';
+  import { user } from '#lib/session';
+  import { toast } from '#lib/toast';
 
   const canManageConsent = $derived(roleAtLeast($user?.role, 'operator'));
   const canAdmin = $derived(roleAtLeast($user?.role, 'admin'));
@@ -89,8 +89,8 @@
 
   const key = '';
   // Derive from the route params so navigating between sibling entities reloads.
-  const type = $derived($page.params.type ?? '');
-  const id = $derived($page.params.id ?? '');
+  const type = $derived(page.params.type ?? '');
+  const id = $derived(page.params.id ?? '');
   // The subject key matches the decide integration + seeder convention: "<type>/<id>".
   const subject = $derived(`${type}/${id}`);
 
@@ -404,15 +404,15 @@
         <h2>Computed features</h2>
         <div class="features">
           {#each featureValues as f (f.name)}
-            <span class="feat"
-              >{f.name} <b>{f.value}</b>
+            <span class="feat">
+              {f.name} <b>{f.value}</b>
               <small
                 class="lineage"
                 title="feature definition version · events that fed this value"
               >
                 v{f.version} · {f.event_count} ev{f.cached ? ' · cached' : ''}
-              </small></span
-            >
+              </small>
+            </span>
           {/each}
         </div>
       </section>
@@ -439,11 +439,11 @@
             {:else}
               <span class="badge">status unavailable for this role</span>
             {/if}
-            <span class="muted small"
-              >— whether this subject's nonpublic personal information may be shared with
+            <span class="muted small">
+              — whether this subject's nonpublic personal information may be shared with
               unaffiliated third parties (under the US Gramm-Leach-Bliley Act). A decision that
-              would share it is blocked once the subject has opted out.</span
-            >
+              would share it is blocked once the subject has opted out.
+            </span>
           </div>
           {#if canManageConsent}
             <button
@@ -474,9 +474,9 @@
             <table>
               <thead>
                 <tr>
-                  <th>Purpose</th><th>Status</th><th>Basis</th><th>Evidence</th><th>Expires</th><th
-                    >Recorded</th
-                  ><th></th>
+                  <th>Purpose</th><th>Status</th><th>Basis</th><th>Evidence</th><th>Expires</th><th>
+                    Recorded
+                  </th><th></th>
                 </tr>
               </thead>
               <tbody>
@@ -517,16 +517,18 @@
                     <td class="muted">
                       {#if c.expires_at}<RelativeTime value={c.expires_at} />{:else}—{/if}
                     </td>
-                    <td class="muted"
-                      ><RelativeTime value={c.granted_at ?? c.withdrawn_at ?? ''} /></td
-                    >
+                    <td class="muted">
+                      <RelativeTime value={c.granted_at ?? c.withdrawn_at ?? ''} />
+                    </td>
                     <td>
                       {#if consentActive(c) && canManageConsent}
                         <button
                           class="link"
                           disabled={consentBusy}
-                          onclick={() => revokeConsent(c.purpose)}>Withdraw</button
+                          onclick={() => revokeConsent(c.purpose)}
                         >
+                          Withdraw
+                        </button>
                       {/if}
                     </td>
                   </tr>
@@ -570,9 +572,9 @@
               {#if consentHash}⛓ {consentHash.slice(0, 10)}…{:else if hashing}hashing…{:else}attach
                 + hash{/if}
             </label>
-            <button class="btn" disabled={consentBusy || hashing} onclick={recordConsent}
-              >Record basis</button
-            >
+            <button class="btn" disabled={consentBusy || hashing} onclick={recordConsent}>
+              Record basis
+            </button>
           </div>
           <p class="muted small">
             Attaching a file hashes it in your browser (SHA-256) and stores only the fingerprint +
@@ -684,25 +686,25 @@
             void recordEvent();
           }}
         >
-          <label
-            >Event name
+          <label>
+            Event name
             <input
               bind:value={eventName}
               placeholder="transaction"
               aria-label="event name"
               required
-            /></label
-          >
-          <label
-            >Occurred at (optional)
+            />
+          </label>
+          <label>
+            Occurred at (optional)
             <input
               bind:value={eventOccurredAt}
               type="datetime-local"
               aria-label="event occurred at"
-            /></label
-          >
-          <label class="event-data"
-            >Data (JSON)
+            />
+          </label>
+          <label class="event-data">
+            Data (JSON)
             <textarea bind:value={eventData} rows="3" aria-label="event data"></textarea>
           </label>
           <button class="btn" type="submit" disabled={eventBusy}>

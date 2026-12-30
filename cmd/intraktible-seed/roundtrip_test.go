@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	modelingservice "github.com/e6qu/intraktible/modeling/service"
@@ -72,5 +73,38 @@ func TestSeedAssetReplays(t *testing.T) {
 			t.Fatalf("seed drift: %v", r)
 		}
 	}()
+	unlabelled, err := unlabelledAI(events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(unlabelled) > 0 {
+		t.Fatalf("%d seeded AI record(s) are not labelled simulated, first: %s", len(unlabelled), unlabelled[0])
+	}
 	t.Logf("replayed %d events: %s", len(events), spotCheck(srv))
+}
+
+func TestUnlabelledAIFindsEveryUnmarkedRecord(t *testing.T) {
+	event := func(stream, payload string) eventlog.Envelope {
+		return eventlog.Envelope{Stream: stream, Type: stream + ".recorded", Payload: json.RawMessage(payload)}
+	}
+	found, err := unlabelledAI([]eventlog.Envelope{
+		event("agents", `{"provider":"simulated","model":"simulated-medium","result":{"trials":[{"model":"simulated-medium-r1"}]}}`),
+		// A predictive model on another stream is not an AI model name.
+		event("decisions", `{"output":{"predict":{"pd":{"model":"credit_pd"}}}}`),
+		event("agents", `{"provider":"vendor-x"}`),
+		event("agents", `{"result":{"trials":[{"grade":{"model":"medium"}}]}}`),
+		event("cases", `{"note":"Drafted with Claude"}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{`is provider "vendor-x"`, `.result.trials[].grade.model is model "medium"`, `.note names "claude"`}
+	if len(found) != len(want) {
+		t.Fatalf("found %q, want %d findings", found, len(want))
+	}
+	for i, fragment := range want {
+		if !strings.Contains(found[i], fragment) {
+			t.Errorf("finding %d = %q, want it to contain %q", i, found[i], fragment)
+		}
+	}
 }

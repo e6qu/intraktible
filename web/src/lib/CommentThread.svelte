@@ -4,11 +4,11 @@
      level of threaded replies, and posts new comments. Drop it anywhere with a
      subject type + id. -->
 <script lang="ts">
-  import RelativeTime from '$lib/RelativeTime.svelte';
-  import { listComments, postComment, setCommentResolved, type Comment } from '$lib/api';
-  import { user } from '$lib/session';
-  import { roleAtLeast } from '$lib/roles';
-  import { toast } from '$lib/toast';
+  import RelativeTime from '#lib/RelativeTime.svelte';
+  import { listComments, postComment, setCommentResolved, type Comment } from '#lib/api';
+  import { user } from '#lib/session';
+  import { roleAtLeast } from '#lib/roles';
+  import { toast } from '#lib/toast';
 
   let {
     subjectType,
@@ -97,7 +97,7 @@
   {:else if topLevel.length > 0}
     <ul>
       {#each topLevel as c (c.comment_id)}
-        <li class:resolved={c.resolved}>
+        <li class={{ resolved: c.resolved }}>
           <span class="meta"><b>{c.author}</b> · <RelativeTime value={c.at} /></span>
           <span class="body">{c.body}</span>
           <div class="comment-actions">
@@ -131,17 +131,15 @@
   <div class="compose">
     <div class="grow">
       {#if replyTo}
-        <span class="replying"
-          >Replying to a comment <button class="link" onclick={() => (replyTo = '')}>cancel</button
-          ></span
-        >
+        <span class="replying">
+          Replying to a comment <button class="link" onclick={() => (replyTo = '')}>cancel</button>
+        </span>
       {/if}
       <textarea
         bind:value={draft}
         rows="2"
         aria-label="new comment"
-        placeholder={replyTo ? 'Write a reply…' : 'Add a comment or explanation…'}
-      ></textarea>
+        placeholder={replyTo ? 'Write a reply…' : 'Add a comment or explanation…'}></textarea>
     </div>
     <button onclick={post} disabled={busy || !draft.trim()} data-testid="post-comment">
       {busy ? 'Posting…' : replyTo ? 'Reply' : 'Comment'}

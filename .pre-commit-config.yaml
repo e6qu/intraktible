@@ -62,10 +62,17 @@ repos:
         pass_filenames: false
 
       - id: image-pins
-        name: 'container · image pins are current with Docker Hub (24-hour quarantine)'
+        name: 'container · image pins are current with Docker Hub (72-hour quarantine)'
         entry: make image-pins
         language: system
         files: ^(Dockerfile|deploy/docker-compose[^/]*\.yml|\.github/workflows/[^/]*\.yml|scripts/[^/]*\.sh|cmd/imagepins/[^/]*\.go)$
+        pass_filenames: false
+
+      - id: dependency-cooldown
+        name: 'supply chain · no dependency public for less than 72 hours'
+        entry: make cooldown
+        language: system
+        files: ^(go\.mod|go\.sum|web/package-lock\.json|\.dependency-cooldown\.json|Makefile|Dockerfile|\.pre-commit-config\.yaml|\.github/workflows/[^/]*\.yml|scripts/.*|cmd/depcooldown/[^/]*\.go|.*\.tf|(.*/)?\.terraform\.lock\.hcl)$
         pass_filenames: false
 
       - id: terraform
@@ -138,11 +145,11 @@ repos:
         pass_filenames: false
         stages: [pre-push]
 
-      - id: go-licenses
-        name: 'go · license compliance (AGPL-compatible only)'
+      - id: licenses
+        name: 'licenses · Go modules and npm packages (AGPL-compatible only)'
         entry: make licenses
         language: system
-        types: [go]
+        files: (\.go$|^go\.(mod|sum)$|^web/package-lock\.json$|^Makefile$)
         pass_filenames: false
         stages: [pre-push]
 

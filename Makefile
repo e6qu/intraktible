@@ -6,13 +6,29 @@ BIN := bin/intraktible
 ALLOWED_LICENSES := MIT,BSD-2-Clause,BSD-3-Clause,ISC,0BSD,Unlicense,Apache-2.0,MPL-2.0,\
 PostgreSQL,LGPL-2.1,LGPL-3.0,GPL-2.0,GPL-3.0,AGPL-3.0
 
+# The same policy for npm packages, spelled as the SPDX identifiers a lock file
+# records. The "-only" forms of GPL-2.0 and LGPL-2.1 are absent on purpose: they
+# cannot be combined with AGPL-3.0.
+NPM_ALLOWED_LICENSES := MIT,BSD-2-Clause,BSD-3-Clause,ISC,0BSD,Unlicense,Zlib,BlueOak-1.0.0,\
+Apache-2.0,PostgreSQL,MPL-2.0,LGPL-2.1-or-later,LGPL-3.0-only,LGPL-3.0-or-later,\
+GPL-2.0-or-later,GPL-3.0-only,GPL-3.0-or-later,AGPL-3.0-only,AGPL-3.0-or-later
+
+# Go tools, pinned to exact versions. `@latest` would adopt a release the moment
+# it appears; `make cooldown` refuses both that and a version younger than 72 hours.
+GOLANGCI_LINT := github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+GOSEC         := github.com/securego/gosec/v2/cmd/gosec@v2.31.0
+DEADCODE      := golang.org/x/tools/cmd/deadcode@v0.54.0
+DUPL          := github.com/mibk/dupl@v1.1.0
+GOVULNCHECK   := golang.org/x/vuln/cmd/govulncheck@v1.11.0
+GO_LICENSES   := github.com/google/go-licenses/v2@v2.0.1
+
 # Our Go packages/dirs, excluding any vendored .go files under web/node_modules
 # (npm deps such as `flatted` ship a Go port that is not ours). Go tooling
 # descends into node_modules, so we filter it out of every analysis target.
 GO_PKGS = $(shell $(GO) list ./... | grep -v /node_modules)
 GO_DIRS = $(shell $(GO) list -f '{{.Dir}}' ./... | grep -v /node_modules)
 
-.PHONY: all build run dev test test-short test-shauth-sso container-release-check image-pins terraform-check fmt fmtcheck vet typecheck tsenums lint sast deadcode dupl vuln licenses check ci precommit web dist e2e-embedded demo-seed clean
+.PHONY: all build run dev test test-short test-shauth-sso container-release-check image-pins cooldown terraform-check fmt fmtcheck vet typecheck tsenums lint sast deadcode dupl vuln licenses check ci precommit web dist e2e-embedded demo-seed clean
 
 all: build
 
@@ -28,7 +44,7 @@ run: build
 # One command for UI work: the SvelteKit dev server hot-reloads and proxies API
 # calls to the Go backend. Ctrl-C stops both (trap kills the process group).
 dev:
-	@command -v npm >/dev/null || { echo "make dev needs npm (Node 20+) for the UI dev server"; exit 1; }
+	@command -v npm >/dev/null || { echo "make dev needs npm (Node 22.17 or newer) for the UI dev server"; exit 1; }
 	@[ -d web/node_modules ] || (cd web && npm install)
 	@echo "▶ API http://localhost:8080  ·  UI http://localhost:5173  (dev key: dev-sandbox-key) — Ctrl-C to stop"
 	@trap 'kill 0' INT TERM EXIT; \
@@ -57,15 +73,22 @@ container-release-check:
 	./scripts/check-container-publication.sh
 
 ## image-pins: compare every pinned public.ecr.aws and mirror.gcr.io image with the
-# digest and releases Docker Hub serves, under a 24-hour quarantine (cmd/imagepins)
+# digest and releases Docker Hub serves, under a 72-hour quarantine (cmd/imagepins)
 image-pins:
 	$(GO) run ./cmd/imagepins
+
+## cooldown: refuse any Go module, Go tool, npm package or GitHub Action public
+# for less than 72 hours, unless .dependency-cooldown.json names a HIGH or
+# CRITICAL advisory that the version fixes (cmd/depcooldown). GitHub allows few
+# anonymous API calls; set GITHUB_TOKEN to run it repeatedly.
+cooldown:
+	$(GO) run ./cmd/depcooldown
 
 ## terraform-check: validate the Amazon ECS deployment module and its plan contracts
 terraform-check:
 	terraform -chdir=deploy/terraform/aws-ecs-scale-to-zero fmt -check -recursive
-	terraform -chdir=deploy/terraform/aws-ecs-scale-to-zero init -backend=false
-	terraform -chdir=deploy/terraform/aws-ecs-scale-to-zero/tests/fixtures/shared-unknown init -backend=false
+	terraform -chdir=deploy/terraform/aws-ecs-scale-to-zero init -backend=false -lockfile=readonly
+	terraform -chdir=deploy/terraform/aws-ecs-scale-to-zero/tests/fixtures/shared-unknown init -backend=false -lockfile=readonly
 	terraform -chdir=deploy/terraform/aws-ecs-scale-to-zero/tests/fixtures/shared-unknown validate
 	terraform -chdir=deploy/terraform/aws-ecs-scale-to-zero test -test-directory=tests
 
@@ -97,15 +120,15 @@ tsenums:
 
 ## lint: golangci-lint (strict)
 lint:
-	$(GO) run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest run $(GO_DIRS)
+	$(GO) run $(GOLANGCI_LINT) run $(GO_DIRS)
 
 ## sast: static application security testing (gosec)
 sast:
-	$(GO) run github.com/securego/gosec/v2/cmd/gosec@latest -quiet -exclude-dir=node_modules ./...
+	$(GO) run $(GOSEC) -quiet -exclude-dir=node_modules ./...
 
 ## deadcode: report unreachable code
 deadcode:
-	$(GO) run golang.org/x/tools/cmd/deadcode@latest -test $(GO_PKGS)
+	$(GO) run $(DEADCODE) -test $(GO_PKGS)
 
 ## dupl: copy-paste detection (Go) — a real gate: any production clone fails
 # Threshold 90 (tokens): at 48 it flagged idiomatic minimal code — HTTP handler
@@ -116,22 +139,23 @@ deadcode:
 # indirection that hides what each case exercises.
 dupl:
 	@out=$$(find . -name '*.go' -not -name '*_test.go' -not -path './node_modules/*' -not -path './bin/*' \
-		| $(GO) run github.com/mibk/dupl@latest -threshold 90 -files); \
+		| $(GO) run $(DUPL) -threshold 90 -files); \
 	echo "$$out"; \
 	echo "$$out" | grep -q '^Found total 0 clone groups' \
 		|| { echo "dupl: production clones found — deduplicate (or consciously raise the threshold)"; exit 1; }
 
 ## vuln: known-vulnerability scan
 vuln:
-	$(GO) run golang.org/x/vuln/cmd/govulncheck@latest $(GO_PKGS)
+	$(GO) run $(GOVULNCHECK) $(GO_PKGS)
 
-## licenses: fail the build on any non-AGPL-compatible dependency
+## licenses: fail the build on any non-AGPL-compatible Go or npm dependency
 # --ignore modernc.org/mathutil: its LICENSE is plainly BSD-3-Clause (manually
 # vetted; see docs/LICENSING.md) but go-licenses' classifier cannot match its
 # Go-project wording. Every other modernc/SQLite dep classifies cleanly.
 licenses:
-	$(GO) run github.com/google/go-licenses@latest check $(GO_PKGS) \
+	$(GO) run $(GO_LICENSES) check $(GO_PKGS) \
 		--allowed_licenses="$(ALLOWED_LICENSES)" --ignore modernc.org/mathutil
+	$(GO) run ./cmd/npmlicenses -allowed "$(NPM_ALLOWED_LICENSES)"
 
 ## web: build the SvelteKit UI and embed it (requires npm)
 web:
@@ -147,7 +171,7 @@ dist: web build
 # so the working tree stays clean even if the smoke fails. Catches embedded-only
 # breakage (e.g. a //go:embed that drops _app and ships a blank page).
 e2e-embedded:
-	@command -v npm >/dev/null || { echo "make e2e-embedded needs npm (Node 20+)"; exit 1; }
+	@command -v npm >/dev/null || { echo "make e2e-embedded needs npm (Node 22.17 or newer)"; exit 1; }
 	@[ -d web/node_modules ] || (cd web && npm ci)
 	@set -e; trap 'git checkout -q -- platform/web/assets 2>/dev/null || true' EXIT; \
 		(cd web && npm run build); \
@@ -176,7 +200,7 @@ wasm:
 check: fmtcheck vet typecheck test
 
 ## ci: complete Go gate; web, browser, and real Shauth gates are separate targets/jobs
-ci: fmtcheck vet typecheck lint sast test deadcode dupl vuln licenses
+ci: cooldown fmtcheck vet typecheck lint sast test deadcode dupl vuln licenses
 
 ## precommit: run the pre-commit pipeline against the whole tree
 precommit:

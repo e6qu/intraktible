@@ -38,7 +38,6 @@ const (
 	workerPoll                    = 200 * time.Millisecond
 	maxSnapshotBytes              = 64 << 20
 	maxJobRuntime                 = 30 * time.Minute
-	estimatedComputeUnitUSD       = 0.000001
 )
 
 var (
@@ -235,8 +234,7 @@ func (s *Service) reportProgress(
 	computeUnits int64,
 ) error {
 	_, err := s.cmd.ReportJobProgress(
-		ctx, id, jobID, attempt, worker, completed, 4, phase,
-		computeUnits, float64(computeUnits)*estimatedComputeUnitUSD,
+		ctx, id, jobID, attempt, worker, completed, 4, phase, computeUnits,
 	)
 	return err
 }

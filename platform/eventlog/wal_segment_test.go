@@ -402,3 +402,40 @@ func TestWALTenantStreamAcrossSegments(t *testing.T) {
 		}
 	}
 }
+
+// TestWALRefusesAnArchiveLargerThanItDeclares swaps an archived segment for a gzip file
+// whose trailer understates its contents, the shape of a decompression bomb. The read
+// must stop at the declared size and fail, not expand whatever the file holds.
+func TestWALRefusesAnArchiveLargerThanItDeclares(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	w, err := OpenWALSized(dir, 200, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	appendN(t, w, 60, "t")
+	if _, err := w.Read(ctx, 0); err != nil {
+		t.Fatalf("the untouched archives must read: %v", err)
+	}
+	archives, err := filepath.Glob(filepath.Join(dir, "*.gz"))
+	if err != nil || len(archives) == 0 {
+		t.Fatalf("no archived segment to tamper with (%v)", err)
+	}
+	var packed strings.Builder
+	zw := gzip.NewWriter(&packed)
+	if _, err := zw.Write([]byte(strings.Repeat("x", 1<<20))); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	bomb := []byte(packed.String())
+	copy(bomb[len(bomb)-4:], []byte{16, 0, 0, 0}) // the trailer now claims 16 bytes
+	if err := os.WriteFile(archives[0], bomb, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = w.Read(ctx, 0)
+	if err == nil || !strings.Contains(err.Error(), "more than the 16 bytes its trailer declares") {
+		t.Fatalf("read of an understated archive = %v, want a refusal", err)
+	}
+}

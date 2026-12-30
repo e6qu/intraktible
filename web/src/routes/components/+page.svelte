@@ -11,13 +11,13 @@
     type ComponentConsumer,
     type FlowGraph,
     type ReusableComponent
-  } from '$lib/api';
-  import EmptyState from '$lib/EmptyState.svelte';
-  import Icon from '$lib/Icon.svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
-  import { roleAtLeast } from '$lib/roles';
-  import { user } from '$lib/session';
-  import { toast } from '$lib/toast';
+  } from '#lib/api';
+  import EmptyState from '#lib/EmptyState.svelte';
+  import Icon from '#lib/Icon.svelte';
+  import Skeleton from '#lib/Skeleton.svelte';
+  import { roleAtLeast } from '#lib/roles';
+  import { user } from '#lib/session';
+  import { toast } from '#lib/toast';
 
   const key = '';
   let components = $state<ReusableComponent[]>([]);
@@ -110,8 +110,8 @@
   function parseJSON(label: string, value: string): unknown {
     try {
       return JSON.parse(value);
-    } catch (_parseError) {
-      throw new Error(`${label} is not valid JSON`);
+    } catch (parseError) {
+      throw new Error(`${label} is not valid JSON`, { cause: parseError });
     }
   }
 
@@ -239,15 +239,12 @@
     >
       <label>Slug <input bind:value={slug} placeholder="affordability-gate" /></label>
       <label>Name <input bind:value={name} placeholder="Affordability gate" /></label>
-      <label
-        >Description <input
-          bind:value={description}
-          placeholder="Shared underwriting logic"
-        /></label
-      >
-      <button class="primary" disabled={busy || !slug.trim() || !name.trim()}
-        >Create component</button
-      >
+      <label>
+        Description <input bind:value={description} placeholder="Shared underwriting logic" />
+      </label>
+      <button class="primary" disabled={busy || !slug.trim() || !name.trim()}>
+        Create component
+      </button>
     </form>
   {/if}
 
@@ -265,7 +262,7 @@
       <section class="registry">
         <h2>Registry</h2>
         {#each components as component (component.component_id)}
-          <article class:selected={component.component_id === selectedId}>
+          <article class={{ selected: component.component_id === selectedId }}>
             <button class="open" onclick={() => (selectedId = component.component_id)}>
               <span>
                 <b>{component.name}</b>
@@ -374,15 +371,18 @@
                   <button class="danger" onclick={() => retire(component)} disabled={busy}>
                     {busy ? 'Retiring…' : 'Confirm retire'}
                   </button>
-                  <button onclick={() => (retireConfirmId = '')} disabled={busy}>Keep active</button
-                  >
+                  <button onclick={() => (retireConfirmId = '')} disabled={busy}>
+                    Keep active
+                  </button>
                 </div>
               {:else}
                 <button
                   class="danger"
                   onclick={() => (retireConfirmId = component.component_id)}
-                  disabled={busy}>Retire</button
+                  disabled={busy}
                 >
+                  Retire
+                </button>
               {/if}
             {/if}
           </article>
@@ -403,8 +403,9 @@
           <label>Source graph <textarea bind:value={graphText} rows="14"></textarea></label>
           <div class="schemas">
             <label>Input schema <textarea bind:value={inputSchemaText} rows="6"></textarea></label>
-            <label>Output schema <textarea bind:value={outputSchemaText} rows="6"></textarea></label
-            >
+            <label>
+              Output schema <textarea bind:value={outputSchemaText} rows="6"></textarea>
+            </label>
           </div>
           {#if selected.latest > 0}
             <label class="breaking">
@@ -432,8 +433,9 @@
             disabled={busy ||
               !roleAtLeast($user?.role, 'editor') ||
               (allowBreaking && !breakingReason.trim())}
-            >{busy ? 'Publishing…' : `Publish v${selected.latest + 1}`}</button
           >
+            {busy ? 'Publishing…' : `Publish v${selected.latest + 1}`}
+          </button>
         {/if}
       </section>
     </div>

@@ -4,9 +4,9 @@
      prospect can try the product, not just read about it. All links go to real,
      API-backed pages; nothing here is a mock. -->
 <script lang="ts">
-  import Icon from '$lib/Icon.svelte';
-  import { decisionStats, type DashboardData } from '$lib/dashboard';
-  import { appHref } from '$lib/paths';
+  import Icon from '#lib/Icon.svelte';
+  import { decisionStats, type DashboardData } from '#lib/dashboard';
+  import { appHref } from '#lib/paths';
 
   let { data }: { data: DashboardData } = $props();
   const ds = $derived(decisionStats(data.decisions));

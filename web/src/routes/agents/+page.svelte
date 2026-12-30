@@ -1,14 +1,14 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import Icon from '$lib/Icon.svelte';
-  import EmptyState from '$lib/EmptyState.svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
-  import { listAgents, defineAgent, getRunSummary, type Agent, type RunSummary } from '$lib/api';
-  import { appHref } from '$lib/paths';
-  import { roleAtLeast } from '$lib/roles';
-  import { user } from '$lib/session';
-  import { toast } from '$lib/toast';
+  import Icon from '#lib/Icon.svelte';
+  import EmptyState from '#lib/EmptyState.svelte';
+  import Skeleton from '#lib/Skeleton.svelte';
+  import { listAgents, defineAgent, getRunSummary, type Agent, type RunSummary } from '#lib/api';
+  import { appHref } from '#lib/paths';
+  import { roleAtLeast } from '#lib/roles';
+  import { user } from '#lib/session';
+  import { toast } from '#lib/toast';
 
   // API calls authenticate via the session cookie (empty key -> no X-Api-Key header).
   const key = '';
@@ -76,8 +76,10 @@
       if (schema.trim()) {
         try {
           body.schema = JSON.parse(schema);
-        } catch (_parseError) {
-          throw new Error('The output schema must be valid JSON (e.g. {"type":"object"}).');
+        } catch (parseError) {
+          throw new Error('The output schema must be valid JSON (e.g. {"type":"object"}).', {
+            cause: parseError
+          });
         }
       }
       const tl = tools
@@ -115,18 +117,18 @@
         (latency, token cost, guardrail blocks).
       </p>
     </div>
-    <button onclick={load} title="Re-fetch agents and the run summary"
-      ><Icon name="reload" size={15} /> Reload</button
-    >
+    <button onclick={load} title="Re-fetch agents and the run summary">
+      <Icon name="reload" size={15} /> Reload
+    </button>
   </div>
 
   <a class="governance" href={appHref('/agents/governance')}>
     <span>
       <strong>Governed agent operations</strong>
-      <small
-        >Templates → immutable releases → repeated evaluations → independent review → exact
-        environment deployment</small
-      >
+      <small>
+        Templates → immutable releases → repeated evaluations → independent review → exact
+        environment deployment
+      </small>
     </span>
     <span aria-hidden="true">Open control plane →</span>
   </a>
@@ -136,9 +138,9 @@
       <span class="stat">Runs <b>{summary.total}</b></span>
       <span class="stat">Completed <b>{summary.completed}</b></span>
       <span class="stat fail">Failed <b>{summary.failed}</b></span>
-      <span class="stat"
-        >Tokens <b>{tokenFmt.format(summary.prompt_tokens + summary.completion_tokens)}</b></span
-      >
+      <span class="stat">
+        Tokens <b>{tokenFmt.format(summary.prompt_tokens + summary.completion_tokens)}</b>
+      </span>
       {#if summary.priced}
         <span class="stat">Cost <b>{usdFmt.format(summary.total_cost_usd)}</b></span>
       {/if}
@@ -168,9 +170,9 @@
               <td>{a.model || '—'}</td>
               <td>
                 {#if a.schema}<span class="badge">structured</span>{/if}
-                {#if a.tools && a.tools.length > 0}<span class="badge"
-                    >{a.tools.length} tool{a.tools.length === 1 ? '' : 's'}</span
-                  >{/if}
+                {#if a.tools && a.tools.length > 0}<span class="badge">
+                    {a.tools.length} tool{a.tools.length === 1 ? '' : 's'}
+                  </span>{/if}
                 {#if !a.schema && !(a.tools && a.tools.length > 0)}<span class="muted">—</span>{/if}
               </td>
               <td>{a.runs}</td>
@@ -192,51 +194,47 @@
     >
       <p class="grouphdr">Identity</p>
       <div class="row">
-        <label
-          >Name (required) <input
+        <label>
+          Name (required) <input
             bind:value={name}
             placeholder="sanctions-screener"
             aria-label="agent name"
             required
-          /></label
-        >
-        <label
-          >Provider <input
-            bind:value={provider}
-            placeholder="optional"
-            aria-label="provider"
-          /></label
-        >
+          />
+        </label>
+        <label>
+          Provider <input bind:value={provider} placeholder="optional" aria-label="provider" />
+        </label>
         <label>Model <input bind:value={model} placeholder="optional" aria-label="model" /></label>
       </div>
       <p class="grouphdr">Behavior</p>
-      <label class="field"
-        >System prompt
-        <input bind:value={system} placeholder="optional" aria-label="system prompt" /></label
-      >
-      <label class="field"
-        >Tools <input
+      <label class="field">
+        System prompt
+        <input bind:value={system} placeholder="optional" aria-label="system prompt" />
+      </label>
+      <label class="field">
+        Tools <input
           bind:value={tools}
           placeholder="comma-separated (optional)"
           aria-label="tools"
-        /></label
-      >
-      <label class="field"
-        >Output schema (optional)
+        />
+      </label>
+      <label class="field">
+        Output schema (optional)
         <textarea
           bind:value={schema}
           placeholder={'JSON Schema, e.g. {"type":"object","required":["risk"]}'}
           aria-label="output schema"
-          rows="3"
-        ></textarea></label
-      >
+          rows="3"></textarea>
+      </label>
       <div class="row">
         <button
           type="submit"
           disabled={busy || !roleAtLeast($user?.role, 'editor')}
           title={!roleAtLeast($user?.role, 'editor') ? 'Requires the editor role' : undefined}
-          >{busy ? 'Saving…' : 'Define agent'}</button
         >
+          {busy ? 'Saving…' : 'Define agent'}
+        </button>
       </div>
     </form>
   </details>

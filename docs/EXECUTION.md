@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
 # How a decision runs
 
 This explains the engine underneath intraktible: what a decision *is*, how the engine

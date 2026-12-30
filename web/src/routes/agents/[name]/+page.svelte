@@ -1,16 +1,16 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { page } from '$app/stores';
-  import Icon from '$lib/Icon.svelte';
-  import RelativeTime from '$lib/RelativeTime.svelte';
-  import Badge from '$lib/Badge.svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
-  import EmptyState from '$lib/EmptyState.svelte';
-  import CommentThread from '$lib/CommentThread.svelte';
-  import { statusTone } from '$lib/badge';
-  import { toast } from '$lib/toast';
-  import { waitForApplied } from '$lib/poll';
+  import { page } from '$app/state';
+  import Icon from '#lib/Icon.svelte';
+  import RelativeTime from '#lib/RelativeTime.svelte';
+  import Badge from '#lib/Badge.svelte';
+  import Skeleton from '#lib/Skeleton.svelte';
+  import EmptyState from '#lib/EmptyState.svelte';
+  import CommentThread from '#lib/CommentThread.svelte';
+  import { statusTone } from '#lib/badge';
+  import { toast } from '#lib/toast';
+  import { waitForApplied } from '#lib/poll';
   import {
     getAgent,
     runAgent,
@@ -30,10 +30,10 @@
     type EvalCase,
     type EvalReport,
     type RunResult
-  } from '$lib/api';
-  import { appHref } from '$lib/paths';
-  import { roleAtLeast } from '$lib/roles';
-  import { user } from '$lib/session';
+  } from '#lib/api';
+  import { appHref } from '#lib/paths';
+  import { roleAtLeast } from '#lib/roles';
+  import { user } from '#lib/session';
 
   // outputText renders a run/result's text, structured JSON, or error as a string
   // for the inline output panels and run cards.
@@ -89,7 +89,7 @@
 
   // Derive from the route param so navigating between sibling agents reloads
   // rather than showing the first agent's data.
-  const name = $derived($page.params.name ?? '');
+  const name = $derived(page.params.name ?? '');
 
   let pollTimer: ReturnType<typeof setTimeout> | undefined;
   function schedulePoll() {
@@ -433,9 +433,9 @@
   <p><a href={appHref('/agents')}>← agents</a></p>
   {#if !notFound}
     <div class="row reload-row">
-      <button onclick={() => void load()} title="Re-fetch this agent, its runs, and evals"
-        ><Icon name="reload" size={15} /> Reload</button
-      >
+      <button onclick={() => void load()} title="Re-fetch this agent, its runs, and evals">
+        <Icon name="reload" size={15} /> Reload
+      </button>
     </div>
   {/if}
   {#if agent}
@@ -478,36 +478,37 @@
           onclick={run}
           disabled={running || !runControlsValid || !roleAtLeast($user?.role, 'operator')}
           title={!roleAtLeast($user?.role, 'operator') ? 'Requires the operator role' : undefined}
-          >{running ? 'Running…' : 'Run'}</button
         >
+          {running ? 'Running…' : 'Run'}
+        </button>
       </div>
       <details class="run-controls">
         <summary>Execution and tracking</summary>
         <div class="control-grid">
-          <label
-            >Version
+          <label>
+            Version
             <input type="number" min="0" bind:value={runVersion} aria-label="agent version" />
             <small>0 = latest</small>
           </label>
           {#if asyncRun}
-            <label
-              >Timeout (ms)
+            <label>
+              Timeout (ms)
               <input type="number" min="1" max="600000" bind:value={timeoutMs} />
             </label>
-            <label
-              >Max attempts
+            <label>
+              Max attempts
               <input type="number" min="1" max="10" bind:value={maxAttempts} />
             </label>
-            <label
-              >Idempotency key
+            <label>
+              Idempotency key
               <input bind:value={idempotencyKey} maxlength="256" placeholder="application-run-42" />
             </label>
-            <label
-              >Business reference
+            <label>
+              Business reference
               <input bind:value={businessReference} maxlength="256" placeholder="application-42" />
             </label>
-            <label
-              >Correlation ID
+            <label>
+              Correlation ID
               <input bind:value={correlationId} maxlength="256" placeholder="trace-42" />
             </label>
           {/if}
@@ -530,7 +531,7 @@
             <Badge tone={statusTone(lastResult.status)}>{lastResult.status}</Badge>
             <code class="muted">{lastResult.run_id}</code>
           </div>
-          <pre class:err={lastResult.status === 'failed'}>{outputText(lastResult)}</pre>
+          <pre class={{ err: lastResult.status === 'failed' }}>{outputText(lastResult)}</pre>
         </div>
       {:else if lastRunID}
         <p class="muted">Last run: <code>{lastRunID}</code></p>
@@ -566,14 +567,14 @@
         {#each versions as v (v.version)}
           <li>
             <b>v{v.version}</b>
-            {#if v.version === agent.latest}<Badge tone="ok" title="Current published version"
-                >latest</Badge
-              >{/if}
+            {#if v.version === agent.latest}<Badge tone="ok" title="Current published version">
+                latest
+              </Badge>{/if}
             <code>{v.model || '—'}</code>
             <span class="muted">{v.system ? v.system.slice(0, 60) : ''}</span>
-            <span class="muted"
-              >· {new Date(v.published_at).toLocaleString()} · {v.etag.slice(0, 8)}</span
-            >
+            <span class="muted">
+              · {new Date(v.published_at).toLocaleString()} · {v.etag.slice(0, 8)}
+            </span>
           </li>
         {/each}
       </ul>
@@ -584,9 +585,9 @@
     <section class="actions" data-testid="evals">
       <h2>Offline eval <span class="muted">(golden cases · record-nothing)</span></h2>
       <p class="muted">
-        JSON array of cases: <code
-          >{`{name, prompt, mode: contains|equals|json_subset, expect, expect_json}`}</code
-        >
+        JSON array of cases: <code>
+          {`{name, prompt, mode: contains|equals|json_subset, expect, expect_json}`}
+        </code>
       </p>
       <textarea
         bind:value={evalText}
@@ -599,15 +600,19 @@
           onclick={saveEvals}
           disabled={evalBusy || !roleAtLeast($user?.role, 'editor')}
           title={!roleAtLeast($user?.role, 'editor') ? 'Requires the editor role' : undefined}
-          data-testid="save-evals">Save cases</button
+          data-testid="save-evals"
         >
+          Save cases
+        </button>
         <button
           class="primary"
           onclick={runEval}
           disabled={evalBusy || !roleAtLeast($user?.role, 'editor')}
           title={!roleAtLeast($user?.role, 'editor') ? 'Requires the editor role' : undefined}
-          data-testid="run-evals">{evalBusy ? 'Running…' : 'Run eval'}</button
+          data-testid="run-evals"
         >
+          {evalBusy ? 'Running…' : 'Run eval'}
+        </button>
       </div>
       {#if evalReport}
         <p data-testid="eval-summary">
@@ -615,8 +620,9 @@
           {#if evalReport.total > 0}<Badge
               tone={evalReport.failed === 0 ? 'ok' : 'warn'}
               title="Eval pass-rate"
-              >{Math.round((evalReport.passed / evalReport.total) * 100)}%</Badge
-            >{/if}
+            >
+              {Math.round((evalReport.passed / evalReport.total) * 100)}%
+            </Badge>{/if}
           {#if evalReport.failed > 0}<span class="err">({evalReport.failed} failed)</span>{/if}
         </p>
         <ul>
@@ -625,8 +631,10 @@
               <span
                 class={r.passed ? 'ok' : 'err'}
                 role="img"
-                aria-label={r.passed ? 'passed' : 'failed'}>{r.passed ? '✓' : '✗'}</span
+                aria-label={r.passed ? 'passed' : 'failed'}
               >
+                {r.passed ? '✓' : '✗'}
+              </span>
               {r.name}
               {#if !r.passed && r.detail}<span class="muted">— {r.detail}</span>{/if}
             </li>
@@ -641,7 +649,7 @@
     {#if runs.length === 0}<p class="muted">No runs.</p>{/if}
     <ul class="runs" data-testid="runs">
       {#each runs as r (r.run_id)}
-        <li class="run-card" class:failed={r.status === 'failed'}>
+        <li class={['run-card', { failed: r.status === 'failed' }]}>
           <div class="run-card-head">
             <Badge tone={statusTone(r.status)}>{r.status}</Badge>
             <span class="muted"><RelativeTime value={r.at} /></span>
@@ -700,7 +708,7 @@
               · cancellation requested{/if}
           </p>
           {#if r.prompt}<p class="run-prompt" title={r.prompt}>{truncate(r.prompt, 120)}</p>{/if}
-          <pre class:err={r.status === 'failed'}>{outputText(r)}</pre>
+          <pre class={{ err: r.status === 'failed' }}>{outputText(r)}</pre>
         </li>
       {/each}
     </ul>

@@ -15,8 +15,9 @@ import (
 
 // scriptedProvider is a content-addressed ai.Provider: every prompt the seed will
 // send has a handcrafted response (or a designated error) registered up front, so
-// seeded agent runs and AI-node resolutions record REAL provider round-trips with
-// rich, prompt-specific outputs. An unknown prompt is a hard error — the seeder
+// seeded agent runs and AI-node resolutions record real round-trips through the
+// provider interface with rich, prompt-specific outputs. No model produced them,
+// so the provider answers to ai.SimulatedProvider and marks every model name. An unknown prompt is a hard error — the seeder
 // fails fast rather than record generic filler.
 type scriptedProvider struct {
 	clk *scriptedClock
@@ -43,7 +44,7 @@ func newScriptedProvider(clk *scriptedClock) *scriptedProvider {
 	}
 }
 
-func (p *scriptedProvider) Name() string { return "anthropic" }
+func (p *scriptedProvider) Name() string { return ai.SimulatedProvider }
 
 func (p *scriptedProvider) text(prompt, out string) {
 	p.mu.Lock()
@@ -83,7 +84,7 @@ func (p *scriptedProvider) release(prompt string) {
 }
 
 // Complete serves the registered response for the prompt. Token usage is derived
-// from the prompt/output lengths so run-cost rollups have real numbers, and the
+// from the prompt/output lengths so run-cost rollups have numbers to add up, and the
 // scripted clock advances by an LLM-shaped latency so decisions and runs that
 // crossed a model carry believable durations.
 func (p *scriptedProvider) Complete(_ context.Context, req ai.Request) (ai.Response, error) {
@@ -115,9 +116,9 @@ func (p *scriptedProvider) Complete(_ context.Context, req ai.Request) (ai.Respo
 		if err != nil {
 			return ai.Response{}, fmt.Errorf("scripted provider: marshal output for %q: %w", req.Prompt, err)
 		}
-		return ai.Response{Structured: b, Model: req.Model, Usage: usage(len(b))}, nil
+		return ai.Response{Structured: b, Model: ai.SimulatedModel(req.Model), Usage: usage(len(b))}, nil
 	case hasText:
-		return ai.Response{Text: text, Model: req.Model, Usage: usage(len(text))}, nil
+		return ai.Response{Text: text, Model: ai.SimulatedModel(req.Model), Usage: usage(len(text))}, nil
 	default:
 		return ai.Response{}, fmt.Errorf("scripted provider: no scripted output for prompt %q", req.Prompt)
 	}

@@ -2,21 +2,21 @@
 <!-- Root error boundary: a 404 URL or a load() throw renders here inside the app shell
      (the +layout header stays), instead of SvelteKit's default unstyled page. -->
 <script lang="ts">
-  import { page } from '$app/stores';
-  import Icon from '$lib/Icon.svelte';
-  import { appHref } from '$lib/paths';
+  import { page } from '$app/state';
+  import Icon from '#lib/Icon.svelte';
+  import { appHref } from '#lib/paths';
 
-  const notFound = $derived($page.status === 404);
+  const notFound = $derived(page.status === 404);
 </script>
 
 <main>
-  <span class="code">{$page.status}</span>
+  <span class="code">{page.status}</span>
   <h1>
     <Icon name={notFound ? 'search' : 'alert'} size={22} />
     {notFound ? 'Page not found' : 'Something went wrong'}
   </h1>
   <p class="msg">
-    {$page.error?.message ??
+    {page.error?.message ??
       (notFound
         ? "This URL doesn't match any page in the app."
         : 'An unexpected error occurred while loading this page.')}

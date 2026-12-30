@@ -46,8 +46,10 @@
     class="hint-btn"
     aria-expanded={open}
     aria-label="About {label}"
-    onclick={toggle}>i</button
+    onclick={toggle}
   >
+    i
+  </button>
   {#if open}
     <div bind:this={pop} class="hint-pop" role="note" tabindex="-1">
       <strong>{label}</strong>

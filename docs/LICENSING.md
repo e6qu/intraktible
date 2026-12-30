@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
 # Licensing & Dependency-Compliance Policy
 
 ## Project license
@@ -9,8 +11,13 @@ later version). Full text: [`../LICENSE`](../LICENSE).
   - Go: `// SPDX-License-Identifier: AGPL-3.0-or-later`
   - Svelte/TS: `<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->` / `// SPDX-License-Identifier: AGPL-3.0-or-later`
 - Because intraktible is a **network service**, the AGPL §13 "remote interaction" clause applies: a
-  hosted instance must offer its (modified) source to users. We will expose a source/offer link in
-  the UI and an `/about`/`/source` endpoint.
+  hosted instance must offer its (modified) source to users. The application carries that offer:
+  `GET /source` (public, like `/version`) reports the license, the repository, the commit the
+  build was made from, and where to get the source, and the footer of every page — the sign-in
+  page included — links there. An unmodified build points at its own commit in the upstream
+  repository. **An operator who runs a modified build sets `INTRAKTIBLE_SOURCE_URL`** to where
+  that build's source is published; the upstream repository does not hold their changes. A
+  build made with uncommitted changes reports `"modified": true`.
 
 ## Hard rule: dependencies must be AGPL-compatible
 A dependency may only be used if its license permits inclusion in an AGPL-3.0-or-later work
@@ -18,7 +25,7 @@ A dependency may only be used if its license permits inclusion in an AGPL-3.0-or
 
 ### ✅ Allowed (compatible) licenses
 Public-domain-equivalent and permissive: **MIT, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, Unlicense,
-Zlib, Apache-2.0, PostgreSQL, MPL-2.0**. Copyleft compatible: **LGPL-2.1-or-later, LGPL-3.0,
+Zlib, BlueOak-1.0.0, Apache-2.0, PostgreSQL, MPL-2.0**. Copyleft compatible: **LGPL-2.1-or-later, LGPL-3.0,
 GPL-2.0-or-later, GPL-3.0-or-later, AGPL-3.0-(or-later)**.
 
 ### ❌ Disallowed (incompatible or non-free)
@@ -37,40 +44,52 @@ Tools that are **not linked into or distributed with** the binary (linters, gene
 constrain our distributable license. (e.g. `golangci-lint` is GPL-3.0-or-later — fine to *use*, and
 GPL-3.0 is AGPL-compatible regardless.)
 
-## Vetted dependencies (initial)
-| Dependency | Role | License | OK |
-|---|---|---|---|
-| dgraph-io/badger | embedded event log/KV | Apache-2.0 | ✅ |
-| google/cel-go | rule/condition eval | Apache-2.0 | ✅ |
-| expr-lang/expr | expression eval | MIT | ✅ |
-| google/starlark-go | Code node (sandbox) | BSD-3-Clause | ✅ |
-| jackc/pgx | Postgres driver | MIT | ✅ |
-| modernc.org/sqlite | pure-Go SQLite | BSD-3-Clause | ✅ |
-| go-chi/chi (or std net/http) | routing | MIT (BSD for stdlib) | ✅ |
-| golang.org/x/tools (deadcode), x/vuln (govulncheck) | tooling | BSD-3-Clause | ✅ |
-| mibk/dupl | copy-paste detection (Go) | MIT | ✅ |
-| jscpd | copy-paste detection (web) | MIT | ✅ |
-| go.opentelemetry.io/otel | telemetry | Apache-2.0 | ✅ |
-| google/go-licenses | license CI check | Apache-2.0 | ✅ |
-| Svelte / SvelteKit | frontend | MIT | ✅ |
-| @xyflow/svelte (Svelte Flow) | flow builder | MIT | ✅ |
-| Vite / Vitest | build/test | MIT | ✅ |
-| Playwright | e2e test | Apache-2.0 | ✅ |
-| golangci-lint | linter (dev-only) | GPL-3.0-or-later | ✅ (dev tool) |
+One dev-only tool is under a license the list above disallows for dependencies: the
+**Terraform CLI** (BUSL-1.1) that the `terraform` CI job uses to validate
+`deploy/terraform/`. It is run, not linked or distributed. OpenTofu (MPL-2.0) would remove
+the exception and has not been evaluated against the module's tests.
 
-_AI provider SDKs (Anthropic/OpenAI/Google/Ollama) and an optional ONNX runtime are added behind the
-pluggable interfaces; each must be license-checked at add time (all currently MIT/Apache-2.0)._
+## Direct dependencies
 
-## Enforcement (CI)
-- **Go:** `go-licenses check ./...` against the allowlist; fail the build on any disallowed/unknown
-  license. Generate `THIRD_PARTY_NOTICES.md` via `go-licenses report`.
-  - **Manually vetted exception:** `modernc.org/mathutil` (a transitive dep of the pure-Go SQLite
-    driver) is `--ignore`d in the `licenses` make target. Its `LICENSE` is plainly **BSD-3-Clause**
-    (three clauses + the standard disclaimer) but go-licenses' classifier cannot match its
-    Go-project wording, so it reports "Unknown". Every other modernc / SQLite dependency
-    (`sqlite`, `libc`, `memory`, `bigfft`, `uuid`, `go-humanize`, `go-isatty`, `go-strftime`)
-    classifies cleanly as BSD-3-Clause / MIT.
-- **Web:** `license-checker`/`jscpd`'s allowlist (or `npx license-checker --onlyAllow "MIT;BSD-2-Clause;BSD-3-Clause;ISC;Apache-2.0;0BSD;MPL-2.0"`).
-- A short **`ADDING-A-DEPENDENCY` checklist** in CONTRIBUTING: confirm SPDX license ∈ allowlist,
-  record it, regenerate notices.
-- Adding a dependency on the denylist is a **build failure**, not a warning.
+The CI gate, not this table, is authoritative; the table records what each dependency is for.
+
+| Dependency | Role | License |
+|---|---|---|
+| expr-lang/expr | expressions | MIT |
+| go.starlark.net | Code node sandbox | BSD-3-Clause |
+| jackc/pgx | Postgres driver | MIT |
+| modernc.org/sqlite | pure-Go SQLite (no CGO) | BSD-3-Clause |
+| nats-io/nats.go · nats-server (tests) | NATS JetStream event log | Apache-2.0 |
+| coreos/go-oidc · golang.org/x/oauth2 | OIDC login, OAuth2 client credentials | Apache-2.0 · BSD-3-Clause |
+| crewjam/saml · russellhaering/goxmldsig · beevik/etree | SAML service provider | BSD-2-Clause · Apache-2.0 · BSD-2-Clause |
+| aws-sdk-go-v2 (config, kms) | AWS KMS | Apache-2.0 |
+| cloud.google.com/go/kms · googleapis/gax-go · google.golang.org/protobuf | GCP Cloud KMS | Apache-2.0 · BSD-3-Clause · BSD-3-Clause |
+| go.opentelemetry.io/otel (+ exporters, sdk) | tracing | Apache-2.0 |
+| prometheus/client_golang | metrics | Apache-2.0 |
+| coder/websocket | agent run streaming | ISC |
+| golang.org/x/time | rate limiting | BSD-3-Clause |
+| @xyflow/svelte | flow canvas (the only runtime web dependency) | MIT |
+| Svelte · SvelteKit · Vite · Vitest · Playwright · marked · ESLint · Prettier | web build and test (dev-only) | MIT · Apache-2.0 (Playwright) |
+| golangci-lint · gosec · deadcode · dupl · govulncheck · go-licenses | Go tooling (dev-only), pinned in the `Makefile` | GPL-3.0-or-later (golangci-lint) · Apache-2.0 · BSD-3-Clause · MIT |
+
+The AI provider is reached over HTTP with no vendor SDK.
+
+## Enforcement
+
+- **Go:** `make licenses` runs `go-licenses check` (pinned in the `Makefile`) against the
+  allowlist and fails on any disallowed or unknown license. It runs in `make ci`, the CI
+  `go` job, and the pre-push hook.
+  - **Manually vetted exception:** `modernc.org/mathutil` (a transitive dependency of the pure-Go
+    SQLite driver) is `--ignore`d. Its `LICENSE` is plainly **BSD-3-Clause**, but the classifier
+    cannot match its wording and reports "Unknown". Every other modernc / SQLite dependency
+    classifies cleanly as BSD-3-Clause or MIT.
+- **Web:** the same `make licenses` runs `cmd/npmlicenses` over `web/package-lock.json`.
+  Every installed package, development tools included, must declare an SPDX expression that
+  the allowlist (`NPM_ALLOWED_LICENSES` in the `Makefile`) satisfies: `A OR B` needs one side
+  allowed, `A AND B` both. A package with no license or an unreadable one fails. The check
+  reads what each package declares, not its license text.
+- **Age:** a dependency is also refused until it has been public for 72 hours
+  (`make cooldown`; [CONVENTIONS.md](CONVENTIONS.md#dependency-cooldown)).
+- **Adding a dependency:** announce it first — what it is for, who owns it, its license and security
+  posture, and the in-repo alternative (see [AGENTS.md](../AGENTS.md)). Confirm its SPDX license is on
+  the allowlist and add it to the table above.

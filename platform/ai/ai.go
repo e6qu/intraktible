@@ -134,6 +134,25 @@ func (r *Registry) Get(name string) (Provider, error) {
 	return p, nil
 }
 
+// SimulatedProvider is the provider name the demo records. Nothing behind it
+// is a model: the seeded history is scripted and the browser demo synthesizes
+// its replies, so neither may answer to a real vendor's name.
+const SimulatedProvider = "simulated"
+
+const simulatedModelPrefix = "simulated-"
+
+// SimulatedModel marks a model name as simulated, so every record that carries
+// it says so on its own. A name that is already marked is returned unchanged.
+func SimulatedModel(model string) string {
+	if model == "" {
+		return simulatedModelPrefix + "llm"
+	}
+	if strings.HasPrefix(model, simulatedModelPrefix) {
+		return model
+	}
+	return simulatedModelPrefix + model
+}
+
 // Stub is a deterministic provider for development and tests.
 type Stub struct{}
 

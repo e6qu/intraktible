@@ -51,9 +51,8 @@ describe('modeling API contract', () => {
       expect.objectContaining({ method: 'POST' })
     );
 
-    const read = vi.fn(
-      async (_input: RequestInfo | URL, _init?: RequestInit): Promise<Response> =>
-        response({ ref, versions: [] })
+    const read = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit): Promise<Response> =>
+      response({ ref, versions: [] })
     );
     await getSourceSchema('key', ref, read);
     expect(read.mock.calls[0][0]).toBe(
@@ -113,8 +112,8 @@ describe('modeling API contract', () => {
   });
 
   it('normalizes omitted lists and exposes every immutable detail read', async () => {
-    const empty = vi.fn(
-      async (_input: RequestInfo | URL, _init?: RequestInit): Promise<Response> => response({})
+    const empty = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit): Promise<Response> =>
+      response({})
     );
     await expect(listModelingJobs('key', empty)).resolves.toEqual([]);
     await expect(listModelArtifacts('key', empty)).resolves.toEqual([]);

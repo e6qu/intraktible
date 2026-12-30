@@ -23,3 +23,17 @@ test('sends a signed-out visitor to sign in rather than showing an account', asy
   await expect(page.getByRole('heading', { name: /Signed in as/i })).toHaveCount(0);
   await expect(page.getByText(/Exchange an API key for a session/i)).toBeVisible();
 });
+
+// Every page carries the license's source offer, read from the backend's /source.
+test('the footer offers the source of the running backend', async ({ page }) => {
+  await page.context().request.post('/v1/login', { data: { api_key: KEY } });
+  const offer = (await (await page.context().request.get('/source')).json()) as {
+    source_url: string;
+  };
+
+  await page.goto('/me');
+  const link = page.getByTestId('source-offer');
+  await expect(link).toHaveAttribute('href', offer.source_url);
+  await expect(link).toContainText('Source code (AGPL-3.0-or-later)');
+  await expect(page.getByTestId('source-offer-error')).toHaveCount(0);
+});

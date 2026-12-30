@@ -57,16 +57,14 @@ type sessionSnapshot struct {
 }
 
 // workspaceProvider serves the seeded workspace's provider name with the
-// page-backed completion hook. The seed's agents were authored against the
-// "anthropic" provider (cmd/intraktible-seed registers its scripted provider
-// under that name so the recorded history reads authentically), and an agent
-// version pins its provider by name — so the browser shell must answer to the
-// same name, exactly as a native operator points INTRAKTIBLE_AI_PROVIDER=
-// "anthropic" at a compatible endpoint. Embedding keeps JSProvider's Stream,
-// so guarded streaming stays intact.
+// page-backed completion hook. An agent version pins its provider by name, and
+// the seed's agents pin ai.SimulatedProvider (cmd/intraktible-seed registers its
+// scripted provider under it), so the browser shell answers to the same name.
+// Its replies are synthesized by the page, not by a model. Embedding keeps
+// JSProvider's Stream, so guarded streaming stays intact.
 type workspaceProvider struct{ ai.JSProvider }
 
-func (workspaceProvider) Name() string { return "anthropic" }
+func (workspaceProvider) Name() string { return ai.SimulatedProvider }
 
 func main() {
 	h := &host{}

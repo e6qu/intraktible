@@ -33,8 +33,10 @@ type FeatureGovernanceView struct {
 	Cardinality         int                               `json:"cardinality"`
 	StorageBytes        int64                             `json:"storage_bytes"`
 	ComputeUnits        int64                             `json:"compute_units"`
-	EstimatedCostUSD    float64                           `json:"estimated_cost_usd"`
-	DownstreamConsumers []string                          `json:"downstream_consumers"`
+	// EstimatedCostUSD is the compute units at the operator's configured price,
+	// and absent when no price is configured: an unpriced cost is not zero.
+	EstimatedCostUSD    *float64 `json:"estimated_cost_usd,omitempty"`
+	DownstreamConsumers []string `json:"downstream_consumers"`
 }
 
 func (s *Service) listGovernedFeatures(w http.ResponseWriter, r *http.Request) {
@@ -122,8 +124,8 @@ func (s *Service) governedFeatures(
 				view.LastJobID, view.LastJobUpdatedAt = job.JobID, &updatedAt
 				view.Materialization = job.State
 				view.LastError = job.Error
-				view.ComputeUnits, view.EstimatedCostUSD =
-					job.ComputeUnits, job.EstimatedCostUSD
+				view.ComputeUnits = job.ComputeUnits
+				view.EstimatedCostUSD = s.computeCost(job.ComputeUnits)
 			}
 		}
 		for _, dataset := range datasets {

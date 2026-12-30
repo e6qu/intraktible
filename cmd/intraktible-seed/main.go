@@ -266,6 +266,13 @@ func verifySeed(events []eventlog.Envelope, operationalState demoOperationalStat
 		srv.Close()
 	}()
 	assertRunningRun(events)
+	unlabelled, err := unlabelledAI(events)
+	if err != nil {
+		fatalf("round trip: %v", err)
+	}
+	if len(unlabelled) > 0 {
+		fatalf("round trip: %d seeded AI record(s) are not labelled simulated, first: %s", len(unlabelled), unlabelled[0])
+	}
 	counts := spotCheck(srv)
 	fmt.Printf("round trip OK: %s\n", counts)
 }

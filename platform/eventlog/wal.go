@@ -8,6 +8,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/rand"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -487,12 +488,16 @@ func readSealed(s *segMeta, fromSeq uint64) ([]Envelope, error) {
 			return nil, fmt.Errorf("eventlog: open archive %q: %w", s.path, err)
 		}
 		defer func() { _ = f.Close() }()
+		declared, err := archiveLen(f)
+		if err != nil {
+			return nil, fmt.Errorf("eventlog: size archive %q: %w", s.path, err)
+		}
 		zr, err := gzip.NewReader(f)
 		if err != nil {
 			return nil, fmt.Errorf("eventlog: open gzip %q: %w", s.path, err)
 		}
 		defer func() { _ = zr.Close() }()
-		buf, err := io.ReadAll(zr)
+		buf, err := readArchive(zr, declared)
 		if err != nil {
 			return nil, fmt.Errorf("eventlog: read archive %q: %w", s.path, err)
 		}
@@ -516,6 +521,44 @@ func readSealed(s *segMeta, fromSeq uint64) ([]Envelope, error) {
 		return nil, fmt.Errorf("eventlog: read sealed %q from seq %d (%d/%d): %w", s.path, fromSeq, nRead, len(buf), err)
 	}
 	return decodeRecords(buf, fromSeq)
+}
+
+// archiveLen returns the uncompressed length a gzip file's trailer declares: the last
+// four bytes hold it, little-endian, modulo 2^32 (RFC 1952).
+func archiveLen(f *os.File) (int64, error) {
+	info, err := f.Stat()
+	if err != nil {
+		return 0, err
+	}
+	const trailer = 4
+	if info.Size() < trailer {
+		return 0, fmt.Errorf("%d bytes is too short to be a gzip file", info.Size())
+	}
+	var tail [trailer]byte
+	if _, err := f.ReadAt(tail[:], info.Size()-trailer); err != nil {
+		return 0, err
+	}
+	return int64(binary.LittleEndian.Uint32(tail[:])), nil
+}
+
+// readArchive decompresses exactly the declared number of bytes and then requires the
+// stream to end, which is also where gzip verifies its checksum. Memory is bounded by
+// what the file itself declares, never by how far its contents happen to expand: an
+// archive that holds more (a segment of 4 GiB or over, or a file this log did not
+// write) is refused.
+func readArchive(zr io.Reader, declared int64) ([]byte, error) {
+	buf := make([]byte, declared)
+	if _, err := io.ReadFull(zr, buf); err != nil {
+		return nil, fmt.Errorf("fewer than the %d bytes its trailer declares: %w", declared, err)
+	}
+	var extra [1]byte
+	switch n, err := zr.Read(extra[:]); {
+	case n != 0:
+		return nil, fmt.Errorf("more than the %d bytes its trailer declares", declared)
+	case !errors.Is(err, io.EOF):
+		return nil, fmt.Errorf("after %d bytes: %w", declared, err)
+	}
+	return buf, nil
 }
 
 // decodeRecords splits a newline-delimited buffer into envelopes, assigning seq from

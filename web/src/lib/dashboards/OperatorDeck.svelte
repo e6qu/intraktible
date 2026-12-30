@@ -3,11 +3,11 @@
      throughput, queue health, SLA risk, maker-checker approvals, agent runs.
      Big readable numbers, status colour, comfortable spacing. -->
 <script lang="ts">
-  import Icon from '$lib/Icon.svelte';
-  import { decisionStats, deployStats, pct, compact, type DashboardData } from '$lib/dashboard';
-  import { appHref } from '$lib/paths';
-  import { user } from '$lib/session';
-  import { roleAtLeast } from '$lib/roles';
+  import Icon from '#lib/Icon.svelte';
+  import { decisionStats, deployStats, pct, compact, type DashboardData } from '#lib/dashboard';
+  import { appHref } from '#lib/paths';
+  import { user } from '#lib/session';
+  import { roleAtLeast } from '#lib/roles';
 
   let { data }: { data: DashboardData } = $props();
 
@@ -37,9 +37,9 @@
   {#if dep.pending > 0}
     <a class="callout" href={appHref('/engine')}>
       <Icon name="shield" size={18} />
-      <span
-        ><b>{dep.pending}</b> production deploy{dep.pending === 1 ? '' : 's'} awaiting four-eyes approval</span
-      >
+      <span>
+        <b>{dep.pending}</b> production deploy{dep.pending === 1 ? '' : 's'} awaiting four-eyes approval
+      </span>
       <span class="go">Review →</span>
     </a>
   {/if}
@@ -48,23 +48,23 @@
     <a class="kpi" href={appHref('/decisions')}>
       <span class="kpi-label">Decisions</span>
       <span class="kpi-num">{compact(ds.total)}</span>
-      <span class="kpi-foot {ds.failed ? 'warn' : 'ok'}"
-        >{ds.total ? pct(ds.completionRate) + ' success' : 'no runs yet'} · {ds.failed} failed</span
-      >
+      <span class="kpi-foot {ds.failed ? 'warn' : 'ok'}">
+        {ds.total ? pct(ds.completionRate) + ' success' : 'no runs yet'} · {ds.failed} failed
+      </span>
     </a>
     <a class="kpi" href={appHref('/cases')}>
       <span class="kpi-label">Cases in review</span>
       <span class="kpi-num">{needsReview}</span>
-      <span class="kpi-foot {c.overdue ? 'danger' : 'muted'}"
-        >{c.overdue} overdue · {c.unassigned} unassigned</span
-      >
+      <span class="kpi-foot {c.overdue ? 'danger' : 'muted'}">
+        {c.overdue} overdue · {c.unassigned} unassigned
+      </span>
     </a>
     <a class="kpi" href={appHref('/agents')}>
       <span class="kpi-label">Agent runs</span>
       <span class="kpi-num">{compact(r.total)}</span>
-      <span class="kpi-foot {r.failed ? 'warn' : 'ok'}"
-        >{r.total ? pct(runSuccess) + ' success' : 'no runs yet'} · {r.failed} failed</span
-      >
+      <span class="kpi-foot {r.failed ? 'warn' : 'ok'}">
+        {r.total ? pct(runSuccess) + ' success' : 'no runs yet'} · {r.failed} failed
+      </span>
     </a>
     <a class="kpi" href={appHref('/engine')}>
       <span class="kpi-label">Live flows</span>
@@ -116,9 +116,9 @@
         </div>
       </dl>
       {#if roleAtLeast($user?.role, 'admin')}
-        <a class="audit-link" href={appHref('/audit')}
-          ><Icon name="shield" size={14} /> Open the audit log</a
-        >
+        <a class="audit-link" href={appHref('/audit')}>
+          <Icon name="shield" size={14} /> Open the audit log
+        </a>
       {/if}
     </section>
   </div>

@@ -91,6 +91,7 @@ var publicBrowserPrefixes = []string{
 	"/healthz",
 	"/readyz",
 	"/version",
+	"/source",
 	"/metrics",
 	"/openapi.json",
 	"/docs",

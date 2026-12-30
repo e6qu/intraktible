@@ -5,9 +5,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
-  import Icon from '$lib/Icon.svelte';
-  import { getStats, sayHello } from '$lib/api';
-  import { appHref } from '$lib/paths';
+  import Icon from '#lib/Icon.svelte';
+  import { getStats, sayHello } from '#lib/api';
+  import { appHref } from '#lib/paths';
 
   // This is the Phase-0 backbone showcase — kept for the interactive demo, not part
   // of the product. A real (non-demo) build redirects to the dashboard so it never

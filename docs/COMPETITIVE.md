@@ -30,8 +30,8 @@ applicable (different category). Competitor marks reflect vendor claims (see cav
 | Visual flow builder | ✅ 14 node types | ✅ | ✅ Workflows + Journeys | ❌ (lives in the LOS) |
 | Code node | 🟡 Starlark (not Python) | ✅ Python (+ AI-generated) | 🟡 no-code focus | — |
 | DMN-style decision tables | ✅ 5 hit policies + aggregation | ✅ | 🟡 matrix / rules | ❌ |
-| AI / agentic | ✅ governed releases/evals/deployments + cited case assists | ✅ Copilot + Agent workbench | ✅ fraud-signal ML + AI agent | 🟡 genAI analytics (LuLu) |
-| Data-connector marketplace | 🟡 ~9 types (bureau/sanctions/plaid/sql) | ✅ ~200 claimed | ✅ ~270 claimed (KYC/KYB/AML) | — |
+| AI / agentic | 🟡 governed releases/evals/deployments + cited case assists; flow AI nodes still use the older ungoverned registry | ✅ Copilot + Agent workbench | ✅ fraud-signal ML + AI agent | 🟡 genAI analytics (LuLu) |
+| Data-connector marketplace | 🟡 ~9 generic types (bureau-shaped/sanctions/plaid/sql); none run against a live vendor | ✅ ~200 claimed | ✅ ~270 claimed (KYC/KYB/AML) | — |
 | Model hosting (serve) | ✅ logistic/GBM/expr/external | ✅ Python endpoints | 🟡 import custom | ✅ (core product) |
 | Model training in-platform | 🟡 logistic only | ❌ | ❌ | ✅ GBM/NN/ensembles (core product) |
 | Explainability / adverse-action codes | ✅ reasons + retained ECOA/FCRA notices | 🟡 "white-box" claim; fair-lending via FairPlay | 🟡 audit trail | ✅ GIG method, FCRA/ECOA reason codes |

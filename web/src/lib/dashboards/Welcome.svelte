@@ -2,8 +2,8 @@
 <!-- Signed-out landing. No tenant data is readable yet, so this is the narrative
      entry point: what the platform is, the four surfaces, and a sign-in CTA. -->
 <script lang="ts">
-  import Icon from '$lib/Icon.svelte';
-  import { appHref } from '$lib/paths';
+  import Icon from '#lib/Icon.svelte';
+  import { appHref } from '#lib/paths';
 
   // A signed-out visitor can't read any of these surfaces (they'd 401), so every card
   // routes to sign-in rather than dead-ending on a protected route. The icon/title/desc

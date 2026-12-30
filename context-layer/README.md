@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
 # Context Layer
 
 A component of **intraktible** (see [../PLAN.md](../PLAN.md) §4.3). New here? Start at [../AGENTS.md](../AGENTS.md).
@@ -13,9 +15,7 @@ connectors/  # the Connect interface + reference connectors + def/fetch read mod
 service/     # HTTP handlers + wiring (imperative shell)
 ```
 
-Status: **done (Phase 3).**
-
-Done — custom entities + events + feature engine + connectors (command→event→projection→API, durable & replayable):
+Entities, events, the feature engine, and connectors:
 - **Entities** are dynamic-JSONB records keyed by `(entity_type, entity_id)`. Recording the same
   entity again **patches** it: top-level attribute keys merge (latest wins, others retained) via the
   pure `domain.MergeAttributes`. Non-object attributes are rejected loudly.

@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
-  import Icon from '$lib/Icon.svelte';
-  import { appHref } from '$lib/paths';
-  import { user, signOut } from '$lib/session';
-  import { toast } from '$lib/toast';
+  import Icon from '#lib/Icon.svelte';
+  import { appHref } from '#lib/paths';
+  import { user, signOut } from '#lib/session';
+  import { toast } from '#lib/toast';
 
   let busy = $state(false);
 

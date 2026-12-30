@@ -25,8 +25,8 @@ credential with `INTRAKTIBLE_BOOTSTRAP_API_KEY` (a real secret, ≥16 chars) or 
 | Concern          | Dev default                              | Production                                                                                         |
 | ---------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | Projection store | in-memory (rebuilt from the log at boot) | `--store=sqlite` (single node) or `--store=postgres` (`INTRAKTIBLE_POSTGRES_DSN`) for shared/large |
-| Event log        | file WAL                                 | `--log=sqlite` (cross-process) — the system of record; back it up                                  |
-| Modules          | `--modules=all`                          | split per service with a shared `--log`/`--store` volume                                           |
+| Event log        | file WAL                                 | `--log=postgres` (or `nats`) for more than one replica; `--log=sqlite` on one host. Back it up     |
+| Process roles    | `all`                                    | separate `api`, `worker`, and `scheduler` processes (see [DEPLOY.md](./DEPLOY.md))                 |
 
 A durable store **resumes from a checkpoint** at boot (no full rebuild); the in-memory
 store always full-rebuilds from the log.
@@ -93,7 +93,7 @@ store always full-rebuilds from the log.
   window (default: all-time cumulative).
 - Production process ownership: API replicas use `--process-role=api`, a
   horizontally scalable worker pool uses `--process-role=worker`, and the
-  singleton timed-sweep process uses `--process-role=scheduler`. A local
+  timed sweeps run in `--process-role=scheduler` replicas, one of which leads at a time. A local
   monolith uses `all`. Workers scan interrupted decisions on
   `INTRAKTIBLE_DECISION_RECOVERY_INTERVAL` (positive duration, default `5s`) and
   own asynchronous agent attempts through durable leases.

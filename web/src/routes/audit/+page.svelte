@@ -1,20 +1,19 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import { goto, afterNavigate } from '$app/navigation';
-  import { page } from '$app/stores';
-  import { get } from 'svelte/store';
-  import Icon from '$lib/Icon.svelte';
-  import RelativeTime from '$lib/RelativeTime.svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
-  import EmptyState from '$lib/EmptyState.svelte';
-  import Badge from '$lib/Badge.svelte';
-  import { lifecycleTone } from '$lib/badge';
+  import { page } from '$app/state';
+  import Icon from '#lib/Icon.svelte';
+  import RelativeTime from '#lib/RelativeTime.svelte';
+  import Skeleton from '#lib/Skeleton.svelte';
+  import EmptyState from '#lib/EmptyState.svelte';
+  import Badge from '#lib/Badge.svelte';
+  import { lifecycleTone } from '#lib/badge';
   import { onMount } from 'svelte';
-  import { toast } from '$lib/toast';
-  import { appHref } from '$lib/paths';
-  import { withOffset } from '$lib/paging';
-  import { user } from '$lib/session';
-  import { roleAtLeast } from '$lib/roles';
+  import { toast } from '#lib/toast';
+  import { appHref } from '#lib/paths';
+  import { withOffset } from '#lib/paging';
+  import { user } from '#lib/session';
+  import { roleAtLeast } from '#lib/roles';
   import {
     listAuditPage,
     auditCsvText,
@@ -30,7 +29,7 @@
     type ManagedApiKey,
     type Role,
     type Scope
-  } from '$lib/api';
+  } from '#lib/api';
 
   // API calls authenticate via the session cookie (empty key → no X-Api-Key).
   const key = '';
@@ -117,14 +116,14 @@
     if (!hideNodeSteps) p.set('hide_node_steps', '0');
     if (offset) p.set('offset', String(offset));
     const qs = p.toString();
-    goto(qs ? `?${qs}` : $page.url.pathname, { keepFocus: true, noScroll: true });
+    goto(qs ? `?${qs}` : page.url.pathname, { reset: false });
   }
   function pageBy(delta: number) {
     offset = Math.max(0, offset + delta * PAGE);
     // Page within the applied (URL) filter: rewrite only the offset param, so
     // draft filter edits stay un-applied until Apply is pressed.
-    const qs = withOffset(get(page).url.searchParams, offset);
-    goto(qs ? `?${qs}` : get(page).url.pathname, { keepFocus: true, noScroll: true });
+    const qs = withOffset(page.url.searchParams, offset);
+    goto(qs ? `?${qs}` : page.url.pathname, { reset: false });
   }
 
   // A generation token so overlapping loads (afterNavigate + Apply + paging) can't
@@ -308,7 +307,7 @@
   onMount(loadKeys);
 
   function hydrateFromURL(): void {
-    const sp = get(page).url.searchParams;
+    const sp = page.url.searchParams;
     fStream = sp.get('stream') ?? '';
     fActor = sp.get('actor') ?? '';
     fType = sp.get('type') ?? '';
@@ -360,10 +359,10 @@
 
   {#if roleAtLeast($user?.role, 'admin')}
     <details class="masking" data-testid="masking-config">
-      <summary
-        ><Icon name="shield" size={14} /> PII masking
-        <span class="muted">— field-level redaction</span></summary
-      >
+      <summary>
+        <Icon name="shield" size={14} /> PII masking
+        <span class="muted">— field-level redaction</span>
+      </summary>
       <p class="muted">
         Comma- or space-separated field names (case-insensitive). Their values are redacted in
         decision input/output and exports at the read boundary — the raw event log is untouched.
@@ -391,10 +390,10 @@
     </details>
 
     <details class="tokens" data-testid="api-keys-config">
-      <summary
-        ><Icon name="shield" size={14} /> API tokens
-        <span class="muted">— durable keys for the decide/data APIs</span></summary
-      >
+      <summary>
+        <Icon name="shield" size={14} /> API tokens
+        <span class="muted">— durable keys for the decide/data APIs</span>
+      </summary>
       <p class="muted">
         Each token is generated once and stored hashed — the secret below is shown a single time.
         Scope and role bound what the token can do; revoke takes effect immediately.
@@ -439,8 +438,10 @@
               newSecret = '';
               secretNote = '';
             }}
-            aria-label="dismiss secret">Done</button
+            aria-label="dismiss secret"
           >
+            Done
+          </button>
           {#if secretNote}<p class="muted note secret-note">{secretNote}</p>{/if}
         </div>
       {/if}
@@ -448,8 +449,9 @@
         <div class="table-wrap">
           <table class="token-table">
             <thead>
-              <tr><th>Name</th><th>Actor</th><th>Role</th><th>Scope</th><th>Status</th><th></th></tr
-              >
+              <tr>
+                <th>Name</th><th>Actor</th><th>Role</th><th>Scope</th><th>Status</th><th></th>
+              </tr>
             </thead>
             <tbody>
               {#each keys as k (k.id)}
@@ -463,19 +465,25 @@
                     <div class="row-actions">
                       <a
                         class="audit-link"
-                        href={appHref(`/audit?resource=${encodeURIComponent(k.id)}`)}>Audit</a
+                        href={appHref(`/audit?resource=${encodeURIComponent(k.id)}`)}
                       >
+                        Audit
+                      </a>
                       {#if keyStatus(k) === 'active'}
                         <button
                           class="rotate"
                           onclick={() => rotateKey(k.id)}
-                          disabled={mutating !== null}>Rotate</button
+                          disabled={mutating !== null}
                         >
+                          Rotate
+                        </button>
                         <button
                           class="revoke"
                           onclick={() => revokeKey(k.id)}
-                          disabled={mutating !== null}>Revoke</button
+                          disabled={mutating !== null}
                         >
+                          Revoke
+                        </button>
                       {/if}
                     </div>
                   </td>
@@ -504,12 +512,12 @@
       aria-label="resource filter"
       size="16"
     />
-    <label class="from"
-      >from <input type="datetime-local" bind:value={fSince} aria-label="from time" /></label
-    >
-    <label class="to"
-      >to <input type="datetime-local" bind:value={fUntil} aria-label="to time" /></label
-    >
+    <label class="from">
+      from <input type="datetime-local" bind:value={fSince} aria-label="from time" />
+    </label>
+    <label class="to">
+      to <input type="datetime-local" bind:value={fUntil} aria-label="to time" />
+    </label>
     <label class="hide-nodes">
       <input type="checkbox" bind:checked={hideNodeSteps} aria-label="hide node steps" />
       Hide node steps
@@ -540,9 +548,9 @@
         <tbody>
           {#each list as e (e.seq)}
             <tr>
-              <td class="muted" title={new Date(e.time).toLocaleString()}
-                ><RelativeTime value={e.time} /></td
-              >
+              <td class="muted" title={new Date(e.time).toLocaleString()}>
+                <RelativeTime value={e.time} />
+              </td>
               <td>{e.actor}</td>
               <td><span class="badge">{e.stream}</span></td>
               <td>{e.type}</td>

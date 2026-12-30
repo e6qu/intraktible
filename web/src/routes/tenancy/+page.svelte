@@ -4,10 +4,10 @@
      /v1/platform/orgs + /v1/orgs APIs. An org's first admin secret is revealed once. -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import EmptyState from '$lib/EmptyState.svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
-  import Badge from '$lib/Badge.svelte';
-  import CodeSnippet from '$lib/CodeSnippet.svelte';
+  import EmptyState from '#lib/EmptyState.svelte';
+  import Skeleton from '#lib/Skeleton.svelte';
+  import Badge from '#lib/Badge.svelte';
+  import CodeSnippet from '#lib/CodeSnippet.svelte';
   import {
     listOrganizations,
     createOrganization,
@@ -22,7 +22,7 @@
     type TenancyOrganization,
     type TenancyWorkspace,
     type TenancyMembership
-  } from '$lib/api';
+  } from '#lib/api';
 
   const key = '';
 
@@ -268,7 +268,7 @@
         {:else}
           <ul class="cards">
             {#each orgs as org (org.key)}
-              <li class="card" class:on={selectedOrg === org.key}>
+              <li class={['card', { on: selectedOrg === org.key }]}>
                 <button
                   class="card-head"
                   onclick={() => {
@@ -288,19 +288,25 @@
                   <button
                     class="text-btn"
                     disabled={busy === `org-suspend-${org.key}`}
-                    onclick={() => void orgLifecycle(org.key, 'suspend')}>Suspend</button
+                    onclick={() => void orgLifecycle(org.key, 'suspend')}
                   >
+                    Suspend
+                  </button>
                   <button
                     class="text-btn danger-btn"
                     disabled={busy === `org-delete-${org.key}`}
-                    onclick={() => void orgLifecycle(org.key, 'delete')}>Delete</button
+                    onclick={() => void orgLifecycle(org.key, 'delete')}
                   >
+                    Delete
+                  </button>
                 {:else if org.status === 'suspended'}
                   <button
                     class="text-btn"
                     disabled={busy === `org-resume-${org.key}`}
-                    onclick={() => void orgLifecycle(org.key, 'resume')}>Resume</button
+                    onclick={() => void orgLifecycle(org.key, 'resume')}
                   >
+                    Resume
+                  </button>
                 {/if}
               </li>
             {/each}
@@ -343,7 +349,7 @@
         {:else}
           <ul class="cards">
             {#each workspaces as ws (ws.key)}
-              <li class="card" class:on={selectedWorkspace === ws.key}>
+              <li class={['card', { on: selectedWorkspace === ws.key }]}>
                 <button
                   class="card-head"
                   onclick={() => {
@@ -361,19 +367,25 @@
                   <button
                     class="text-btn"
                     disabled={busy === `ws-suspend-${ws.key}`}
-                    onclick={() => void wsLifecycle(ws.key, 'suspend')}>Suspend</button
+                    onclick={() => void wsLifecycle(ws.key, 'suspend')}
                   >
+                    Suspend
+                  </button>
                   <button
                     class="text-btn danger-btn"
                     disabled={busy === `ws-delete-${ws.key}`}
-                    onclick={() => void wsLifecycle(ws.key, 'delete')}>Delete</button
+                    onclick={() => void wsLifecycle(ws.key, 'delete')}
                   >
+                    Delete
+                  </button>
                 {:else if ws.status === 'suspended'}
                   <button
                     class="text-btn"
                     disabled={busy === `ws-resume-${ws.key}`}
-                    onclick={() => void wsLifecycle(ws.key, 'resume')}>Resume</button
+                    onclick={() => void wsLifecycle(ws.key, 'resume')}
                   >
+                    Resume
+                  </button>
                 {/if}
               </li>
             {/each}
@@ -409,10 +421,9 @@
       {:else}
         <div class="table-wrap">
           <table>
-            <thead
-              ><tr><th>Actor</th><th>Role</th><th>Status</th><th>Granted by</th><th></th></tr
-              ></thead
-            >
+            <thead>
+              <tr><th>Actor</th><th>Role</th><th>Status</th><th>Granted by</th><th></th></tr>
+            </thead>
             <tbody>
               {#each memberships as m (m.actor)}
                 <tr>
@@ -425,8 +436,10 @@
                       <button
                         class="text-btn danger-btn"
                         disabled={busy === `revoke-${m.actor}`}
-                        onclick={() => void revoke(m.actor)}>Revoke</button
+                        onclick={() => void revoke(m.actor)}
                       >
+                        Revoke
+                      </button>
                     {/if}
                   </td>
                 </tr>

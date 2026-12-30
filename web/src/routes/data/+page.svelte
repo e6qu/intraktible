@@ -1,11 +1,11 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import Icon from '$lib/Icon.svelte';
-  import EmptyState from '$lib/EmptyState.svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
-  import RelativeTime from '$lib/RelativeTime.svelte';
-  import { toast } from '$lib/toast';
+  import Icon from '#lib/Icon.svelte';
+  import EmptyState from '#lib/EmptyState.svelte';
+  import Skeleton from '#lib/Skeleton.svelte';
+  import RelativeTime from '#lib/RelativeTime.svelte';
+  import { toast } from '#lib/toast';
   import {
     listConnectors,
     defineConnector,
@@ -21,10 +21,10 @@
     type ConnectorTemplate,
     type Feature,
     type Entity
-  } from '$lib/api';
-  import { appHref } from '$lib/paths';
-  import { roleAtLeast } from '$lib/roles';
-  import { user } from '$lib/session';
+  } from '#lib/api';
+  import { appHref } from '#lib/paths';
+  import { roleAtLeast } from '#lib/roles';
+  import { user } from '#lib/session';
 
   // API calls authenticate via the session cookie (empty key → no X-Api-Key).
   const key = '';
@@ -259,9 +259,10 @@
 <main>
   <div class="head">
     <h1><Icon name="database" size={20} /> Context data</h1>
-    <button onclick={load} disabled={loadingData}
-      ><Icon name="reload" size={15} /> {loadingData ? 'Loading…' : 'Reload'}</button
-    >
+    <button onclick={load} disabled={loadingData}>
+      <Icon name="reload" size={15} />
+      {loadingData ? 'Loading…' : 'Reload'}
+    </button>
   </div>
   <p class="muted">
     Connectors and features are the data a flow leans on — a Connect node calls a connector by name,
@@ -275,8 +276,9 @@
       <div class="catalog" data-testid="connector-catalog">
         <span class="catalog-label">Start from a template:</span>
         {#each catalog as t (t.id)}
-          <button class="chip" title={t.description} onclick={() => useTemplate(t)}>{t.name}</button
-          >
+          <button class="chip" title={t.description} onclick={() => useTemplate(t)}>
+            {t.name}
+          </button>
         {/each}
       </div>
     {/if}
@@ -311,8 +313,9 @@
         type="submit"
         disabled={cBusy || !catalogLoaded || !cType || !roleAtLeast($user?.role, 'editor')}
         title={!roleAtLeast($user?.role, 'editor') ? 'Requires the editor role' : undefined}
-        >{cBusy ? 'Saving…' : 'Define connector'}</button
       >
+        {cBusy ? 'Saving…' : 'Define connector'}
+      </button>
     </form>
     {#if loadingData && connectors.length === 0}
       <Skeleton rows={3} />
@@ -340,9 +343,9 @@
                 <td class="config">{c.config ? JSON.stringify(c.config) : '—'}</td>
                 <td class="muted"><RelativeTime value={c.updated_at} /></td>
                 <td>
-                  <button class="link" onclick={() => inspectConnector(c.name)}
-                    >Inspect / test</button
-                  >
+                  <button class="link" onclick={() => inspectConnector(c.name)}>
+                    Inspect / test
+                  </button>
                 </td>
               </tr>
             {/each}
@@ -366,8 +369,9 @@
           onclick={testConnector}
           disabled={connectorBusy || !roleAtLeast($user?.role, 'editor')}
           title={!roleAtLeast($user?.role, 'editor') ? 'Requires the editor role' : undefined}
-          >{connectorBusy ? 'Testing…' : 'Test connector'}</button
         >
+          {connectorBusy ? 'Testing…' : 'Test connector'}
+        </button>
         {#if connectorTestError}
           <p class="err" data-testid="connector-test-error">{connectorTestError}</p>
         {/if}
@@ -404,35 +408,35 @@
         void addFeature();
       }}
     >
-      <label
-        >Name <input
+      <label>
+        Name <input
           bind:value={fName}
           placeholder="txns_24h"
           aria-label="feature name"
           size="12"
           required
-        /></label
-      >
-      <label
-        >Entity <input
+        />
+      </label>
+      <label>
+        Entity <input
           bind:value={fEntityType}
           placeholder="applicant"
           aria-label="feature entity type"
           size="10"
           required
-        /></label
-      >
-      <label
-        >Event <input
+        />
+      </label>
+      <label>
+        Event <input
           bind:value={fEventName}
           placeholder="transaction"
           aria-label="feature event name"
           size="10"
           required
-        /></label
-      >
-      <label
-        >Aggregation
+        />
+      </label>
+      <label>
+        Aggregation
         <select bind:value={fAgg} aria-label="feature aggregation">
           <option value="count">count</option>
           <option value="sum">sum</option>
@@ -442,33 +446,34 @@
           <option value="last">last</option>
           <option value="first">first</option>
           <option value="count_distinct">count_distinct</option>
-        </select></label
-      >
-      <label
-        >Field {fNeedsField ? '(required)' : '(unused for count)'}
+        </select>
+      </label>
+      <label>
+        Field {fNeedsField ? '(required)' : '(unused for count)'}
         <input
           bind:value={fField}
           placeholder="amount"
           aria-label="feature field"
           size="8"
           required={fNeedsField}
-        /></label
-      >
-      <label
-        >Window (hours) <input
+        />
+      </label>
+      <label>
+        Window (hours) <input
           bind:value={fWindow}
           placeholder="24"
           aria-label="feature window hours"
           size="6"
           inputmode="numeric"
-        /></label
-      >
+        />
+      </label>
       <button
         type="submit"
         disabled={fBusy || !roleAtLeast($user?.role, 'editor')}
         title={!roleAtLeast($user?.role, 'editor') ? 'Requires the editor role' : undefined}
-        >{fBusy ? 'Saving…' : 'Define feature'}</button
       >
+        {fBusy ? 'Saving…' : 'Define feature'}
+      </button>
     </form>
     <p class="muted preview" data-testid="feature-preview">{featurePreview}</p>
     {#if loadingData && features.length === 0}
@@ -512,36 +517,32 @@
         void addEntity();
       }}
     >
-      <label
-        >Type <input
+      <label>
+        Type <input
           bind:value={entityType}
           placeholder="applicant"
           aria-label="entity type"
           required
-        /></label
-      >
-      <label
-        >ID <input
-          bind:value={entityID}
-          placeholder="APP-123"
-          aria-label="entity id"
-          required
-        /></label
-      >
-      <label class="attributes"
-        >Attributes (JSON)
+        />
+      </label>
+      <label>
+        ID <input bind:value={entityID} placeholder="APP-123" aria-label="entity id" required />
+      </label>
+      <label class="attributes">
+        Attributes (JSON)
         <input
           bind:value={entityAttributes}
           placeholder={'{"tier":"gold"}'}
           aria-label="entity attributes"
-        /></label
-      >
+        />
+      </label>
       <button
         type="submit"
         disabled={entityBusy || !roleAtLeast($user?.role, 'editor')}
         title={!roleAtLeast($user?.role, 'editor') ? 'Requires the editor role' : undefined}
-        >{entityBusy ? 'Recording…' : 'Create or update entity'}</button
       >
+        {entityBusy ? 'Recording…' : 'Create or update entity'}
+      </button>
     </form>
     {#if loadingData && entities.length === 0}
       <Skeleton rows={3} />
@@ -563,13 +564,15 @@
             {#each entities as e (e.entity_type + '/' + e.entity_id)}
               <tr>
                 <td>{e.entity_type}</td>
-                <td
-                  ><a
+                <td>
+                  <a
                     href={appHref(
                       `/data/${encodeURIComponent(e.entity_type)}/${encodeURIComponent(e.entity_id)}`
-                    )}>{e.entity_id}</a
-                  ></td
-                >
+                    )}
+                  >
+                    {e.entity_id}
+                  </a>
+                </td>
                 <td>{e.event_count}</td>
                 <td class="muted"><RelativeTime value={e.updated_at} /></td>
               </tr>

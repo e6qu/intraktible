@@ -76,3 +76,28 @@ test('an anonymous browser navigation is redirected, not handed the app shell', 
   // And the landed page is the sign-in surface, not the application.
   await expect(page.getByRole('heading', { name: 'intraktible' })).toHaveCount(0);
 });
+
+// The license requires offering the source to everyone who uses the program over a
+// network. The shipped binary must serve that offer without a session and carry it
+// on the page, pointing where the backend says the source is.
+test('the embedded binary offers its source, signed in or not', async ({ page, request }) => {
+  const response = await request.get('/source');
+  expect(response.ok()).toBeTruthy();
+  const offer = (await response.json()) as {
+    license: string;
+    revision: string;
+    source_url: string;
+  };
+  expect(offer.license).toBe('AGPL-3.0-or-later');
+  expect(offer.source_url).toMatch(/^https?:\/\//);
+
+  // Signed out: the sign-in page carries the offer too.
+  await page.goto('/login');
+  const link = page.getByTestId('source-offer');
+  await expect(link).toHaveAttribute('href', offer.source_url);
+  await expect(link).toContainText('AGPL-3.0-or-later');
+
+  await page.context().request.post('/v1/login', { data: { api_key: KEY } });
+  await page.goto('/engine');
+  await expect(page.getByTestId('source-offer')).toHaveAttribute('href', offer.source_url);
+});

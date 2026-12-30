@@ -6,14 +6,13 @@ A component of **intraktible** (see [../PLAN.md](../PLAN.md) §4.2). New here? S
 
 Layout (functional core / imperative shell):
 ```
-domain/      # pure command validation (status enum, request/assign/status/note)
+domain/      # pure validation: case types, routing, evidence, calendars, commands
 events/      # event payloads (ReviewRequested, CaseAssigned, CaseStatusChanged, CaseNoteAdded)
 command/     # validate (pure) -> emit events (lifecycle commands verify the case exists)
 cases/       # events -> JSONB read model (queue/detail + an audit log built from events)
+schedule/    # SLA sweeps: reminders, breaches, queue escalation
 service/     # HTTP handlers + wiring (imperative shell)
 ```
-
-Status: **enterprise case operations complete (`PLAN.md` §8b.4).**
 
 Immutable case-type versions define typed/required fields, dynamic transitions
 and roles, dispositions/reasons, priorities, business calendars, evidence
@@ -27,8 +26,7 @@ protect initial routing, takeover/rebalance, escalation, and terminal actions
 across replicas. Scheduler reconciliation recovers a crash after a breach was
 recorded but before its queue move.
 
-Done — complete case operations vertical (command→event→projection→API/UI,
-durable and replayable):
+The case lifecycle (command→event→projection→API/UI, durable and replayable):
 - A case is opened either via the API (**ReviewRequested**) or by a **decision flow** — a
   `manual_review` node makes the engine emit `decision.manual_review_requested`, which the `cases`
   projector consumes to open a case linked by `source_decision_id` (the components talk only through

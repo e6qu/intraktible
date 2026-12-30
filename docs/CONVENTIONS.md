@@ -85,8 +85,8 @@ manifest:
   serves the same digest.
 - **HELD**: Docker Hub moved the tag, or published a newer release with the same
   variant and major version (for example `17.12-alpine` after `17.11-alpine`),
-  less than 24 hours ago.
-- **DRIFT** (fails): that newer digest or release is at least 24 hours old, or the
+  less than 72 hours ago.
+- **DRIFT** (fails): that newer digest or release is at least 72 hours old, or the
   mirror serves a different digest than the pin.
 
 To bump a pin, take the digest Docker Hub serves for the tag and confirm the
@@ -94,6 +94,76 @@ mirror serves the same one, for example with
 `docker buildx imagetools inspect public.ecr.aws/docker/library/postgres:<tag>`.
 ECR Public allows one anonymous request per second, so the check uses one token
 and spaces its requests to it.
+
+## Dependency cooldown
+
+Nothing is adopted until it has been public for **72 hours**: a compromised release is
+usually noticed and withdrawn within days. `make cooldown` (`cmd/depcooldown`, standard
+library only) enforces it, as the first CI job (every other job needs it, so nothing is
+installed before it passes), in `make ci`, and as a pre-commit hook. It checks:
+
+- **Go modules** in `go.mod`, the Go release `go.mod` names, and every Go tool a tracked
+  build file runs as `module/path@version`. The tools are pinned in the `Makefile`; a
+  tool at `@latest` fails as `UNPINNED`. Age is the module's position in the append-only
+  checksum log (`sum.golang.org`), placed against the first versions
+  `index.golang.org` reports after the cutoff — a module's own timestamp is a commit
+  time its author can backdate.
+- **npm packages** in `web/package-lock.json`, by the publish time
+  `registry.npmjs.org` records. `web/.npmrc` also sets `min-release-age=3`, so npm
+  itself will not resolve a younger version.
+- **GitHub Actions**, which must be pinned as `owner/repo@<commit> # v1.2.3`. The named
+  release must have been published 72 hours ago and its tag must point at the pinned
+  commit. GitHub keeps no public record of a tag moved after its release, so that is
+  not detected; pinning the commit is what makes a later move harmless.
+- **Terraform providers**, by the publish time `registry.terraform.io` records for each
+  version a tracked `.terraform.lock.hcl` pins. Every directory whose configuration
+  declares `required_providers` commits its lock file, which names each provider's exact
+  version and package checksums; a directory without one, or a provider the lock does
+  not name, fails as `UNPINNED`. `make terraform-check` runs `terraform init
+  -lockfile=readonly`, so CI installs exactly what is locked. To move a provider, run
+  `terraform init -upgrade` and `terraform providers lock -platform=linux_amd64
+  -platform=linux_arm64 -platform=darwin_arm64 -platform=darwin_amd64` in the module,
+  then copy the lock file to `tests/fixtures/shared-unknown`.
+- **The Terraform program** a workflow installs (`terraform_version:`), which must be an
+  exact version, by the publish time of its GitHub release.
+- **The Node.js release** a workflow installs (`node-version:`), which must be an exact
+  version, by the release date in `nodejs.org/dist/index.json`. The index gives a day, not
+  a time, so a release counts from the end of that day. No advisory database rates Node.js
+  releases, so there is no override: a Node.js security release waits out the 72 hours. It
+  is a build tool here and is not shipped.
+- **Container images** are covered separately by `make image-pins` (above), with the
+  same 72 hours.
+
+The `release` and `pages` workflows do not repeat the check; they run only on commits a
+checked pull request produced.
+
+**Override for a security fix.** A fix for a serious vulnerability must not wait. Add an
+entry to `.dependency-cooldown.json`:
+
+```json
+{ "overrides": [ { "ecosystem": "npm", "name": "example", "version": "1.2.4",
+    "advisory": "GHSA-xxxx-xxxx-xxxx", "reason": "remote code execution in 1.2.3" } ] }
+```
+
+`ecosystem` is `Go`, `npm`, `GitHub Actions`, `Terraform` (a provider, named
+`namespace/type`) or `Terraform CLI` (`hashicorp/terraform`); advisories list the last two
+as the Go modules they are built from. The check asks `api.osv.dev` for the
+advisory and accepts the entry only if it is a GitHub advisory rated **HIGH or
+CRITICAL**, names that package, and lists a fixed version at or below the one overridden.
+The severity is read from the advisory, never from the entry. An entry that fails this is
+reported `REFUSED`; one whose version is no longer young is reported `SPENT` and must be
+removed. For npm, install the fix with `npm install --min-release-age=0 <name>@<version>`.
+
+GitHub allows 60 anonymous API calls an hour; set `GITHUB_TOKEN` to run the check
+repeatedly.
+
+## Web imports and navigation
+
+The UI is on SvelteKit 3, configured in `web/vite.config.ts` (there is no
+`svelte.config.js`). Library code is imported as `#lib/…` (the `imports` map in
+`web/package.json`), page state comes from `$app/state`, and every in-app `href` and
+`goto()` goes through `appHref` (`web/src/lib/paths.ts`) so the app also works under the
+demo's base path.
 
 ## Deliberately NOT done (don't "finish" these)
 - **Codebase-wide field unexporting / `NewX` for every command** — the

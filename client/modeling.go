@@ -32,7 +32,7 @@ type GovernedFeature struct {
 	Cardinality         int                               `json:"cardinality"`
 	StorageBytes        int64                             `json:"storage_bytes"`
 	ComputeUnits        int64                             `json:"compute_units"`
-	EstimatedCostUSD    float64                           `json:"estimated_cost_usd"`
+	EstimatedCostUSD    *float64                          `json:"estimated_cost_usd,omitempty"`
 	DownstreamConsumers []string                          `json:"downstream_consumers"`
 }
 

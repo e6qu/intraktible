@@ -3,15 +3,15 @@
      decline / refer bands and publish a version; the decide path applies the
      policy bound to a flow and records the disposition. -->
 <script lang="ts">
-  import { page } from '$app/stores';
+  import { page } from '$app/state';
   import { onMount, tick } from 'svelte';
-  import Icon from '$lib/Icon.svelte';
-  import CommentThread from '$lib/CommentThread.svelte';
-  import EmptyState from '$lib/EmptyState.svelte';
-  import Skeleton from '$lib/Skeleton.svelte';
-  import Badge from '$lib/Badge.svelte';
-  import RelativeTime from '$lib/RelativeTime.svelte';
-  import { toast } from '$lib/toast';
+  import Icon from '#lib/Icon.svelte';
+  import CommentThread from '#lib/CommentThread.svelte';
+  import EmptyState from '#lib/EmptyState.svelte';
+  import Skeleton from '#lib/Skeleton.svelte';
+  import Badge from '#lib/Badge.svelte';
+  import RelativeTime from '#lib/RelativeTime.svelte';
+  import { toast } from '#lib/toast';
   import {
     listPolicies,
     createPolicy,
@@ -26,10 +26,10 @@
     type PolicyBacktestReport,
     type Flow,
     type Disposition
-  } from '$lib/api';
-  import type { BadgeTone } from '$lib/badge';
-  import { roleAtLeast } from '$lib/roles';
-  import { user } from '$lib/session';
+  } from '#lib/api';
+  import type { BadgeTone } from '#lib/badge';
+  import { roleAtLeast } from '#lib/roles';
+  import { user } from '#lib/session';
 
   const key = '';
   const DISPOSITIONS = ['approve', 'decline', 'refer'];
@@ -217,8 +217,8 @@
     error = '';
     try {
       [policies, flows] = await Promise.all([listPolicies(key), listFlows(key)]);
-      const governancePolicy = $page.url.searchParams.get('governance');
-      const linkedPolicy = governancePolicy ?? $page.url.searchParams.get('policy');
+      const governancePolicy = page.url.searchParams.get('governance');
+      const linkedPolicy = governancePolicy ?? page.url.searchParams.get('policy');
       if (!selectedId && linkedPolicy) {
         if (!policies.some((policy) => policy.policy_id === linkedPolicy)) {
           throw new Error(`Policy ${linkedPolicy} was not found in this workspace.`);
@@ -412,8 +412,9 @@
       type="submit"
       disabled={creating || !cFlow || !roleAtLeast($user?.role, 'editor')}
       title={!roleAtLeast($user?.role, 'editor') ? 'Requires the editor role' : undefined}
-      >{creating ? 'Creating…' : 'Create policy'}</button
     >
+      {creating ? 'Creating…' : 'Create policy'}
+    </button>
   </form>
 
   {#if loading}
@@ -430,17 +431,17 @@
     <div class="table-wrap">
       <table>
         <thead>
-          <tr
-            ><th>Name</th><th>Flow</th><th>Version</th><th>Governance</th><th>Mix</th><th
-              >Published</th
-            ><th>Author</th><th></th></tr
-          >
+          <tr>
+            <th>Name</th><th>Flow</th><th>Version</th><th>Governance</th><th>Mix</th><th>
+              Published
+            </th><th>Author</th><th></th>
+          </tr>
         </thead>
         <tbody>
           {#each policies as p (p.policy_id)}
-            {@const latest = p.versions?.at(-1)}
-            {@const mix = dispositionMix(latest?.spec)}
-            <tr class:sel={p.policy_id === selectedId}>
+            {const latest = $derived(p.versions?.at(-1))}
+            {const mix = $derived(dispositionMix(latest?.spec))}
+            <tr class={{ sel: p.policy_id === selectedId }}>
               <td>{p.name}</td>
               <td class="mono">{p.flow_slug}</td>
               <td>{p.latest > 0 ? `v${p.latest}` : '—'}</td>
@@ -461,17 +462,19 @@
                 {#if mix.length > 0}
                   <span class="mix">
                     {#each mix as c (c.disposition)}
-                      <Badge tone={DISPOSITION_TONE[c.disposition]}>{c.disposition} {c.count}</Badge
-                      >
+                      <Badge tone={DISPOSITION_TONE[c.disposition]}>
+                        {c.disposition}
+                        {c.count}
+                      </Badge>
                     {/each}
                   </span>
                 {:else}<span class="muted">—</span>{/if}
               </td>
-              <td class="muted"
-                >{#if latest?.published_at}<RelativeTime
+              <td class="muted">
+                {#if latest?.published_at}<RelativeTime
                     value={latest.published_at}
-                  />{:else if p.updated_at}<RelativeTime value={p.updated_at} />{:else}—{/if}</td
-              >
+                  />{:else if p.updated_at}<RelativeTime value={p.updated_at} />{:else}—{/if}
+              </td>
               <td class="muted">{latest?.published_by ?? '—'}</td>
               <td>
                 <div class="row-actions">
@@ -481,8 +484,9 @@
                       class="link"
                       onclick={() => toggleHistory(p.policy_id)}
                       aria-expanded={historyId === p.policy_id}
-                      >{historyId === p.policy_id ? 'Hide history' : 'History'}</button
                     >
+                      {historyId === p.policy_id ? 'Hide history' : 'History'}
+                    </button>
                   {/if}
                 </div>
               </td>
@@ -496,21 +500,23 @@
                       {#each [...p.versions].reverse() as v (v.version)}
                         <li>
                           <b>v{v.version}</b>
-                          {#if v.version === p.approved_version}<Badge tone="ok">approved</Badge
-                            >{/if}
+                          {#if v.version === p.approved_version}<Badge tone="ok">
+                              approved
+                            </Badge>{/if}
                           <span class="hist-mix">
                             {#each dispositionMix(v.spec) as c (c.disposition)}
-                              <Badge tone={DISPOSITION_TONE[c.disposition]}
-                                >{c.disposition} {c.count}</Badge
-                              >
+                              <Badge tone={DISPOSITION_TONE[c.disposition]}>
+                                {c.disposition}
+                                {c.count}
+                              </Badge>
                             {/each}
                           </span>
-                          <span class="muted"
-                            >{#if v.published_at}<RelativeTime
+                          <span class="muted">
+                            {#if v.published_at}<RelativeTime
                                 value={v.published_at}
                               />{/if}{#if v.published_by}
-                              · {v.published_by}{/if}</span
-                          >
+                              · {v.published_by}{/if}
+                          </span>
                         </li>
                       {/each}
                     </ul>
@@ -637,7 +643,7 @@
                     : 'Why this request is rejected'}
                 />
                 <button
-                  class:primary={govDecision === 'approve'}
+                  class={{ primary: govDecision === 'approve' }}
                   disabled={govBusy}
                   onclick={() => decideApproval(govDecision === 'approve' ? 'approve' : 'reject')}
                 >
@@ -650,24 +656,29 @@
                   onclick={() => {
                     govDecision = '';
                     govReason = '';
-                  }}>Cancel</button
+                  }}
                 >
+                  Cancel
+                </button>
               {:else}
-                {@const latestAuthor = selected.versions.at(-1)?.published_by}
-                {@const cannotApprove =
-                  selected.pending.requested_by === $user?.actor || latestAuthor === $user?.actor}
+                {const latestAuthor = $derived(selected.versions.at(-1)?.published_by)}
+                {const cannotApprove = $derived(
+                  selected.pending.requested_by === $user?.actor || latestAuthor === $user?.actor
+                )}
                 <button
                   class="primary"
                   disabled={govBusy || cannotApprove}
                   title={cannotApprove
                     ? 'Four-eyes: the version author or requester cannot approve it'
                     : undefined}
-                  onclick={() => (govDecision = 'approve')}>Approve</button
+                  onclick={() => (govDecision = 'approve')}
                 >
+                  Approve
+                </button>
                 <button disabled={govBusy} onclick={() => (govDecision = 'reject')}>Reject</button>
-                <span class="muted small"
-                  >The approving actor must differ from the author and requester.</span
-                >
+                <span class="muted small">
+                  The approving actor must differ from the author and requester.
+                </span>
               {/if}
             {/if}
           </div>
@@ -700,21 +711,22 @@
           title={policyFields.length
             ? 'Prefill rows that exercise every band (below / at / above each threshold)'
             : 'Add bands with comparisons first'}
-          data-testid="sample-impact">Sample dataset</button
+          data-testid="sample-impact"
         >
+          Sample dataset
+        </button>
       </div>
       <textarea
         class="when"
         bind:value={btDataset}
         aria-label="backtest dataset"
         rows="4"
-        placeholder={datasetPlaceholder}
-      ></textarea>
+        placeholder={datasetPlaceholder}></textarea>
       {#if policyFields.length > 0}
         <p class="muted note">
-          These bands key on {#each policyFields.slice(0, 6) as f, i (f)}{i > 0 ? ', ' : ''}<code
-              >{f}</code
-            >{/each} — give each dataset row those fields (they're compared against the flow's output).
+          These bands key on {#each policyFields.slice(0, 6) as f, i (f)}{i > 0 ? ', ' : ''}<code>
+              {f}
+            </code>{/each} — give each dataset row those fields (they're compared against the flow's output).
         </p>
       {/if}
       {#if btReport && selected.latest === 0 && btReport.summary.total <= 1}
