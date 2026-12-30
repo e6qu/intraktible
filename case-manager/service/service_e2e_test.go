@@ -4,6 +4,7 @@ package service_test
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -174,4 +175,49 @@ func TestCaseAPIValidationAndAuth(t *testing.T) {
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated -> %d, want 401", resp.StatusCode)
 	}
+}
+
+// An evidence requirement says which kinds of record satisfy it, and that is
+// enforced when evidence is linked and at disposition. It has no "source"
+// classification: a definition that sends one is refused, not stored unread.
+func TestACaseTypeCannotDeclareAnEvidenceSource(t *testing.T) {
+	api := start(t)
+	definition := func(requirement map[string]any) map[string]any {
+		return map[string]any{
+			"key": "edd", "name": "Enhanced due diligence", "initial_state": "intake",
+			"fields":      []map[string]any{{"key": "country", "label": "Country", "kind": "string", "required": true}},
+			"transitions": []map[string]any{{"from": "intake", "to": "resolved"}},
+			"dispositions": []map[string]any{{
+				"key": "clear", "label": "Clear", "reason_codes": []string{"verified"}, "terminal_state": "resolved",
+			}},
+			"priorities": []string{"normal"},
+			"service_calendar": map[string]any{
+				"timezone": "UTC", "weekdays": []int{1, 2, 3, 4, 5}, "start_hour": 9, "end_hour": 17, "sla_hours": 8,
+			},
+			"evidence_requirements": []map[string]any{requirement},
+			"layouts":               []map[string]any{},
+		}
+	}
+	requirement := map[string]any{"key": "trace", "label": "Decision trace", "kinds": []string{"decision"}, "required": true}
+
+	var refusal struct {
+		Error string `json:"error"`
+	}
+	withSource := map[string]any{"source": "platform"}
+	for k, v := range requirement {
+		withSource[k] = v
+	}
+	api.Request(t, http.MethodPost, "/v1/case-types", definition(withSource), http.StatusBadRequest, &refusal)
+	if !strings.Contains(refusal.Error, `unknown field "source"`) {
+		t.Fatalf("refusal = %q", refusal.Error)
+	}
+	var listed struct {
+		CaseTypes []map[string]any `json:"case_types"`
+	}
+	api.Request(t, http.MethodGet, "/v1/case-types", nil, http.StatusOK, &listed)
+	if len(listed.CaseTypes) != 0 {
+		t.Fatalf("the refused definition was published: %v", listed.CaseTypes)
+	}
+
+	api.Request(t, http.MethodPost, "/v1/case-types", definition(requirement), http.StatusAccepted, nil)
 }

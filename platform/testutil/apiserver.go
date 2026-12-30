@@ -94,19 +94,18 @@ func StartAPIScoped(t *testing.T, log eventlog.Log, st store.Store, key string, 
 	return &API{Server: srv, Key: key, Identity: id, log: log, rt: rt, keyring: keyring}
 }
 
-// settle blocks until the projection has applied every event appended so far, so
-// a subsequent read sees prior writes. The live projection consumes the bus in a
-// goroutine, so without this a read issued right after a write can race it (flaky
-// under -race on a loaded runner). Bounded so a genuinely stuck projection still
-// fails the test rather than hanging.
-func (a *API) settle() {
+// Settle waits until the read model reflects every event appended so far, so
+// a test that calls a handler directly after a write reads what it wrote. It
+// fails the test when the projection does not catch up.
+func (a *API) Settle(t *testing.T) {
+	t.Helper()
 	if a.rt == nil || a.log == nil {
 		return
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for a.rt.Applied() < a.log.Head() {
 		if time.Now().After(deadline) {
-			return
+			t.Fatalf("testutil: the projection stopped at seq %d of %d", a.rt.Applied(), a.log.Head())
 		}
 		time.Sleep(time.Millisecond)
 	}
@@ -130,7 +129,7 @@ func (a *API) RequestWithHeaders(
 	out any,
 ) {
 	t.Helper()
-	a.settle() // read-after-write: the read model reflects every prior write
+	a.Settle(t) // read-after-write: the read model reflects every prior write
 	var rdr io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -173,7 +172,7 @@ func (a *API) RequestWithHeaders(
 // Transport/build errors still fail the test.
 func (a *API) RequestStatus(t *testing.T, method, path string, body, out any) int {
 	t.Helper()
-	a.settle()
+	a.Settle(t)
 	var rdr io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)

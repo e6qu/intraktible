@@ -459,6 +459,7 @@ func TestTheDeclaredIdempotencyHeaderCarriesTheEffectKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	p.Settle(t)
 	decisions := p.gateway.Decisions()
 	delivery, err := decisions.EffectDelivery(ctx, installer, "bureau")
 	if err != nil || delivery != effect.ProviderIdempotent {
@@ -496,7 +497,7 @@ func TestAnAgentToolCallOutsideADecisionIsASandboxFetch(t *testing.T) {
 	version := p.install(t, "bureau", contract(nil))
 	p.serve(t, "bureau", version, "sandbox", "bureau-sandbox")
 	p.serve(t, "bureau", version, "production", "bureau-prod")
-	p.Request(t, "GET", "/v1/providers", nil, 200, nil)
+	p.Settle(t)
 
 	tools := p.gateway.AgentTools()
 	outside, err := tools.Fetch(context.Background(), installer, "bureau", json.RawMessage(`{}`))
