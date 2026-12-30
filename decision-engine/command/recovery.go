@@ -370,6 +370,11 @@ func (h *DecideHandler) recoverDecisionGeneration(
 	generation decisionGeneration,
 	attempt int,
 ) (string, error) {
+	// A recovered decision repeats its effects in the environment it started in.
+	ctx, err := effect.WithEnvironment(ctx, generation.started.Environment)
+	if err != nil {
+		return "", err
+	}
 	preApproved, err := isPreApprovalGeneration(generation)
 	if err != nil {
 		return "", err

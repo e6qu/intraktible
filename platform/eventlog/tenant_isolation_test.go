@@ -6,6 +6,7 @@ package eventlog_test
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -75,6 +76,17 @@ func eachBackend(t *testing.T, fn func(t *testing.T, log eventlog.Log)) {
 	})
 }
 
+// connectorCatalog is a connector catalogue in which every type is known and
+// no definition exists: enough for commands that are refused before they look
+// a definition up.
+type connectorCatalog struct{}
+
+func (connectorCatalog) KnownType(string) bool { return true }
+
+func (connectorCatalog) Definition(context.Context, identity.Identity, string) (providerscommand.ConnectorDefinition, bool, error) {
+	return providerscommand.ConnectorDefinition{}, false, nil
+}
+
 func refused(t *testing.T, what string, err error, want string) {
 	t.Helper()
 	if err == nil || !strings.Contains(err.Error(), want) {
@@ -98,16 +110,17 @@ func TestCommandsAreTenantScopedOnEveryBackend(t *testing.T) {
 			Artifacts: []packsdomain.Artifact{{Kind: packsdomain.ArtifactFlow, ID: "credit-stp", Content: map[string]any{"graph": "..."}}},
 		}
 		providerManifest := providersdomain.Manifest{
-			Connector: "credit-bureau", Description: "Credit bureau provider",
+			ConnectorType: "http", Description: "Credit bureau provider",
+			Fixture: json.RawMessage(`{}`),
 			Conformance: providersdomain.Conformance{
-				Schema: `{"type":"object"}`, TimeoutSeconds: 10, MaxRetries: 2, CostPerFetchUSD: 0.05,
+				Schema: json.RawMessage(`{"type":"object"}`), TimeoutSeconds: 10, MaxRetries: 2, CostPerFetchUSD: 0.05,
 			},
 		}
 		channel := commsdomain.Channel{
 			Name: "alerts", Kind: commsdomain.ChannelWebhook, Owner: "ops",
 			Config: map[string]any{"url": "https://hooks.example/notify"},
 		}
-		packs, providers, comms := packscommand.NewHandler(log), providerscommand.NewHandler(log), commscommand.NewHandler(log)
+		packs, providers, comms := packscommand.NewHandler(log), providerscommand.NewHandler(log, connectorCatalog{}), commscommand.NewHandler(log)
 
 		if _, _, err := packs.Define(ctx, owner, "credit", packManifest); err != nil {
 			t.Fatal(err)
@@ -126,10 +139,8 @@ func TestCommandsAreTenantScopedOnEveryBackend(t *testing.T) {
 			who := other.Org + "/" + other.Workspace
 			_, err := packs.Install(ctx, other, "credit", 1)
 			refused(t, who+" installing the owner's pack", err, "unknown pack")
-			_, err = providers.Configure(ctx, other, "bureau", 1, providersdomain.Configuration{
-				Environment: providersdomain.EnvProduction, Config: map[string]any{"url": "https://bureau.example"},
-			})
-			refused(t, who+" configuring the owner's provider", err, "unknown provider")
+			_, err = providers.Bind(ctx, other, "bureau", 1, providersdomain.EnvProduction, "bureau-prod")
+			refused(t, who+" binding the owner's provider", err, "unknown provider")
 			_, err = comms.PauseChannel(ctx, other, "alerts", "not mine")
 			refused(t, who+" pausing the owner's channel", err, "not active")
 

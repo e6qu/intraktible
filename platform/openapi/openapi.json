@@ -2077,16 +2077,122 @@
       "post": { "tags": ["Providers"], "summary": "Install a new immutable provider manifest version", "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProviderInstall" } } } }, "responses": { "202": { "description": "Version installed.", "content": { "application/json": { "schema": { "type": "object", "properties": { "event_id": { "type": "string" }, "seq": { "type": "integer" }, "version": { "type": "integer" } } } } } }, "400": { "$ref": "#/components/responses/Error" } } }
     },
     "/v1/providers/health": {
-      "get": { "tags": ["Providers"], "summary": "List provider-environment operational health (fetches, errors, last success/error)", "responses": { "200": { "description": "Provider health.", "content": { "application/json": { "schema": { "type": "object", "properties": { "health": { "type": "array", "items": { "$ref": "#/components/schemas/ProviderHealth" } } } } } } }, "401": { "$ref": "#/components/responses/Error" } } }
+      "get": {
+        "tags": [
+          "Providers"
+        ],
+        "summary": "Fetch health per reference and environment, counted from every fetch asked of the platform",
+        "responses": {
+          "200": {
+            "description": "Provider health.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "health": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ProviderHealth"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
     },
     "/v1/providers/{name}/{version}": {
       "get": { "tags": ["Providers"], "summary": "Read one provider manifest version", "parameters": [{ "$ref": "#/components/parameters/ProviderName" }, { "$ref": "#/components/parameters/ProviderVersion" }], "responses": { "200": { "description": "Provider version.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProviderView" } } } }, "404": { "$ref": "#/components/responses/Error" } } }
     },
-    "/v1/providers/{name}/{version}/configure": {
-      "post": { "tags": ["Providers"], "summary": "Configure a provider version for an environment", "parameters": [{ "$ref": "#/components/parameters/ProviderName" }, { "$ref": "#/components/parameters/ProviderVersion" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProviderConfigure" } } } }, "responses": { "202": { "description": "Configured.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
+    "/v1/providers/{name}/{version}/bind": {
+      "post": {
+        "tags": [
+          "Providers"
+        ],
+        "summary": "Bind a provider version to a connector definition in an environment",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProviderName"
+          },
+          {
+            "$ref": "#/components/parameters/ProviderVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderBind"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Bound.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventAck"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "Names the connector definition the version serves the environment from. The definition must exist, be of the type the manifest declares, be able to send the idempotency header if the contract declares one, and be bound by no other provider. A binding is set once per version and environment."
+      }
     },
     "/v1/providers/{name}/{version}/test": {
-      "post": { "tags": ["Providers"], "summary": "Run the conformance test of a provider version: one fetch through its connector, judged by the platform", "parameters": [{ "$ref": "#/components/parameters/ProviderName" }, { "$ref": "#/components/parameters/ProviderVersion" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProviderTest" } } } }, "responses": { "202": { "description": "The connector answered with valid JSON; the test is recorded as passed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
+      "post": {
+        "tags": [
+          "Providers"
+        ],
+        "summary": "Run the conformance test of a provider version in one environment",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProviderName"
+          },
+          {
+            "$ref": "#/components/parameters/ProviderVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderEnvironment"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The test ran. `evidence.passed` says whether it passed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderTestResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "Fetches the manifest's fixture through the environment's binding, under the version's contract, and checks the response against the declared schema. The evidence is recorded and returned whether the test passed or failed. The body names the environment and nothing else; a body that states a result is refused."
+      }
     },
     "/v1/providers/{name}/{version}/approve": {
       "post": { "tags": ["Providers"], "summary": "Approve a tested provider version for deployment (four-eyes)", "parameters": [{ "$ref": "#/components/parameters/ProviderName" }, { "$ref": "#/components/parameters/ProviderVersion" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["request_id", "reason"], "properties": { "request_id": { "type": "string" }, "reason": { "type": "string" } } } } } }, "responses": { "202": { "description": "Approved.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
@@ -2101,7 +2207,42 @@
       "post": { "tags": ["Providers"], "summary": "Resume a paused provider version", "parameters": [{ "$ref": "#/components/parameters/ProviderName" }, { "$ref": "#/components/parameters/ProviderVersion" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProviderEnvironment" } } } }, "responses": { "202": { "description": "Resumed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
     },
     "/v1/providers/{name}/upgrade": {
-      "post": { "tags": ["Providers"], "summary": "Upgrade an environment to a newer approved provider version", "parameters": [{ "$ref": "#/components/parameters/ProviderName" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProviderUpgrade" } } } }, "responses": { "202": { "description": "Upgraded.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
+      "post": {
+        "tags": [
+          "Providers"
+        ],
+        "summary": "Move an environment to another provider version (newer, or older to roll back)",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProviderName"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderUpgrade"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Upgraded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventAck"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
     },
     "/v1/providers/{name}/{version}/retire": {
       "post": { "tags": ["Providers"], "summary": "Retire a provider version from an environment", "parameters": [{ "$ref": "#/components/parameters/ProviderName" }, { "$ref": "#/components/parameters/ProviderVersion" }], "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProviderPause" } } } }, "responses": { "202": { "description": "Retired.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EventAck" } } } }, "400": { "$ref": "#/components/responses/Error" } } }
@@ -3086,27 +3227,76 @@
     },
     "/v1/context/connectors/{name}/fetch": {
       "post": {
-        "tags": ["Context"],
-        "summary": "Invoke a connector",
-        "description": "Invokes a defined connector (the external effect) and records the result as an event, so the response is auditable and replay-stable.",
+        "tags": [
+          "Context"
+        ],
+        "summary": "Fetch through a provider or a sandbox connector",
+        "description": "Fetches the named reference through the governed fetch path and records the response as an event. A provider is served from its binding in the environment; a bare connector serves the sandbox only. A fetch governance refuses is a 409 and is counted in the reference's health.",
         "parameters": [
-          { "name": "name", "in": "path", "required": true, "schema": { "type": "string" } }
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
         ],
         "requestBody": {
           "required": false,
           "content": {
             "application/json": {
-              "schema": { "type": "object", "properties": { "params": { "type": "object" } } }
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "environment": {
+                    "type": "string",
+                    "enum": [
+                      "sandbox",
+                      "staging",
+                      "production"
+                    ],
+                    "default": "sandbox"
+                  },
+                  "params": {
+                    "type": "object"
+                  }
+                }
+              }
             }
           }
         },
         "responses": {
           "200": {
             "description": "The connector response, plus the recorded fetch id.",
-            "content": { "application/json": { "schema": { "type": "object", "properties": { "fetch_id": { "type": "string" }, "response": { "type": "object" } } } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "fetch_id": {
+                      "type": "string"
+                    },
+                    "response": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
           },
-          "401": { "$ref": "#/components/responses/Error" },
-          "502": { "$ref": "#/components/responses/Error" }
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          }
         }
       }
     },
@@ -7030,13 +7220,76 @@
           "role": { "type": "string", "enum": ["viewer", "operator", "editor", "approver", "admin"] }
         }
       },
+      "ProviderConformance": {
+        "type": "object",
+        "required": [
+          "schema",
+          "timeout_seconds"
+        ],
+        "description": "The contract every fetch the provider serves runs under.",
+        "properties": {
+          "schema": {
+            "description": "JSON Schema every response must satisfy.",
+            "type": [
+              "object",
+              "boolean"
+            ]
+          },
+          "idempotency_header": {
+            "type": "string",
+            "description": "Request header that carries the idempotency key."
+          },
+          "max_retries": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5,
+            "description": "Retries of a transient failure."
+          },
+          "timeout_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120,
+            "description": "Timeout of one attempt."
+          },
+          "circuit_breaker_failure_threshold": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Consecutive failed fetches that open the circuit; 0 runs without one."
+          },
+          "cost_per_fetch_usd": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Operator-declared price of one successful fetch."
+          }
+        }
+      },
       "ProviderInstall": {
         "type": "object",
-        "required": ["connector", "description", "conformance"],
+        "required": [
+          "name",
+          "connector_type",
+          "description",
+          "fixture",
+          "conformance"
+        ],
         "properties": {
-          "connector": { "type": "string" },
-          "description": { "type": "string" },
-          "conformance": { "type": "object" }
+          "name": {
+            "type": "string"
+          },
+          "connector_type": {
+            "type": "string",
+            "description": "Type of connector definition the version binds (http, graphql, ...)."
+          },
+          "description": {
+            "type": "string"
+          },
+          "fixture": {
+            "type": "object",
+            "description": "The params the conformance test sends."
+          },
+          "conformance": {
+            "$ref": "#/components/schemas/ProviderConformance"
+          }
         }
       },
       "RetentionPolicy": {
@@ -7048,25 +7301,97 @@
           "retention_days": { "type": "integer", "minimum": 0 }
         }
       },
-      "ProviderConfigure": {
+      "ProviderBind": {
         "type": "object",
-        "required": ["environment", "config"],
+        "required": [
+          "environment",
+          "connector"
+        ],
         "properties": {
-          "environment": { "type": "string", "enum": ["sandbox", "staging", "production"] },
-          "config": { "type": "object" }
+          "environment": {
+            "type": "string",
+            "enum": [
+              "sandbox",
+              "staging",
+              "production"
+            ]
+          },
+          "connector": {
+            "type": "string",
+            "description": "Name of the connector definition to bind."
+          }
         }
       },
-      "ProviderTest": {
+      "ProviderTestResult": {
         "type": "object",
-        "description": "Empty. The platform runs the test and records its own evidence; a body that states a result is refused.",
-        "additionalProperties": false
+        "properties": {
+          "event_id": {
+            "type": "string"
+          },
+          "seq": {
+            "type": "integer"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/ProviderTestEvidence"
+          }
+        }
+      },
+      "ProviderTestEvidence": {
+        "type": "object",
+        "description": "One conformance test, produced by the platform.",
+        "properties": {
+          "environment": {
+            "type": "string",
+            "enum": [
+              "sandbox",
+              "staging",
+              "production"
+            ]
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "connector": {
+            "type": "string"
+          },
+          "connector_revision": {
+            "type": "integer",
+            "description": "Revision of the definition that was tested; a redefinition changes it."
+          },
+          "attempts": {
+            "type": "integer"
+          },
+          "latency_ms": {
+            "type": "integer"
+          },
+          "details": {
+            "type": "string"
+          },
+          "tested_by": {
+            "type": "string"
+          },
+          "tested_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
       },
       "ProviderEnvironment": {
         "type": "object",
-        "required": ["environment"],
+        "required": [
+          "environment"
+        ],
         "properties": {
-          "environment": { "type": "string", "enum": ["sandbox", "staging", "production"] }
-        }
+          "environment": {
+            "type": "string",
+            "enum": [
+              "sandbox",
+              "staging",
+              "production"
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "ProviderPause": {
         "type": "object",
@@ -7087,26 +7412,178 @@
       "ProviderView": {
         "type": "object",
         "properties": {
-          "org": { "type": "string" },
-          "workspace": { "type": "string" },
-          "name": { "type": "string" },
-          "version": { "type": "integer" },
-          "manifest": { "type": "object" },
-          "tested": { "type": "boolean" },
-          "approved": { "type": "boolean" },
-          "deployments": { "type": "object", "additionalProperties": { "type": "string" } },
-          "updated_at": { "type": "string", "format": "date-time" }
+          "org": {
+            "type": "string"
+          },
+          "workspace": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "manifest": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "version": {
+                "type": "integer"
+              },
+              "connector_type": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "fixture": {
+                "type": "object"
+              },
+              "conformance": {
+                "$ref": "#/components/schemas/ProviderConformance"
+              },
+              "defined_by": {
+                "type": "string"
+              },
+              "defined_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          "bindings": {
+            "type": "object",
+            "description": "Bound connector definition per environment.",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "environment": {
+                  "type": "string",
+                  "enum": [
+                    "sandbox",
+                    "staging",
+                    "production"
+                  ]
+                },
+                "connector": {
+                  "type": "string"
+                },
+                "bound_by": {
+                  "type": "string"
+                },
+                "bound_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "evidence": {
+            "type": "object",
+            "description": "Latest conformance test per environment.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ProviderTestEvidence"
+            }
+          },
+          "approved": {
+            "type": "boolean"
+          },
+          "approval": {
+            "type": "object",
+            "properties": {
+              "request_id": {
+                "type": "string"
+              },
+              "approved_by": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "approved_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          "deployments": {
+            "type": "object",
+            "description": "Lifecycle stage per environment.",
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "deployed",
+                "paused",
+                "retired"
+              ]
+            }
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
         }
       },
       "ProviderHealth": {
         "type": "object",
         "properties": {
-          "name": { "type": "string" },
-          "environment": { "type": "string" },
-          "fetches": { "type": "integer" },
-          "errors": { "type": "integer" },
-          "last_success": { "type": "string" },
-          "last_error": { "type": "string" }
+          "name": {
+            "type": "string",
+            "description": "The reference fetched: a provider, or a bare connector."
+          },
+          "governed": {
+            "type": "boolean",
+            "description": "Whether a provider governs the reference."
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "sandbox",
+              "staging",
+              "production"
+            ]
+          },
+          "fetches": {
+            "type": "integer"
+          },
+          "served": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "integer"
+          },
+          "refused": {
+            "type": "integer"
+          },
+          "failures": {
+            "type": "object",
+            "description": "Fetches not served, by failure class: a refusal reason, or timeout, unavailable, circuit_open, schema, failed.",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "latency_ms_total": {
+            "type": "integer"
+          },
+          "latency_ms_max": {
+            "type": "integer"
+          },
+          "cost_usd": {
+            "type": "number",
+            "description": "Declared cost of the served fetches."
+          },
+          "last_success": {
+            "type": "string"
+          },
+          "last_failure": {
+            "type": "string"
+          },
+          "last_detail": {
+            "type": "string"
+          }
         }
       },
       "CommsChannel": {

@@ -6,13 +6,10 @@
 package service
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
-	"time"
 
 	"github.com/e6qu/intraktible/platform/eventlog"
 	"github.com/e6qu/intraktible/platform/httpx"
@@ -20,30 +17,25 @@ import (
 	"github.com/e6qu/intraktible/platform/store"
 	"github.com/e6qu/intraktible/providers/command"
 	"github.com/e6qu/intraktible/providers/domain"
+	"github.com/e6qu/intraktible/providers/gateway"
 	"github.com/e6qu/intraktible/providers/projection"
 )
 
-// ConformanceTester fetches a connector, so that the conformance test reports
-// what the connector did and not what a caller says it did. connectors.Provider
-// satisfies this interface.
-type ConformanceTester interface {
-	Fetch(ctx context.Context, id identity.Identity, connector string, params json.RawMessage) (json.RawMessage, error)
-}
-
 // Service is the providers HTTP shell.
 type Service struct {
-	cmd    *command.Handler
-	store  store.Store
-	tester ConformanceTester
+	cmd     *command.Handler
+	store   store.Store
+	gateway *gateway.Gateway
 }
 
-// New constructs a providers Service. The tester is required: the test endpoint
-// produces its evidence by fetching through it and accepts none from the caller.
-func New(cmd *command.Handler, st store.Store, tester ConformanceTester) *Service {
-	if tester == nil {
-		panic("providers: a conformance tester is required")
+// New constructs a providers Service. The gateway is required: the test
+// endpoint produces its evidence by fetching through it and accepts none from
+// the caller.
+func New(cmd *command.Handler, st store.Store, gw *gateway.Gateway) *Service {
+	if gw == nil {
+		panic("providers: the fetch gateway is required")
 	}
-	return &Service{cmd: cmd, store: st, tester: tester}
+	return &Service{cmd: cmd, store: st, gateway: gw}
 }
 
 // Routes registers the provider lifecycle endpoints.
@@ -51,7 +43,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/providers", s.install)
 	mux.HandleFunc("GET /v1/providers", s.list)
 	mux.HandleFunc("GET /v1/providers/{name}/{version}", s.get)
-	mux.HandleFunc("POST /v1/providers/{name}/{version}/configure", s.configure)
+	mux.HandleFunc("POST /v1/providers/{name}/{version}/bind", s.bind)
 	mux.HandleFunc("POST /v1/providers/{name}/{version}/test", s.test)
 	mux.HandleFunc("POST /v1/providers/{name}/{version}/approve", s.approve)
 	mux.HandleFunc("POST /v1/providers/{name}/{version}/deploy", s.deploy)
@@ -63,10 +55,11 @@ func (s *Service) Routes(mux *http.ServeMux) {
 }
 
 type installRequest struct {
-	Name        string             `json:"name"`
-	Connector   string             `json:"connector"`
-	Description string             `json:"description"`
-	Conformance domain.Conformance `json:"conformance"`
+	Name          string             `json:"name"`
+	ConnectorType string             `json:"connector_type"`
+	Description   string             `json:"description"`
+	Fixture       json.RawMessage    `json:"fixture"`
+	Conformance   domain.Conformance `json:"conformance"`
 }
 
 func (s *Service) install(w http.ResponseWriter, r *http.Request) {
@@ -80,8 +73,8 @@ func (s *Service) install(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	version, envelope, err := s.cmd.Install(r.Context(), id, request.Name, domain.Manifest{
-		Connector: request.Connector, Description: request.Description,
-		Conformance: request.Conformance,
+		ConnectorType: request.ConnectorType, Description: request.Description,
+		Fixture: request.Fixture, Conformance: request.Conformance,
 	})
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, err)
@@ -97,7 +90,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	items, err := listProviders(r.Context(), s.store, id)
+	items, err := projection.List(r.Context(), s.store, id)
 	httpx.WriteList(w, "providers", items, err)
 }
 
@@ -111,27 +104,33 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, err)
 		return
 	}
-	view, found, err := readProvider(r.Context(), s.store, id, r.PathValue("name"), version)
+	view, found, err := projection.Read(r.Context(), s.store, id, r.PathValue("name"), version)
 	httpx.WriteOne(w, view, found, err, "providers: provider version not found")
 }
 
-func (s *Service) configure(w http.ResponseWriter, r *http.Request) {
-	var request domain.Configuration
+type bindRequest struct {
+	Environment domain.Environment `json:"environment"`
+	Connector   string             `json:"connector"`
+}
+
+func (s *Service) bind(w http.ResponseWriter, r *http.Request) {
+	var request bindRequest
 	s.versionedAction(w, r, &request, func(id identity.Identity, version int) (eventlog.Envelope, error) {
-		return s.cmd.Configure(r.Context(), id, r.PathValue("name"), version, request)
+		return s.cmd.Bind(r.Context(), id, r.PathValue("name"), version, request.Environment, request.Connector)
 	})
 }
 
-// test runs the conformance test: one fetch through the provider's connector,
-// under the timeout its manifest declares. Every field of the recorded evidence
-// comes from that fetch. The body is an empty object; a body that states a
-// result is refused as an unknown field.
+// test runs the conformance test of a provider version in one environment and
+// answers with the evidence it recorded, passed or failed. The body names the
+// environment and nothing else; a body that states a result is refused as an
+// unknown field.
 func (s *Service) test(w http.ResponseWriter, r *http.Request) {
 	id, ok := httpx.Caller(w, r)
 	if !ok {
 		return
 	}
-	if err := httpx.DecodeJSON(r, &struct{}{}); err != nil {
+	var request envRequest
+	if err := httpx.DecodeJSON(r, &request); err != nil {
 		httpx.Error(w, http.StatusBadRequest, err)
 		return
 	}
@@ -140,51 +139,13 @@ func (s *Service) test(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, err)
 		return
 	}
-	view, found, err := readProvider(r.Context(), s.store, id, r.PathValue("name"), version)
-	if err != nil {
-		httpx.Error(w, http.StatusInternalServerError, err)
-		return
-	}
-	if !found {
-		httpx.Error(w, http.StatusBadRequest, fmt.Errorf(
-			"providers: cannot test unknown %q v%d", r.PathValue("name"), version,
-		))
-		return
-	}
-	connector := view.Manifest.Connector
-	timeout := view.Manifest.Conformance.TimeoutSeconds
-	if timeout <= 0 {
-		timeout = 10
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(timeout)*time.Second)
-	defer cancel()
-	start := time.Now()
-	response, fetchErr := s.tester.Fetch(ctx, id, connector, json.RawMessage(`{}`))
-	evidence := domain.TestEvidence{
-		Passed: true, Fixture: connector, LatencyMs: time.Since(start).Milliseconds(),
-		Details: "conformance fetch succeeded; response validated as JSON",
-	}
-	switch {
-	case fetchErr != nil:
-		httpx.Error(w, http.StatusBadRequest, fmt.Errorf(
-			"providers: conformance test of %q v%d failed: fetching connector %q: %w",
-			view.Manifest.Name, version, connector, fetchErr,
-		))
-		return
-	case !json.Valid(response):
-		httpx.Error(w, http.StatusBadRequest, fmt.Errorf(
-			"providers: conformance test of %q v%d failed: connector %q did not return valid JSON",
-			view.Manifest.Name, version, connector,
-		))
-		return
-	}
-	envelope, err := s.cmd.Test(r.Context(), id, r.PathValue("name"), version, evidence)
+	evidence, envelope, err := s.gateway.Conformance(r.Context(), id, r.PathValue("name"), version, request.Environment)
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, err)
 		return
 	}
-	httpx.JSON(w, http.StatusAccepted, map[string]any{
-		"event_id": envelope.ID, "seq": envelope.Seq,
+	httpx.JSON(w, http.StatusOK, map[string]any{
+		"event_id": envelope.ID, "seq": envelope.Seq, "evidence": evidence,
 	})
 }
 
@@ -276,7 +237,7 @@ func (s *Service) health(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	items, err := listHealth(r.Context(), s.store, id)
+	items, err := projection.ListHealth(r.Context(), s.store, id)
 	httpx.WriteList(w, "health", items, err)
 }
 
@@ -287,41 +248,4 @@ func pathVersion(r *http.Request) (int, error) {
 		return 0, errors.New("providers: version must be a positive integer")
 	}
 	return version, nil
-}
-
-func listProviders(
-	ctx context.Context,
-	st store.Store,
-	id identity.Identity,
-) ([]projection.ProviderView, error) {
-	return store.QueryDocs(ctx, st, projection.CollectionProviders, store.Key(id.Org, id.Workspace, ""),
-		nil,
-		func(a, b projection.ProviderView) bool {
-			if a.Name != b.Name {
-				return a.Name < b.Name
-			}
-			return a.Version < b.Version
-		})
-}
-
-func readProvider(
-	ctx context.Context,
-	st store.Store,
-	id identity.Identity,
-	name string,
-	version int,
-) (projection.ProviderView, bool, error) {
-	return store.GetDoc[projection.ProviderView](
-		ctx, st, projection.CollectionProviders, store.Key(id.Org, id.Workspace, name+"/"+fmt.Sprint(version)),
-	)
-}
-
-func listHealth(
-	ctx context.Context,
-	st store.Store,
-	id identity.Identity,
-) ([]projection.HealthView, error) {
-	return store.QueryDocs(ctx, st, projection.CollectionHealth, store.Key(id.Org, id.Workspace, ""),
-		nil,
-		func(a, b projection.HealthView) bool { return a.Name < b.Name })
 }

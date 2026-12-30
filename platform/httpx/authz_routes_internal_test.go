@@ -386,7 +386,7 @@ var authorizedRoutes = []struct{ method, path, role string }{
 	{"POST", "/v1/providers", "editor"},
 	{"GET", "/v1/providers/health", "viewer"},
 	{"GET", "/v1/providers/{name}/{version}", "viewer"},
-	{"POST", "/v1/providers/{name}/{version}/configure", "editor"},
+	{"POST", "/v1/providers/{name}/{version}/bind", "editor"},
 	{"POST", "/v1/providers/{name}/{version}/test", "editor"},
 	{"POST", "/v1/providers/{name}/{version}/approve", "approver"},
 	{"POST", "/v1/providers/{name}/{version}/deploy", "approver"},

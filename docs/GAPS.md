@@ -8,12 +8,11 @@ before relying on any claim elsewhere.
 
 ## Surfaces that record but do not act
 
-Four surfaces exist in the API and UI and currently record lifecycle events without the behaviour
+Three surfaces exist in the API and UI and currently record lifecycle events without the behaviour
 the events describe. Treat them as absent.
 
 | Surface | What it suggests | What happens |
 | --- | --- | --- |
-| **Provider lifecycle** (`/v1/providers`) | Pausing or retiring a provider stops its traffic; conformance tests and health are measured. | No fetch consults provider state. The conformance test is one fetch that passes on any valid JSON. Health counts only manual successful fetches, so errors are always zero. |
 | **Solution packs** (`/v1/packs`) | Installing a pack adds its flows, policies, and case types to the workspace. | Install records an event and creates nothing. Any non-empty string is accepted as a signature. |
 | **Communication channels** (`/v1/comms`) | Messages are sent to applicants and delivery is tracked. | There is no sender. The "delivery" endpoint stores whatever the caller reports. |
 | **Tenant suspension and quotas** (`/v1/tenancy`) | Suspending a tenant or revoking a member removes access; quotas limit usage. | Access is unchanged. Only the workspace count is enforced; decision, artifact, and spend quotas, residency, and plan are stored and never read. |

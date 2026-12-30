@@ -126,6 +126,7 @@
   import CommentThread from '#lib/CommentThread.svelte';
   import RelativeTime from '#lib/RelativeTime.svelte';
   import FlowNode from '#lib/FlowNode.svelte';
+  import ConnectReference from '#lib/ConnectReference.svelte';
   import BpmnNode from '#lib/BpmnNode.svelte';
   import LaneBand from '#lib/LaneBand.svelte';
   import {
@@ -4377,13 +4378,10 @@
                   />
                 </label>
               {:else if selected.type === 'connect'}
-                <label>
-                  connector <input
-                    value={asText(nodeCfg().connector)}
-                    oninput={(e) => patchCfg({ connector: e.currentTarget.value })}
-                    aria-label="connector"
-                  />
-                </label>
+                <ConnectReference
+                  value={asText(nodeCfg().connector)}
+                  onchange={(connector) => patchCfg({ connector })}
+                />
                 <label>
                   output key <input
                     value={asText(nodeCfg().output)}

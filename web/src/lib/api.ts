@@ -3281,18 +3281,21 @@ export interface ConnectorFetch {
   at: string;
 }
 
-// fetchConnector exercises the real configured source and records its response,
-// exactly as a Connect node does before deterministic flow execution.
+// fetchConnector fetches through the governed path and records the response,
+// exactly as a Connect node does before deterministic flow execution. The name
+// is a provider, served from its binding in the environment, or a bare
+// connector, which serves the sandbox only.
 export async function fetchConnector(
   key: string,
   name: string,
   params: unknown,
+  environment: 'sandbox' | 'staging' | 'production' = 'sandbox',
   fetcher: typeof fetch = recordingFetch
 ): Promise<{ fetch_id: string; response: unknown; event_id: string; seq: number }> {
   const res = await fetcher(`/v1/context/connectors/${encodeURIComponent(name)}/fetch`, {
     method: 'POST',
     headers: jsonHeaders(key),
-    body: JSON.stringify({ params })
+    body: JSON.stringify({ environment, params })
   });
   if (!res.ok) {
     return errorOrStatus(res, `POST connector ${name} fetch`);
@@ -8445,16 +8448,44 @@ export function revokeMembership(
 }
 
 // ---------------------------------------------------------------------------
-// Providers (versioned provider lifecycle: install → test → approve → deploy).
+// Providers: the governance layer of connectors. A provider version binds one
+// connector definition per environment and declares the contract its fetches
+// run under; its lifecycle decides whether a fetch is served.
+
+export type ProviderEnvironment = 'sandbox' | 'staging' | 'production';
+
+export const PROVIDER_ENVIRONMENTS: ProviderEnvironment[] = ['sandbox', 'staging', 'production'];
+
+export type ProviderStage = 'deployed' | 'paused' | 'retired';
 
 export interface ProviderConformance {
-  schema: string;
+  // JSON Schema every response must satisfy.
+  schema: unknown;
   idempotency_header?: string;
-  supports_pagination?: boolean;
   max_retries?: number;
   timeout_seconds: number;
   circuit_breaker_failure_threshold?: number;
   cost_per_fetch_usd?: number;
+}
+
+export interface ProviderBinding {
+  environment: ProviderEnvironment;
+  connector: string;
+  bound_by: string;
+  bound_at: string;
+}
+
+// ProviderTestEvidence is one conformance test, produced by the platform.
+export interface ProviderTestEvidence {
+  environment: ProviderEnvironment;
+  passed: boolean;
+  connector: string;
+  connector_revision: number;
+  attempts: number;
+  latency_ms: number;
+  details: string;
+  tested_by: string;
+  tested_at: string;
 }
 
 export interface ProviderView {
@@ -8465,38 +8496,54 @@ export interface ProviderView {
   manifest: {
     name: string;
     version: number;
-    connector: string;
+    connector_type: string;
     description: string;
+    fixture: unknown;
     conformance: ProviderConformance;
     defined_by: string;
     defined_at: string;
   };
-  configured?: Record<string, unknown>;
-  tested: boolean;
+  bindings: Partial<Record<ProviderEnvironment, ProviderBinding>>;
+  evidence: Partial<Record<ProviderEnvironment, ProviderTestEvidence>>;
   approved: boolean;
-  deployments?: Record<string, string>;
+  approval?: { request_id: string; approved_by: string; reason: string; approved_at: string };
+  deployments: Partial<Record<ProviderEnvironment, ProviderStage>>;
   updated_at: string;
 }
 
+// ProviderHealth is the fetch health of one reference in one environment,
+// counted from every fetch asked of the platform. An ungoverned reference is a
+// bare connector, which serves the sandbox only.
 export interface ProviderHealth {
   org: string;
   workspace: string;
   name: string;
-  environment: string;
+  governed: boolean;
+  environment: ProviderEnvironment;
   fetches: number;
-  errors: number;
+  served: number;
+  failed: number;
+  refused: number;
+  failures?: Record<string, number>;
+  latency_ms_total: number;
+  latency_ms_max: number;
+  cost_usd: number;
   last_success?: string;
-  last_error?: string;
+  last_failure?: string;
+  last_detail?: string;
+}
+
+export interface ProviderInstall {
+  name: string;
+  connector_type: string;
+  description: string;
+  fixture: unknown;
+  conformance: ProviderConformance;
 }
 
 export function installProvider(
   key: string,
-  request: {
-    name: string;
-    connector: string;
-    description: string;
-    conformance: ProviderConformance;
-  },
+  request: ProviderInstall,
   fetcher: typeof fetch = recordingFetch
 ): Promise<{ event_id: string; seq: number; version: number }> {
   return modelingJSON(key, '/v1/providers', 'POST', request, fetcher);
@@ -8530,11 +8577,49 @@ export function getProvider(
   );
 }
 
+// bindProvider names the connector definition a provider version serves an
+// environment from.
+export function bindProvider(
+  key: string,
+  name: string,
+  version: number,
+  environment: ProviderEnvironment,
+  connector: string,
+  fetcher: typeof fetch = recordingFetch
+): Promise<EventAck> {
+  return modelingJSON(
+    key,
+    `/v1/providers/${encodeURIComponent(name)}/${version}/bind`,
+    'POST',
+    { environment, connector },
+    fetcher
+  );
+}
+
+// testProvider runs the conformance test in one environment. The platform
+// fetches and judges; the request states no result, and the evidence that
+// comes back says whether the test passed.
+export function testProvider(
+  key: string,
+  name: string,
+  version: number,
+  environment: ProviderEnvironment,
+  fetcher: typeof fetch = recordingFetch
+): Promise<{ event_id: string; seq: number; evidence: ProviderTestEvidence }> {
+  return modelingJSON(
+    key,
+    `/v1/providers/${encodeURIComponent(name)}/${version}/test`,
+    'POST',
+    { environment },
+    fetcher
+  );
+}
+
 export function providerAction(
   key: string,
   name: string,
   version: number,
-  action: 'approve' | 'deploy' | 'pause' | 'resume' | 'retire' | 'test' | 'configure',
+  action: 'approve' | 'deploy' | 'pause' | 'resume' | 'retire',
   body: unknown,
   fetcher: typeof fetch = recordingFetch
 ): Promise<EventAck> {
@@ -8547,11 +8632,13 @@ export function providerAction(
   );
 }
 
+// upgradeProvider moves an environment to another version of the provider: a
+// newer one, or an older one to roll back.
 export function upgradeProvider(
   key: string,
   name: string,
   toVersion: number,
-  environment: string,
+  environment: ProviderEnvironment,
   fetcher: typeof fetch = recordingFetch
 ): Promise<EventAck> {
   return modelingJSON(

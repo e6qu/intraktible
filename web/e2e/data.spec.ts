@@ -221,3 +221,55 @@ test('browses an entity and its event timeline', async ({ page, request }) => {
   await expect(page.locator('.timeline')).toContainText('[erased]');
   await expect(page.locator('.timeline')).not.toContainText('private@example.test');
 });
+
+// A definition a provider binds is governed: the Data page names the provider and
+// offers no fetch by the definition's own name, and the API refuses one.
+test('a connector bound by a provider is shown as governed and is not fetched by its own name', async ({
+  page,
+  request
+}) => {
+  const suffix = uniq();
+  const definition = `governed-${suffix}`;
+  const provider = `governor-${suffix}`;
+  const headers = { 'X-Api-Key': 'dev-sandbox-key' };
+  const defined = await request.post('/v1/context/connectors', {
+    headers,
+    data: { name: definition, type: 'static', config: { data: { ok: true } } }
+  });
+  expect(defined.ok()).toBeTruthy();
+  const before = await request.post(`/v1/context/connectors/${definition}/fetch`, {
+    headers,
+    data: { params: {} }
+  });
+  expect(before.ok()).toBeTruthy();
+
+  const installed = await request.post('/v1/providers', {
+    headers,
+    data: {
+      name: provider,
+      connector_type: 'static',
+      description: 'Governs the definition',
+      fixture: {},
+      conformance: { schema: { type: 'object' }, timeout_seconds: 5 }
+    }
+  });
+  expect(installed.ok()).toBeTruthy();
+  const bound = await request.post(`/v1/providers/${provider}/1/bind`, {
+    headers,
+    data: { environment: 'sandbox', connector: definition }
+  });
+  expect(bound.ok()).toBeTruthy();
+
+  const after = await request.post(`/v1/context/connectors/${definition}/fetch`, {
+    headers,
+    data: { params: {} }
+  });
+  expect(after.status()).toBe(409);
+
+  await page.goto('/data');
+  const row = page.locator('tbody tr').filter({ hasText: definition });
+  await expect(row.getByTestId('connector-governed')).toHaveText(`${provider} v1 · sandbox`);
+  await row.getByRole('button', { name: 'Inspect / test' }).click();
+  await expect(page.getByTestId('connector-governed-note')).toContainText(provider);
+  await expect(page.getByRole('button', { name: 'Test connector' })).toHaveCount(0);
+});

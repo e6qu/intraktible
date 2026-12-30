@@ -46,6 +46,7 @@ engine, and its data and connector layers are thinner than commercial decisionin
 | Erasure and retention | Per-subject keys; erasure destroys the key so ciphertext in the log becomes unreadable while events remain. Legal hold and policy-driven retention. | The erasure endpoints are not yet in the published OpenAPI document. |
 | Consent and sharing | A consent ledger with evidence and a GLBA sharing opt-out, both enforced in the decision path. | — |
 | Encryption at rest | AES-256-GCM over event payloads and projection documents, with key rotation and no migration pass. | The key is operator-supplied. Event metadata and store keys stay plaintext. |
+| Data-source governance | A provider binds one connector definition per environment and declares a contract (schema, timeout, retries, circuit threshold, idempotency header, cost). A fetch is served only by a version that passed its conformance test there, was approved by someone other than its author, and is deployed; pause and retire refuse fetches with a typed error. Every fetch is recorded and counted in health. | A connector no provider binds serves the sandbox only. Cost is the declared per-fetch figure, not a bill. |
 | Connector credentials | Sealed before they are recorded; AWS KMS or GCP Cloud KMS can hold the key. | KMS covers connector credentials only, not the at-rest key. |
 | Model risk | An SR 11-7 style inventory of flows, models, and agents with validation evidence, monitoring, and open issues. | Externally registered model artifacts have no trust anchor yet (PLAN §8b.9a, E11). |
 
@@ -77,8 +78,6 @@ These surfaces exist in the API and UI but currently record lifecycle events wit
 They must not be counted as controls. Each is scheduled to be made real or removed
 (PLAN §8b.9a).
 
-- **Provider lifecycle** — pausing or retiring a provider does not stop a connector fetch;
-  conformance and health are not measured.
 - **Solution packs** — installing a pack creates nothing; the signature is not verified.
 - **Communication channels** — there is no sender.
 - **Tenant suspension and quotas** — only the workspace count is enforced.

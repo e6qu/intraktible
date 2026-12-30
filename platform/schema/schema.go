@@ -37,18 +37,36 @@ func ValidateObject(schema json.RawMessage, data map[string]any) error {
 	if len(schema) == 0 {
 		return nil
 	}
+	return Validate(schema, data)
+}
+
+// Validate checks any decoded JSON value against schema. Unlike ValidateObject
+// it requires a schema: an absent one is a broken contract, not an empty one.
+func Validate(schema json.RawMessage, value any) error {
+	node, err := Parse(schema)
+	if err != nil {
+		return err
+	}
+	v := &validator{root: node}
+	return v.validate(node, value, "(root)", 0)
+}
+
+// Parse decodes a schema document and checks it is one: a JSON object or a
+// boolean. It returns the decoded node.
+func Parse(schema json.RawMessage) (any, error) {
+	if len(schema) == 0 {
+		return nil, fmt.Errorf("schema: a schema is required")
+	}
 	var node any
 	if err := json.Unmarshal(schema, &node); err != nil {
-		return fmt.Errorf("schema: not a valid schema document: %w", err)
+		return nil, fmt.Errorf("schema: not a valid schema document: %w", err)
 	}
 	switch node.(type) {
 	case map[string]any, bool:
-		// ok — a schema is an object or a boolean
+		return node, nil
 	default:
-		return fmt.Errorf("schema: a schema must be a JSON object or boolean, got %T", node)
+		return nil, fmt.Errorf("schema: a schema must be a JSON object or boolean, got %T", node)
 	}
-	v := &validator{root: node}
-	return v.validate(node, data, "(root)", 0)
 }
 
 type validator struct {

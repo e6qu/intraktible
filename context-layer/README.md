@@ -50,7 +50,25 @@ Entities, events, the feature engine, and connectors:
   boundary; config is **validated at define time** (a bad endpoint/credential fails on save, not on
   first fetch). Invoking a connector is an effect performed by the shell and **recorded as a
   `ConnectorFetched` event**, so the stored response — never a re-fetch — is what replay/audit reads.
-  The `Connect` interface + a registry make new connector types pluggable.
+  An **extension** definition calls an HTTP endpoint you run, in the published
+  [extension contract](../docs/EXTENSIONS.md): a versioned request, data or one error of a fixed
+  taxonomy, and a conformance run (`intraktible extension conformance`).
+- **Providers govern connectors** (`providers/`). A connector definition has no environment and no
+  lifecycle of its own; a provider gives it both. A provider version declares a contract (response
+  schema, per-attempt timeout, retry bound, circuit threshold, idempotency header, cost per fetch)
+  and binds one definition per environment. Every fetch, whoever asks, goes through one gateway
+  (`providers/gateway`) that resolves the reference for the environment:
+  - a **provider name** is served from the binding of the version deployed in that environment,
+    under the provider's contract, and its response must satisfy the declared schema; not deployed,
+    paused, or retired is a typed refusal (HTTP 409, a failed Connect node);
+  - a **connector no provider binds** is served in the sandbox only;
+  - a **definition a provider binds** is not reachable by its own name.
+
+  The gateway records one `providers.fetch_recorded` event per fetch (served, failed with its
+  class, or refused with its reason, with attempts, latency, and cost), and health is projected
+  from those. The conformance test fetches the provider's fixture through one environment's binding
+  and records evidence for that environment; deploy requires passing evidence against the
+  definition's current revision and an independent approval.
 - HTTP (under `/v1/`, X-Api-Key / session auth, org+workspace scoped):
   - `POST /v1/context/entities` — record/patch `{entity_type, entity_id, attributes?}`
   - `GET /v1/context/entities?type=` — the entity list, optionally filtered by type
@@ -62,13 +80,16 @@ Entities, events, the feature engine, and connectors:
   - `GET /v1/context/features?type=` — the feature definitions, optionally filtered by type
   - `POST /v1/context/connectors` — define `{name, type, config?}`
   - `GET /v1/context/connectors?type=` — the connector definitions, optionally filtered by type
-  - `POST /v1/context/connectors/{name}/fetch` — invoke `{params?}` → `{fetch_id, response}` (recorded)
+  - `POST /v1/context/connectors/{name}/fetch` — fetch `{environment?, params?}` through the governed
+    path → `{fetch_id, response}` (recorded). `name` is a provider or an unbound connector;
+    `environment` defaults to `sandbox`. Unknown name → 404, refused → 409, failed → 502.
   - `GET /v1/context/connectors/{name}/fetches` — the recorded fetch history, newest first
 - Run it: `intraktible serve --modules=context-layer`.
 
 Consumed by the decision engine: when traversal reaches a flow's **Connect node**, the pure
-interpreter yields the exact current record; the shell calls the defined connector through the
-`connectors.Provider` adapter, records the effect evidence, and resumes under `connect.<output>`.
+interpreter yields the exact current record; the shell fetches the node's reference through the
+provider gateway in the decision's environment, records the effect evidence, and resumes under
+`connect.<output>`.
 Rule nodes read the separately recorded feature snapshot. Both use ports so the engine never imports
 this layer.
 

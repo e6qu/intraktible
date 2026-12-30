@@ -317,7 +317,7 @@ type plaidConnector struct {
 	client   *http.Client
 }
 
-func newPlaid(config json.RawMessage, egress EgressPolicy) (plaidConnector, error) {
+func newPlaid(config json.RawMessage, egress EgressPolicy, timeout time.Duration) (plaidConnector, error) {
 	var cfg plaidConfig
 	if len(config) > 0 {
 		if err := json.Unmarshal(config, &cfg); err != nil {
@@ -336,7 +336,7 @@ func newPlaid(config json.RawMessage, egress EgressPolicy) (plaidConnector, erro
 	}
 	return plaidConnector{
 		baseURL: "https://" + host, clientID: cfg.ClientID, secret: cfg.Secret,
-		path: cfg.Path, client: egress.Client(fetchTimeout),
+		path: cfg.Path, client: egress.Client(timeout),
 	}, nil
 }
 
@@ -390,7 +390,7 @@ type stripeConnector struct {
 	client    *http.Client
 }
 
-func newStripe(config json.RawMessage, egress EgressPolicy) (stripeConnector, error) {
+func newStripe(config json.RawMessage, egress EgressPolicy, timeout time.Duration) (stripeConnector, error) {
 	var cfg stripeConfig
 	if len(config) > 0 {
 		if err := json.Unmarshal(config, &cfg); err != nil {
@@ -403,7 +403,7 @@ func newStripe(config json.RawMessage, egress EgressPolicy) (stripeConnector, er
 	if !strings.HasPrefix(cfg.Path, "/") {
 		return stripeConnector{}, fmt.Errorf("context-layer: stripe connector path must start with /, got %q", cfg.Path)
 	}
-	return stripeConnector{baseURL: stripeBaseURL, secretKey: cfg.SecretKey, path: cfg.Path, client: egress.Client(fetchTimeout)}, nil
+	return stripeConnector{baseURL: stripeBaseURL, secretKey: cfg.SecretKey, path: cfg.Path, client: egress.Client(timeout)}, nil
 }
 
 // Fetch GETs the configured Stripe resource (with any flat params as query string)
@@ -470,7 +470,7 @@ type creditBureauConnector struct {
 	client       *http.Client
 }
 
-func newCreditBureau(config json.RawMessage, egress EgressPolicy) (creditBureauConnector, error) {
+func newCreditBureau(config json.RawMessage, egress EgressPolicy, timeout time.Duration) (creditBureauConnector, error) {
 	var cfg creditBureauConfig
 	if len(config) > 0 {
 		if err := json.Unmarshal(config, &cfg); err != nil {
@@ -498,7 +498,7 @@ func newCreditBureau(config json.RawMessage, egress EgressPolicy) (creditBureauC
 		scoreField:   orDefault(cfg.ScoreField, "score"),
 		bandField:    orDefault(cfg.BandField, "band"),
 		reasonsField: orDefault(cfg.ReasonsField, "reason_codes"),
-		client:       egress.Client(fetchTimeout),
+		client:       egress.Client(timeout),
 	}, nil
 }
 

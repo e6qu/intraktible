@@ -35,7 +35,10 @@ Agent definitions and runs:
   and fed back, until it returns a final answer (or the step limit trips, a recorded `failed` run).
   Every tool call (name, arguments, result/error) is recorded on the run, so a tool-using run is fully
   auditable and replay-stable. The reference `tools.ConnectorToolbox` exposes Context Layer connectors
-  as tools. The OpenAI-compatible HTTP provider supports tool-calling; the **Stub** answers directly.
+  as tools. A tool fetch goes through the same provider gateway as a Connect node: inside a
+  decision it runs in the decision's environment, and a run started outside a decision is a sandbox
+  fetch, so it reaches a provider's sandbox binding or an unbound connector and nothing else. The
+  OpenAI-compatible HTTP provider supports tool-calling; the **Stub** answers directly.
 - **Async runs** (event-sourced): `run {async:true}` durably accepts one
   idempotent logical run before returning `202 {run_id, status:"running"}`. A
   scalable worker pool claims each attempt with an owner, lease, and heartbeat,

@@ -98,7 +98,7 @@ import (
 	"github.com/e6qu/intraktible/platform/sharing"
 	"github.com/e6qu/intraktible/platform/store"
 	"github.com/e6qu/intraktible/platform/web"
-	providerscmd "github.com/e6qu/intraktible/providers/command"
+	providersgateway "github.com/e6qu/intraktible/providers/gateway"
 	providersprojection "github.com/e6qu/intraktible/providers/projection"
 	providersservice "github.com/e6qu/intraktible/providers/service"
 	"github.com/e6qu/intraktible/reconsideration"
@@ -348,10 +348,16 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 		slog.Info("connectors: credential-field encryption enabled")
 	}
 
-	// Agents that declare tools call Context Layer connectors through this toolbox
-	// during a tool-calling run (shared by the Agent Manager and the engine's AI node).
-	connectorProvider := connectors.Provider{Store: st, Egress: egress, Secrets: connectorSecrets}
-	toolbox := tools.ConnectorToolbox{Fetcher: connectorProvider}
+	// Every connector fetch — a flow's Connect node, an agent's tool call, an
+	// operator's manual fetch, a provider's conformance test — goes through the
+	// fetch gateway, which decides whether a provider lets it be served in the
+	// environment, runs it under the provider's contract, and records it.
+	providerCommands, fetchGateway := providersgateway.Wire(
+		log, st, connectors.Provider{Store: st, Egress: egress, Secrets: connectorSecrets}, now,
+	)
+	// Agents that declare tools call connectors through this toolbox during a
+	// tool-calling run (shared by the Agent Manager and the engine's AI node).
+	toolbox := tools.ConnectorToolbox{Fetcher: fetchGateway.AgentTools()}
 
 	// The erasure vault crypto-shreds PII: it backs the /v1/erasure admin surface
 	// and seals the Context Layer's configured PII event fields per subject.
@@ -438,7 +444,7 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 		decideOpts := []enginecmd.DecideOption{
 			enginecmd.WithNow(now),
 			enginecmd.WithFeatures(features.Provider{Store: st}),
-			enginecmd.WithConnectors(connectorProvider),
+			enginecmd.WithConnectors(fetchGateway.Decisions()),
 			enginecmd.WithAgents(agents.Provider{Store: st, Registry: aiRegistry, Tools: toolbox}),
 			enginecmd.WithModels(enginemodels.Provider{Store: st, HTTP: egress.Client(10 * time.Second)}),
 			enginecmd.WithConsent(consentGate{store: st, cmd: consentHandler, now: now}),
@@ -576,14 +582,15 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 	if enabled(cfg.Modules, "context-layer") {
 		contextOptions := []contextservice.Option{
 			contextservice.WithNow(now),
-			contextservice.WithEgress(egress),
 			contextservice.WithSecrets(connectorSecrets),
 			contextservice.WithErasure(erasureVault, erasurePIIFields),
 		}
 		if modelingService != nil {
 			contextOptions = append(contextOptions, contextservice.WithContracts(modelingService))
 		}
-		contextservice.New(contextcmd.NewHandler(log).WithNow(now), st, contextOptions...).Routes(api)
+		contextservice.New(
+			contextcmd.NewHandler(log).WithNow(now), st, fetchGateway.Manual(), contextOptions...,
+		).Routes(api)
 	}
 	srv := &Server{}
 	srv.caseScheduler = caseScheduler
@@ -677,9 +684,10 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 	tenancyHandler := tenancycmd.NewHandler(log).WithNow(now)
 	tenancyservice.New(tenancyHandler, st, apiKeys).Routes(api)
 
-	// Providers: versioned provider lifecycle (install → test → approve → deploy →
-	// pause/resume → upgrade → retire) per environment, plus health reads.
-	providersservice.New(providerscmd.NewHandler(log).WithNow(now), st, connectorProvider).Routes(api)
+	// Providers: the governance layer of connectors. A provider version binds a
+	// connector definition per environment and declares the contract its fetches
+	// run under; its lifecycle decides whether the gateway serves a fetch.
+	providersservice.New(providerCommands, st, fetchGateway).Routes(api)
 
 	// Solution packs: signed, versioned, dependency-pinned pack manifests with an
 	// install/upgrade/rollback/retire lifecycle into the workspace.

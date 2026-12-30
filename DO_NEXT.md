@@ -31,14 +31,13 @@ decided in PLAN §8b.9a — do not reopen them.
 
 ### E10 — the ecosystem made real
 
-12. **[F-5, F-6] Providers govern nothing.** Nothing in `context-layer/` or `decision-engine/`
-    reads provider state. The conformance test is one `tester.Fetch(ctx, id, connector, {})` that
-    passes on any valid JSON (`providers/service/service.go`, `test`) and marks all three
-    environments tested (`providers/command/command.go`, `Test`); it no longer accepts a result
-    from the caller. Health counts only `context.connector_fetched`,
-    emitted only after a successful manual fetch (`context-layer/service/service.go:566`); failures
-    return 502 and record nothing, and Connect-node traffic is not counted. Decided: providers
-    become the governance and environment layer of connectors.
+12. **[F-5, F-6, F-15] Providers govern connectors — done on the branch, not yet merged.**
+    `providers/gateway` is the one fetch path (Connect node, agent tool, manual fetch, conformance
+    test). Evidence: `cmd/intraktible/integration_test.go`
+    `TestAProviderGovernsAProductionDecisionsConnectNode`, `providers/service/service_test.go`,
+    `web/e2e/providers.spec.ts`. The extension contract is published (`docs/EXTENSIONS.md`,
+    `intraktible extension contract|conformance`). Remaining for F-15: the API-key `staging` scope
+    is E11 (item 20).
 13. **[F-3] Packs install nothing.** `packs/command/command.go:151` `Install` only appends
     `packs.installed`; no consumer exists outside `packs/`. The signature check is "non-empty"
     (`packs/domain/domain.go:98`). Decided: build on the governed canonical import
@@ -50,9 +49,6 @@ decided in PLAN §8b.9a — do not reopen them.
 15. **[F-7] Unread evidence-source field.** `case-manager/domain/enterprise.go:116-149`
     (`EvidenceSource`, `EvidenceRequirement.Source`) is never validated, enforced, projected, or
     shown.
-16. **[F-15] Connectors have no environment.** Sandbox and production decisions call the same
-    endpoint with the same credentials. Closed by item 12's design.
-
 ### E11 — tenancy that governs access
 
 17. **[F-8] Tenant lifecycle changes no access.** Nothing outside `tenancy/` reads tenancy state.
@@ -83,8 +79,9 @@ decided in PLAN §8b.9a — do not reopen them.
 - **Keyword sweep is clean.** No stub, fake, mock, or placeholder in non-test Go or web code is
   presented as real. `mock_bureau` is labelled; the `platform/ai` Stub is opt-in through
   `INTRAKTIBLE_AI_STUB` and never substituted silently; the Fake KMS is test-only.
-- **Verified real on 2026-12-30:** the HTTP, GraphQL, SQL, Plaid, Stripe, bureau-shaped, sanctions,
-  and extension connectors; connector retry and circuit breaking
+- **Verified real on 2026-12-30:** the HTTP, GraphQL, SQL, Plaid, Stripe, bureau-shaped, and sanctions
+  connectors (the extension connector was real but untested and retried nothing; it now enforces
+  the published contract, `docs/EXTENSIONS.md`); connector retry and circuit breaking
   (`context-layer/connectors/resilience.go`); AWS and GCP KMS; operator-supplied AI pricing
   (`agent-manager/agents/cost.go`); the leader-elected scheduler (`platform/scheduler/loop.go`);
   `backup` / `restore`; `/capacity`; compliance registers; governed canonical import.

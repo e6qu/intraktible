@@ -164,8 +164,7 @@ func builtinCatalog() []Template {
 }
 
 // Extension templates live in a separate append so they can be added without
-// disturbing the original catalog order. The extension type is the
-// out-of-process protocol: no third-party code runs inside the API process.
+// disturbing the original catalog order.
 func extensionTemplates() []Template {
 	return []Template{
 		{
@@ -173,7 +172,7 @@ func extensionTemplates() []Template {
 			Name:        "Out-of-process extension",
 			Category:    "Extension",
 			Type:        "extension",
-			Description: "A trusted HTTP endpoint inside your VPC that receives the caller's tenant identity and the Connect-node params, and returns a JSON response. The extension owns its own auth; the platform never carries credentials in its config. This is the out-of-process extension protocol — no third-party code runs inside the API/decision process.",
+			Description: "An HTTP endpoint you run that implements a connector outside the platform. It receives the tenant and the fetch params and answers in the published extension contract: data, or one error of a fixed taxonomy. No third-party code runs inside the API or decision process. Check an endpoint with `intraktible extension conformance` before defining it.",
 			Config:      json.RawMessage(`{"url":"https://extension.internal:8443/fetch","timeout_seconds":10}`),
 		},
 	}

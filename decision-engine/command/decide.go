@@ -1116,6 +1116,11 @@ func (h *DecideHandler) DecideWithInvocation(
 	if !domain.ValidEnvironment(env) {
 		return DecideResult{}, fmt.Errorf("%w: invalid environment %q (sandbox|staging|production)", ErrBadRequest, env)
 	}
+	// Every effect the decision performs runs in its environment.
+	ctx, err = effect.WithEnvironment(ctx, env)
+	if err != nil {
+		return DecideResult{}, err
+	}
 	inv, err = normalizeInvocation(slug, env, inv, false, false)
 	if err != nil {
 		return DecideResult{}, err
@@ -1519,6 +1524,11 @@ func (h *DecideHandler) ResumeDecision(
 	if rec.Status != "suspended" || len(rec.SuspendState) == 0 {
 		return DecideResult{}, fmt.Errorf("decision-engine: decision %q is not suspended", decisionID)
 	}
+	// The resumed half of the decision runs in the environment it started in.
+	ctx, err = effect.WithEnvironment(ctx, rec.Environment)
+	if err != nil {
+		return DecideResult{}, err
+	}
 	if rec.CaseID == "" {
 		return DecideResult{}, fmt.Errorf("decision-engine: suspended decision %q has no linked review case", decisionID)
 	}
@@ -1901,7 +1911,11 @@ func (h *DecideHandler) previewWithInvocation(
 	if !domain.ValidEnvironment(env) {
 		return DecideResult{}, fmt.Errorf("%w: invalid environment %q (sandbox|staging|production)", ErrBadRequest, env)
 	}
-	inv, err := normalizeInvocation(slug, env, inv, true, internal)
+	ctx, err := effect.WithEnvironment(ctx, env)
+	if err != nil {
+		return DecideResult{}, err
+	}
+	inv, err = normalizeInvocation(slug, env, inv, true, internal)
 	if err != nil {
 		return DecideResult{}, err
 	}

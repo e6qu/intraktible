@@ -730,25 +730,39 @@ Spans: **Operations** (`/healthz`, `/readyz`, `/capacity`, `/metrics`), CLI
    bound (writes always admitted). Outcome: explicit network policy and overload
    backpressure.
 
-### Record a data provider's lifecycle
+### Govern a data source with a provider
 
-Spans: **Providers** (`/providers`), CLI (`intraktible providers`).
+Spans: **Data** (`/data`), **Providers** (`/providers`), the flow editor, CLI
+(`intraktible providers`, `intraktible extension`).
 
-> **This is a lifecycle ledger.** No connector fetch or decision consults provider
-> state, so pausing, retiring, or never deploying a provider does not stop traffic to
-> the connector behind it. To stop a connector, change or remove the connector itself
-> (see _Set up context data and call it from a flow_).
+A provider is the name a flow or an agent fetches through. It decides which connector
+definition serves each environment and whether a fetch is served at all.
 
-1. Install a provider version: name, backing connector type, description, and a
-   declared contract (schema, timeout, retries, cost). Outcome: an immutable,
-   versioned manifest. The declared contract is not enforced on fetches.
-2. Configure it for an environment and run the **conformance test** — one fetch
-   through the backing connector that passes if the response is valid JSON. Outcome:
-   the version is marked tested.
-3. An **independent checker approves** it (four-eyes — the installer/author
-   cannot). Outcome: an approval record.
-4. Record deploy, pause/resume, upgrade, and retire per environment. Outcome: an
-   audited lifecycle record. The health panel counts manual successful fetches only.
+1. Define one connector per environment under **Data** (for example a sandbox stub and
+   the production endpoint). Outcome: definitions that serve the sandbox only until a
+   provider binds them.
+2. Install a provider version: name, the connector type it binds, a conformance fixture,
+   and the contract (response schema, per-attempt timeout, retries, circuit threshold,
+   idempotency header, cost per fetch). Outcome: an immutable, versioned manifest.
+3. **Bind** each environment to a definition and run the **conformance test** there. The
+   platform fetches the fixture through that binding and judges the response against the
+   schema. Outcome: per-environment evidence, passed or failed, with the reason.
+4. An **independent approver** approves the version (the installer cannot). Deploy it per
+   environment. Outcome: the provider's name is served in that environment from its
+   binding, under the declared contract.
+5. Name the provider in a flow's Connect node. The editor shows what the reference is
+   served from in each environment. Outcome: a sandbox decision and a production
+   decision reach different endpoints through the same flow.
+6. **Pause** an environment when the source misbehaves. Outcome: every fetch there is
+   refused with a typed error, a decision that reaches the Connect node fails loudly, and
+   the refusal is counted in **Fetch health**. Resume restores service; retire is final
+   for that version in that environment.
+7. Install a new version, bind and test it, and **move** an environment to it; move back
+   to roll back. Outcome: a governed change of endpoint or contract.
+
+A connector no provider binds serves the sandbox only. A definition a provider binds is
+not reachable by its own name. To implement a source the built-in types do not cover,
+write an extension ([docs/EXTENSIONS.md](EXTENSIONS.md)).
 
 ### Record a solution pack's lifecycle
 

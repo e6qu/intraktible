@@ -93,6 +93,8 @@ import {
   logout,
   currentUser,
   listSsoProviders,
+  bindProvider,
+  testProvider,
   listSamlProviders,
   getErasureStatus,
   holdErasureSubject,
@@ -848,15 +850,40 @@ describe('context layer', () => {
     expect(JSON.parse(String(init?.body))).toMatchObject({ name: 'b', type: 'http' });
   });
 
+  it('binds a provider version and runs its conformance test in one environment', async () => {
+    const bound = fetcherReturning(202, { event_id: 'e1', seq: 7 });
+    await bindProvider('k', 'credit bureau', 2, 'production', 'bureau-prod', bound);
+    expect(bound.mock.calls[0][0]).toBe('/v1/providers/credit%20bureau/2/bind');
+    expect(JSON.parse(String(bound.mock.calls[0][1]?.body))).toEqual({
+      environment: 'production',
+      connector: 'bureau-prod'
+    });
+
+    // The test request names the environment and states no result; whether it
+    // passed is read from the evidence the platform sends back.
+    const tested = fetcherReturning(200, {
+      event_id: 'e2',
+      seq: 9,
+      evidence: { environment: 'production', passed: false, details: 'status 500' }
+    });
+    const result = await testProvider('k', 'credit bureau', 2, 'production', tested);
+    expect(JSON.parse(String(tested.mock.calls[0][1]?.body))).toEqual({
+      environment: 'production'
+    });
+    expect(result.evidence.passed).toBe(false);
+    expect(result.evidence.details).toBe('status 500');
+  });
+
   it('tests a connector and reads its recorded fetches', async () => {
     const fetch = fetcherReturning(200, {
       fetch_id: 'fx-1',
       response: { risk_score: 42 }
     });
-    const result = await fetchConnector('k', 'bureau one', { subject: 'a' }, fetch);
+    const result = await fetchConnector('k', 'bureau one', { subject: 'a' }, 'staging', fetch);
     expect(result.response).toEqual({ risk_score: 42 });
     expect(fetch.mock.calls[0][0]).toBe('/v1/context/connectors/bureau%20one/fetch');
     expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({
+      environment: 'staging',
       params: { subject: 'a' }
     });
 

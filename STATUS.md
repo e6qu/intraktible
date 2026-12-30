@@ -21,7 +21,9 @@ recorded there as decided.
 
 **State:** E9 is delivered (PR #193, merged 2026-12-30 as `8ed0804`, CI green).
 E10 is in progress on branch `e10-ecosystem-made-real` (cut from `8ed0804`; no
-PR yet). **Next:** the E10 queue in `DO_NEXT.md`, in order.
+PR yet). On the branch, not on `main`: providers govern connectors and the
+extension contract is published. **Next:** the rest of the E10 queue in
+`DO_NEXT.md`, in order.
 
 ## Standing rules (user-issued, non-negotiable)
 
@@ -61,15 +63,14 @@ crypto-shred erasure; the leader-elected scheduler; backup and restore; the
 wasm demo, which runs the real backend. The frontend calls the real `/v1` API
 on every page.
 
-**Not real** (evidence in `DO_NEXT.md`; one-line register in `BUGS.md`):
+**Not real** (evidence in `DO_NEXT.md`; one-line register in `BUGS.md`). On
+`main` the provider lifecycle is also still a ledger; the branch fixes it.
 
 - Solution packs install nothing; the signature is any non-empty string.
 - Communication channels have no sender.
-- The provider lifecycle does not affect the connector it names.
 - Evidence-source boundaries are one unread field.
 - Tenancy suspension, deletion, membership, and all quotas except the workspace
   count change nobody's access.
-- The provider conformance test is one fetch that passes on any valid JSON.
 - External model-artifact "verification" checks a signature against a key from
   the same request.
 
