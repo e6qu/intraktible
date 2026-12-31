@@ -204,7 +204,9 @@ export async function defineModel(
 
 export interface FeatureImportance {
   feature: string;
-  coefficient: number;
+  /** The raw-space logistic coefficient; absent for a model that has none. */
+  coefficient?: number;
+  /** Share of the total, 0 to 1: of standardized weight (logistic) or of split gain (boosted). */
   importance: number;
 }
 
@@ -212,13 +214,30 @@ export interface TrainReport {
   rows: number;
   positives: number;
   features: string[];
+  /** Gradient-descent steps of a logistic fit, or boosting rounds of a boosted one. */
   iterations: number;
   train_log_loss: number;
+  /** Folds that were scored; 0 when cross-validation did not run. */
   folds: number;
   cv_auc: number;
   cv_log_loss: number;
   cv_accuracy: number;
   importance: FeatureImportance[];
+  /** Boosted fits only: trees in the published model. */
+  trees?: number;
+  /** Boosted fits only: rows that decided where boosting stopped. */
+  validation_rows?: number;
+  validation_log_loss?: number;
+  /** Boosted fits only: fewer trees were kept than were asked for. */
+  stopped_early?: boolean;
+  /** Present when the fit was followed by a calibration on the validation partition. */
+  calibration?: {
+    rows: number;
+    slope: number;
+    offset: number;
+    log_loss_before: number;
+    log_loss_after: number;
+  };
 }
 
 export interface TrainRow {
@@ -248,16 +267,36 @@ export async function trainModel(
   return ((await res.json()) as { report: TrainReport }).report;
 }
 
+/** One group of an input's values, and the share of each population that fell in it. */
+export interface FeatureBin {
+  /** The value the group ends at; absent for the last group, which has no upper end. */
+  upper?: number;
+  baseline_share: number;
+  share: number;
+}
+
 export interface FeatureDrift {
   feature: string;
+  /** Observations of the input in the reported window. */
   count: number;
+  baseline_count: number;
+  /** Population stability index over bins; absent when the window holds no observations. */
+  psi?: number;
+  /**
+   * The index sampling alone reaches one time in twenty for these counts and groups;
+   * absent when either side has too few observations to judge.
+   */
+  psi_noise?: number;
+  bins: FeatureBin[];
+  /** A psi above 0.25 and above psi_noise. */
+  drifting: boolean;
+  // The moments describe the two distributions; they do not decide drifting.
   mean: number;
   std: number;
   baseline_mean: number;
   baseline_std: number;
   mean_shift: number;
   var_ratio: number;
-  drifting: boolean;
 }
 
 export interface ModelDrift {
@@ -268,10 +307,21 @@ export interface ModelDrift {
   window_days: number;
   has_baseline: boolean;
   psi?: number;
+  /** As FeatureDrift.psi_noise, for the prediction distribution. */
+  psi_noise?: number;
   threshold?: number;
+  /** The psi is past the threshold and past psi_noise. */
   firing: boolean;
   alerting: boolean;
-  features?: FeatureDrift[]; // covariate (input) drift vs the baseline
+  /**
+   * This version of the model has recorded what it was scored on. A logistic or boosted
+   * model does from its first prediction; an expression or external model never does.
+   */
+  inputs_recorded: boolean;
+  /** False when the baseline was captured before any inputs were recorded. */
+  has_input_baseline: boolean;
+  /** Each input against the baseline over the same window, the furthest moved first. */
+  features?: FeatureDrift[];
 }
 
 export interface Calibration {

@@ -33,13 +33,13 @@ applicable (different category). Competitor marks reflect vendor claims (see cav
 | AI / agentic | 🟡 governed releases/evals/deployments behind flow AI nodes and cited case assists; one LLM adapter | ✅ Copilot + Agent workbench | ✅ fraud-signal ML + AI agent | 🟡 genAI analytics (LuLu) |
 | Data-connector marketplace | 🟡 ~9 generic types (bureau-shaped/sanctions/plaid/sql); none run against a live vendor | ✅ ~200 claimed | ✅ ~270 claimed (KYC/KYB/AML) | — |
 | Model hosting (serve) | ✅ logistic/GBM/expr/external | ✅ Python endpoints | 🟡 import custom | ✅ (core product) |
-| Model training in-platform | 🟡 logistic only | ❌ | ❌ | ✅ GBM/NN/ensembles (core product) |
-| Explainability / adverse-action codes | ✅ reasons + retained ECOA/FCRA notices | 🟡 "white-box" claim; fair-lending via FairPlay | 🟡 audit trail | ✅ GIG method, FCRA/ECOA reason codes |
+| Model training in-platform | 🟡 logistic + gradient-boosted trees, calibration, points scale; no NN or tuning search | ❌ | ❌ | ✅ GBM/NN/ensembles (core product) |
+| Explainability / adverse-action codes | ✅ reasons + per-input contributions recorded with each prediction + retained ECOA/FCRA notices | 🟡 "white-box" claim; fair-lending via FairPlay | 🟡 audit trail | ✅ GIG method, FCRA/ECOA reason codes |
 | Fair-lending / disparate-impact | ✅ four-fifths screening + exact experiment slices | 🟡 via FairPlay partner | ❌ | ✅ FairBoost LDA search |
 | Backtesting / simulation | ✅ exact-version diff + durable population jobs | ✅ | ✅ backtest + what-if | 🟡 outcomes analysis (in docs) |
 | Governed experiments + shadow | ✅ stable reached cohorts, outcomes, statistics + shadow | ✅ C/C (shadow not confirmed) | ✅ up to 5 + shadow | ❌ |
 | Versioning + maker-checker | ✅ flows, models, policies, experiments | ✅ sign-off workflows | ✅ + rollback | 🟡 model lifecycle only |
-| Drift monitoring | ✅ PSI + covariate + actuals | ❌ not claimed | 🟡 dashboards | ✅ input/output + fair-lending |
+| Drift monitoring | ✅ PSI for predictions and each input, read against sampling noise + actuals | ❌ not claimed | 🟡 dashboards | ✅ input/output + fair-lending |
 | Audit / lineage / replay | ✅ event-sourced deterministic replay | 🟡 audit-ready; a reviewer reports weak lineage | ✅ audit trail | 🟡 model docs |
 | Case management / manual review | ✅ governed types, atomic routing/bulk, evidence, QA, analytics + durable resume | ✅ Case Manager | ✅ + SAR/CTR e-file to FinCEN | ❌ |
 | Feature store (point-in-time) | ✅ as_of + versioning + cache | 🟡 light (Tecton partner for heavy) | ❌ | ❌ |

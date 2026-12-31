@@ -590,7 +590,7 @@ How it is built, and what was decided in the build:
 model cannot be approved for production; one journey per persona reaches its work in at most two
 navigation steps.
 
-*Exit evidence met 2026-12-31 (PR #197).*
+*Delivered 2026-12-31 (PR #197, `6c40498`).*
 
 How it is built, and what was decided in the build:
 
@@ -622,6 +622,79 @@ How it is built, and what was decided in the build:
   `decision-engine/legacy_e2e_test.go`, `server/modules_test.go`, `web/e2e/agent-node.spec.ts`,
   `web/e2e/navigation.spec.ts`.
 
+### 8b.9b Tranche E13 — credit modeling depth
+
+**Why this, and why now.** The corrective program is complete, and the three thinnest places a
+credit-risk team meets first are all in model building ([docs/GAPS.md](docs/GAPS.md), thin areas
+3, 6, and 7): training fits logistic regression only, although gradient-boosted trees are already
+served; a probability is never calibrated or expressed on a points scale; and input drift is a
+mean and variance shift rather than the population stability index the field reports. All three
+are pure, deterministic computation over data the platform already governs, so they need no new
+dependency. The owner left the choice of next work to the builder (2026-12-31).
+
+*Outcome:* a risk team can train a challenger tree model through the same governed job as the
+logistic champion, read a calibrated probability and a score in points from either, and see which
+input has drifted by the measure its validators ask for.
+
+- **Gradient-boosted training.** A second training runtime fits boosted regression trees on the
+  logistic loss: histogram splits over quantile bins, Newton leaf values, shrinkage, depth and
+  leaf-size limits, and early stopping on the validation partition. It is deterministic — no
+  sampling, ties broken by feature order — so the same snapshot and parameters give the same
+  artifact hash. The job, artifact, signature, lineage, evaluation, and approval path are the ones
+  the logistic runtime uses; the served spec is the existing `gbm` kind.
+- **Calibration and score scaling.** A model spec may carry a calibration (a fitted monotone map
+  from raw score to probability) and a scaling (base points, base odds, points to double the
+  odds). The training job fits the calibration on the validation partition when asked, and the
+  evaluation reports calibration error before and after. A prediction then carries the calibrated
+  probability and, where scaling is set, points. Both are part of the hashed, signed spec.
+- **Population stability for inputs.** The drift projection keeps a bounded, data-independent
+  sketch of each input's distribution, so capturing a baseline snapshots it and drift is the
+  population stability index over the baseline's deciles — for the whole history or a recent
+  window — beside the prediction index that already exists. The mean and standard deviation stay
+  as description, not as a second measure of drift.
+
+*Exit evidence:* a boosted model trained twice from one snapshot has one artifact hash and
+separates a non-linear dataset the logistic runtime cannot; a calibrated model's reliability error
+on held-out rows is lower than the uncalibrated one's, and doubling the odds moves its points by
+exactly the configured amount; an input whose live distribution shifts shows a population
+stability index above 0.25 while an unshifted one stays below 0.1.
+
+*Built, and met by test:* `modeling/service/worker_gbm_test.go` (one hash twice; the boosted fit
+scores an AUC of 0.97 or more on the test partition where the logistic fit stays at 0.7 or less;
+a calibrated fit halves its held-out calibration error), `decision-engine/models/explain_test.go`
+(doubling the odds adds exactly the configured points; contributions and baseline sum to the
+log-odds of the probability), and `decision-engine/models/inputs_test.go` (the shifted input
+reads 1.30, the unshifted one 0.012). The tranche is delivered when PR #198 merges.
+
+What the build added to the design:
+
+- **A fit is evaluated only on rows it did not read.** A boosted fit and a calibration both read
+  the validation partition, so their evaluation scores the test partition alone and the job fails
+  if there is none. Which partitions were read belongs to the request, not the runtime.
+- **Every prediction that can be attributed records why.** A logistic model is explained against
+  a reference (the training means), a boosted one along its decision path; contributions and
+  baseline sum to the log-odds of the probability the decision was made on. The decision page
+  shows them. The logistic runtime's contract had named this explanation before anything computed
+  it.
+- **An index is read against sampling noise.** With a handful of observations a group is empty by
+  chance and the index is large: the demo's nine predictions in a week read 2.7. Each index now
+  comes with the level sampling alone reaches one time in twenty for the counts behind it
+  (`platform/stats.StabilityNoise`, checked against simulation), inputs are cut into fewer groups
+  when there are few observations, and nothing under that level is called drift or fires an
+  alert. This applies to a model's prediction index and its alerts and to a flow's
+  `distribution_drift_psi` and `distribution_drift_kl` rules, which had the same flaw.
+- **Input distributions are stored apart from the stats document** the scheduler reads for every
+  model, on a fixed logarithmic grid so that days add up and a replay lands every value where it
+  landed before. The grid's resolution, about 4% of a value's size, is the stated limit.
+- **Artifacts published before this change still verify.** Verification serializes the stored
+  content again, so every field added to it is omitted when empty, and a test holds an artifact
+  serialized by the previous release.
+
+Not done here: the sandbox quick fit (`POST /v1/models/train`) stays logistic-only; no alert is
+sent on an input's index; a projection store that resumes from a checkpoint keeps the documents
+the previous build wrote, so a baseline captured before this change carries no input
+distributions until it is captured again (the report says so) or the projections are rebuilt.
+
 ### 8b.10 Parallel organisational release track
 
 No code PR can manufacture customer trust or regulatory evidence. A production offering also requires
@@ -649,8 +722,9 @@ deployment-owned observers remain the source for priced resources.
   served in pure Go, and an external model is called over HTTP).
 - **Not code:** certifications, penetration tests, data-provider relationships, model-validation
   staffing (§8b.10).
-- **Possible, unscheduled:** GBM training (serving exists); a MySQL connector; message- or
-  signal-driven resume; email and SMS delivery.
+- **Possible, unscheduled:** neural-network training and hyperparameter search; fitting the
+  Scorecard node's bands from data; alerts on an input's stability index; a MySQL connector;
+  message- or signal-driven resume; email and SMS delivery.
 
 ## 10. Open questions
 

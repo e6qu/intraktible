@@ -50,9 +50,10 @@ func TestDriftSchedulerPushesToWebhook(t *testing.T) {
 	}
 
 	dh := command.NewDecideHandler(log, st, command.WithModels(models.Provider{Store: st}))
-	// Three decisions at fico=700 (probability ≈ 0.62) form the baseline; three at
-	// fico=400 (probability ≈ 0.27) then shift the distribution well past threshold.
-	for i := 0; i < 3; i++ {
+	// Twelve decisions at fico=700 (probability ≈ 0.62) form the baseline; twelve at
+	// fico=400 (probability ≈ 0.27) then shift the distribution well past the
+	// threshold, and past what two samples that size would show by chance.
+	for i := 0; i < 12; i++ {
 		if _, err := dh.Decide(ctx, id, "score", "sandbox", map[string]any{"fico": 700}, command.EntityRef{}); err != nil {
 			t.Fatal(err)
 		}
@@ -60,7 +61,7 @@ func TestDriftSchedulerPushesToWebhook(t *testing.T) {
 	if _, err := cmd.CaptureModelBaseline(ctx, id, "risk"); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 3; i++ {
+	for i := 0; i < 12; i++ {
 		if _, err := dh.Decide(ctx, id, "score", "sandbox", map[string]any{"fico": 400}, command.EntityRef{}); err != nil {
 			t.Fatal(err)
 		}

@@ -50,17 +50,21 @@ func (o TrainOptions) withDefaults() TrainOptions {
 	return o
 }
 
-// FeatureImportance ranks a feature's contribution: its raw-space Coefficient plus a
-// standardized Importance (|coefficient on z-scored features|, normalized to sum 1)
-// that is comparable across features on different scales.
+// FeatureImportance ranks a feature's contribution. Importance sums to 1 across the
+// features and is comparable between features on different scales: for a logistic
+// fit it is the share of |coefficient on z-scored features|, for a boosted fit the
+// share of split gain. Coefficient is the raw-space logistic coefficient, and is
+// absent for a model that has none.
 type FeatureImportance struct {
-	Feature     string  `json:"feature"`
-	Coefficient float64 `json:"coefficient"`
-	Importance  float64 `json:"importance"`
+	Feature     string   `json:"feature"`
+	Coefficient *float64 `json:"coefficient,omitempty"`
+	Importance  float64  `json:"importance"`
 }
 
 // TrainReport is the diagnostic output of a fit: dataset shape, the training fit's
-// log-loss, cross-validated metrics, and per-feature importance.
+// log-loss, cross-validated metrics, and per-feature importance. Iterations is the
+// gradient-descent steps of a logistic fit or the boosting rounds of a boosted one.
+// The fields below Importance are a boosted fit's alone.
 type TrainReport struct {
 	Rows         int                 `json:"rows"`
 	Positives    int                 `json:"positives"`
@@ -72,6 +76,14 @@ type TrainReport struct {
 	CVLogLoss    float64             `json:"cv_log_loss"`
 	CVAccuracy   float64             `json:"cv_accuracy"`
 	Importance   []FeatureImportance `json:"importance"`
+
+	Trees             int     `json:"trees,omitempty"`               // trees in the published model
+	ValidationRows    int     `json:"validation_rows,omitempty"`     // rows that decided where boosting stopped
+	ValidationLogLoss float64 `json:"validation_log_loss,omitempty"` // their log-loss at the kept round
+	StoppedEarly      bool    `json:"stopped_early,omitempty"`       // fewer trees were kept than were asked for
+
+	// Calibration is present when the fit was followed by one.
+	Calibration *CalibrationFit `json:"calibration,omitempty"`
 }
 
 // FitLogistic fits a logistic-regression model to rows and returns a servable Spec
@@ -79,23 +91,9 @@ type TrainReport struct {
 // labels, or only one class — nothing to separate).
 func FitLogistic(rows []Row, opts TrainOptions) (Spec, TrainReport, error) {
 	opts = opts.withDefaults()
-	if len(rows) == 0 {
-		return Spec{}, TrainReport{}, fmt.Errorf("models: training needs a non-empty dataset")
-	}
-	if len(rows) > maxTrainRows {
-		return Spec{}, TrainReport{}, fmt.Errorf("models: training dataset has %d rows, over the %d cap", len(rows), maxTrainRows)
-	}
-	pos := 0
-	for i, r := range rows {
-		if r.Label != 0 && r.Label != 1 {
-			return Spec{}, TrainReport{}, fmt.Errorf("models: row %d label %v is not binary (0 or 1)", i, r.Label)
-		}
-		if r.Label == 1 {
-			pos++
-		}
-	}
-	if pos == 0 || pos == len(rows) {
-		return Spec{}, TrainReport{}, fmt.Errorf("models: training needs both classes present (got %d positives of %d)", pos, len(rows))
+	pos, err := checkTrainingRows(rows)
+	if err != nil {
+		return Spec{}, TrainReport{}, err
 	}
 
 	feats := opts.Features
@@ -114,14 +112,44 @@ func FitLogistic(rows []Row, opts TrainOptions) (Spec, TrainReport, error) {
 
 	report := TrainReport{
 		Rows: len(rows), Positives: pos, Features: feats, Iterations: opts.Iterations,
-		TrainLogLoss: logLossOf(spec, rows, feats),
+		TrainLogLoss: logLossWith(spec, rows, logisticProb(feats)),
 		Importance:   importance(feats, spec.Coefficients, stdW),
 	}
 	if opts.Folds >= 2 && opts.Folds <= len(rows) {
-		report.Folds = opts.Folds
-		report.CVAUC, report.CVLogLoss, report.CVAccuracy = crossValidate(rows, feats, opts)
+		err := report.crossValidate(rows, opts.Folds, func(train []Row) (Spec, error) {
+			folded, _, err := fitStandardized(train, feats, opts)
+			return folded, err
+		}, logisticProb(feats))
+		if err != nil {
+			return Spec{}, TrainReport{}, err
+		}
 	}
 	return spec, report, nil
+}
+
+// checkTrainingRows rejects a dataset no binary classifier can be fitted to — empty,
+// over the cap, a label that is not 0 or 1, or one class only — and counts the
+// positives.
+func checkTrainingRows(rows []Row) (int, error) {
+	if len(rows) == 0 {
+		return 0, fmt.Errorf("models: training needs a non-empty dataset")
+	}
+	if len(rows) > maxTrainRows {
+		return 0, fmt.Errorf("models: training dataset has %d rows, over the %d cap", len(rows), maxTrainRows)
+	}
+	pos := 0
+	for i, r := range rows {
+		if r.Label != 0 && r.Label != 1 {
+			return 0, fmt.Errorf("models: row %d label %v is not binary (0 or 1)", i, r.Label)
+		}
+		if r.Label == 1 {
+			pos++
+		}
+	}
+	if pos == 0 || pos == len(rows) {
+		return 0, fmt.Errorf("models: training needs both classes present (got %d positives of %d)", pos, len(rows))
+	}
+	return pos, nil
 }
 
 // fitStandardized fits on z-scored features (well-conditioned gradient descent) and
@@ -140,6 +168,7 @@ func fitStandardized(rows []Row, feats []string, opts TrainOptions) (Spec, []flo
 
 	// De-standardize: wᵢ·(xᵢ-meanᵢ)/stdᵢ = (wᵢ/stdᵢ)·xᵢ - wᵢ·meanᵢ/stdᵢ.
 	coef := make(map[string]float64, len(feats))
+	reference := make(map[string]float64, len(feats))
 	intercept := b
 	for j, f := range feats {
 		if std[j] == 0 {
@@ -147,11 +176,13 @@ func fitStandardized(rows []Row, feats []string, opts TrainOptions) (Spec, []flo
 		}
 		coef[f] = w[j] / std[j]
 		intercept -= w[j] * mean[j] / std[j]
+		// A prediction is explained against the average training row.
+		reference[f] = mean[j]
 	}
 	if len(coef) == 0 {
 		return Spec{}, nil, fmt.Errorf("models: no non-constant features to fit")
 	}
-	return Spec{Kind: KindLogistic, Intercept: intercept, Coefficients: coef}, w, nil
+	return Spec{Kind: KindLogistic, Intercept: intercept, Coefficients: coef, Reference: reference}, w, nil
 }
 
 // gradientDescent minimizes the L2-regularized logistic log-loss by batch gradient
@@ -183,12 +214,19 @@ func gradientDescent(x [][]float64, y []float64, iters int, lr, l2 float64) (w [
 	return w, b
 }
 
-// crossValidate runs k-fold CV with a deterministic index%folds split and returns the
-// mean AUC, log-loss, and accuracy over the folds.
-func crossValidate(rows []Row, feats []string, opts TrainOptions) (auc, logloss, acc float64) {
-	k := opts.Folds
+// crossValidate runs k-fold CV with a deterministic index%folds split and records
+// the mean AUC, log-loss, and accuracy over the folds. fit trains on a fold's rows
+// and prob serves the result against one held-out row.
+//
+// A fold whose training rows hold one class cannot be fitted and is left out; Folds
+// records how many were scored, so a report never claims a fold it did not run. A
+// fit that fails for any other reason fails the report, and so does a dataset in
+// which no fold can be scored.
+func (report *TrainReport) crossValidate(
+	rows []Row, k int, fit func([]Row) (Spec, error), prob func(Spec, Row) float64,
+) error {
 	var sumAUC, sumLL, sumAcc float64
-	valid := 0
+	scored := 0
 	for fold := 0; fold < k; fold++ {
 		var train, test []Row
 		for i, r := range rows {
@@ -199,18 +237,18 @@ func crossValidate(rows []Row, feats []string, opts TrainOptions) (auc, logloss,
 			}
 		}
 		if len(test) == 0 || !bothClasses(train) {
-			continue // a degenerate fold can't train/score; skip it
-		}
-		spec, _, err := fitStandardized(train, feats, opts)
-		if err != nil {
 			continue
+		}
+		spec, err := fit(train)
+		if err != nil {
+			return fmt.Errorf("models: cross-validation fold %d: %w", fold, err)
 		}
 		scores := make([]float64, len(test))
 		labels := make([]float64, len(test))
 		var ll float64
 		correct := 0
 		for i, r := range test {
-			p := predictProb(spec, r, feats)
+			p := prob(spec, r)
 			scores[i] = p
 			labels[i] = r.Label
 			ll += -(r.Label*math.Log(clamp01(p)) + (1-r.Label)*math.Log(clamp01(1-p)))
@@ -221,12 +259,16 @@ func crossValidate(rows []Row, feats []string, opts TrainOptions) (auc, logloss,
 		sumAUC += rankAUC(scores, labels)
 		sumLL += ll / float64(len(test))
 		sumAcc += float64(correct) / float64(len(test))
-		valid++
+		scored++
 	}
-	if valid == 0 {
-		return 0, 0, 0
+	if scored == 0 {
+		return fmt.Errorf("models: cross-validation: no fold's training rows hold both classes")
 	}
-	return sumAUC / float64(valid), sumLL / float64(valid), sumAcc / float64(valid)
+	report.Folds = scored
+	report.CVAUC = sumAUC / float64(scored)
+	report.CVLogLoss = sumLL / float64(scored)
+	report.CVAccuracy = sumAcc / float64(scored)
+	return nil
 }
 
 // importance normalizes the standardized-space coefficient magnitudes to sum 1 (a
@@ -242,15 +284,21 @@ func importance(feats []string, coef map[string]float64, stdW []float64) []Featu
 		if total > 0 {
 			imp = math.Abs(stdW[j]) / total
 		}
-		out = append(out, FeatureImportance{Feature: f, Coefficient: coef[f], Importance: imp})
+		raw := coef[f]
+		out = append(out, FeatureImportance{Feature: f, Coefficient: &raw, Importance: imp})
 	}
+	sortImportance(out)
+	return out
+}
+
+// sortImportance orders features most important first, by name where two tie.
+func sortImportance(out []FeatureImportance) {
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Importance != out[j].Importance {
 			return out[i].Importance > out[j].Importance
 		}
 		return out[i].Feature < out[j].Feature
 	})
-	return out
 }
 
 // --- helpers ---
@@ -306,19 +354,22 @@ func standardizeRow(r Row, feats []string, mean, std []float64) []float64 {
 	return z
 }
 
-// predictProb serves the fitted spec against a row's raw features (missing → 0).
-func predictProb(s Spec, r Row, feats []string) float64 {
-	z := s.Intercept
-	for _, f := range feats {
-		z += s.Coefficients[f] * r.Features[f]
+// logisticProb serves a fitted logistic spec against a row's raw features, read in
+// the given order (missing → 0).
+func logisticProb(feats []string) func(Spec, Row) float64 {
+	return func(s Spec, r Row) float64 {
+		z := s.Intercept
+		for _, f := range feats {
+			z += s.Coefficients[f] * r.Features[f]
+		}
+		return sigmoid(z)
 	}
-	return sigmoid(z)
 }
 
-func logLossOf(s Spec, rows []Row, feats []string) float64 {
+func logLossWith(s Spec, rows []Row, prob func(Spec, Row) float64) float64 {
 	var ll float64
 	for _, r := range rows {
-		p := predictProb(s, r, feats)
+		p := prob(s, r)
 		ll += -(r.Label*math.Log(clamp01(p)) + (1-r.Label)*math.Log(clamp01(1-p)))
 	}
 	return ll / float64(len(rows))

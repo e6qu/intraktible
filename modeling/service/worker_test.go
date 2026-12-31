@@ -79,23 +79,39 @@ func TestActiveWorkerObservesPauseControlAndCancelsWork(t *testing.T) {
 	}
 }
 
-func TestTrainingWorkerReproducesSignedArtifactAndRegistersLineage(t *testing.T) {
-	t.Parallel()
+// trainingBench is a workspace with one published snapshot and a training worker
+// over it.
+type trainingBench struct {
+	t        *testing.T
+	ctx      context.Context
+	log      eventlog.Log
+	st       store.Store
+	runtime  *projection.Runtime
+	id       identity.Identity
+	modeling *modelingcmd.Handler
+	service  *Service
+	manifest domain.SnapshotManifest
+}
+
+// newTrainingBench publishes rows as the snapshot of a binary dataset over the
+// given features.
+func newTrainingBench(t *testing.T, featureNames []string, rows []domain.DatasetRow) *trainingBench {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	t.Cleanup(cancel)
 	log := eventlog.NewMemory()
-	defer func() { _ = log.Close() }()
+	t.Cleanup(func() { _ = log.Close() })
 	st := store.NewMemory()
 	runtime := projection.New(log, st, modelprojection.Projector{}, decisionmodels.Projector{})
 	if err := runtime.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
 	id := identity.Identity{Org: "demo", Workspace: "main", Actor: "modeler"}
-	now := time.Date(2026, 2, 1, 12, 0, 0, 0, time.UTC)
+	now := benchNow
 	modeling := modelingcmd.NewHandler(log).WithNow(func() time.Time { return now })
 	datasetSpec := domain.DatasetSpec{
 		Name: "risk-training", OwnerTeam: "risk-science", EntityType: "applicant",
-		Features: []string{"x"},
+		Features: featureNames,
 		Label: domain.LabelSpec{
 			EventName: "outcome", Field: "bad", Kind: domain.LabelBinary,
 			PositiveValue: "true", HorizonHours: 24,
@@ -109,27 +125,24 @@ func TestTrainingWorkerReproducesSignedArtifactAndRegistersLineage(t *testing.T)
 		t.Fatal(err)
 	}
 	waitApplied(t, runtime, log)
-	observationAt := now.Add(-7 * 24 * time.Hour)
-	rows := []domain.DatasetRow{
-		{EntityID: "t0", Features: map[string]float64{"x": -2}, Label: json.RawMessage(`false`), LabelPresent: true, Partition: "train", ObservationAt: observationAt, KnowledgeAt: now},
-		{EntityID: "t1", Features: map[string]float64{"x": -1}, Label: json.RawMessage(`false`), LabelPresent: true, Partition: "train", ObservationAt: observationAt, KnowledgeAt: now},
-		{EntityID: "t2", Features: map[string]float64{"x": 1}, Label: json.RawMessage(`true`), LabelPresent: true, Partition: "train", ObservationAt: observationAt, KnowledgeAt: now},
-		{EntityID: "t3", Features: map[string]float64{"x": 2}, Label: json.RawMessage(`true`), LabelPresent: true, Partition: "train", ObservationAt: observationAt, KnowledgeAt: now},
-		{EntityID: "v0", Features: map[string]float64{"x": -1.5}, Label: json.RawMessage(`false`), LabelPresent: true, Partition: "validation", ObservationAt: observationAt, KnowledgeAt: now},
-		{EntityID: "v1", Features: map[string]float64{"x": -0.5}, Label: json.RawMessage(`false`), LabelPresent: true, Partition: "validation", ObservationAt: observationAt, KnowledgeAt: now},
-		{EntityID: "v2", Features: map[string]float64{"x": 0.5}, Label: json.RawMessage(`true`), LabelPresent: true, Partition: "test", ObservationAt: observationAt, KnowledgeAt: now},
-		{EntityID: "v3", Features: map[string]float64{"x": 1.5}, Label: json.RawMessage(`true`), LabelPresent: true, Partition: "test", ObservationAt: observationAt, KnowledgeAt: now},
-	}
 	rowsHash, _, err := domain.HashRows(rows)
 	if err != nil {
 		t.Fatal(err)
 	}
+	counts := map[string]int{"train": 0, "validation": 0, "test": 0}
+	featureVersions := map[string]int{}
+	for _, row := range rows {
+		counts[row.Partition]++
+	}
+	for _, name := range featureNames {
+		featureVersions[name] = 1
+	}
 	manifest := domain.SnapshotManifest{
 		SnapshotID: "snapshot-training", DatasetName: datasetSpec.Name, DatasetVersion: 1,
 		DatasetHash: "dataset-hash", RowsHash: rowsHash, RowCount: len(rows),
-		LabelledCount: len(rows), PartitionCounts: map[string]int{"train": 4, "validation": 2, "test": 2},
-		FeatureVersions: map[string]int{"x": 1}, SchemaVersions: map[string][]int{},
-		ObservationAt: observationAt, KnowledgeAt: now,
+		LabelledCount: len(rows), PartitionCounts: counts,
+		FeatureVersions: featureVersions, SchemaVersions: map[string][]int{},
+		ObservationAt: benchObservedAt, KnowledgeAt: now,
 		StorageRef: "snapshot/snapshot-training/" + rowsHash,
 		Purpose:    datasetSpec.Purpose, ExpiresAt: now.Add(30 * 24 * time.Hour), PublishedAt: now,
 	}
@@ -158,37 +171,87 @@ func TestTrainingWorkerReproducesSignedArtifactAndRegistersLineage(t *testing.T)
 		WithContentSealer(vault),
 	)
 	service.UseModelRegistrar(decisioncmd.NewHandler(log).WithNow(func() time.Time { return now }))
+	return &trainingBench{
+		t: t, ctx: ctx, log: log, st: st, runtime: runtime, id: id,
+		modeling: modeling, service: service, manifest: manifest,
+	}
+}
+
+var (
+	benchNow        = time.Date(2026, 2, 1, 12, 0, 0, 0, time.UTC)
+	benchObservedAt = benchNow.Add(-7 * 24 * time.Hour)
+)
+
+// benchRow is a labelled row of the bench's snapshot.
+func benchRow(entity, partition string, bad bool, values map[string]float64) domain.DatasetRow {
+	label := json.RawMessage(`false`)
+	if bad {
+		label = json.RawMessage(`true`)
+	}
+	return domain.DatasetRow{
+		EntityID: entity, Features: values, Label: label, LabelPresent: true,
+		Partition: partition, ObservationAt: benchObservedAt, KnowledgeAt: benchNow,
+	}
+}
+
+// submit queues a training job and runs the worker once over it.
+func (bench *trainingBench) submit(request domain.TrainingRequest) (string, string, error) {
+	bench.t.Helper()
+	request.SnapshotID = bench.manifest.SnapshotID
+	jobID, artifactID, _, err := bench.modeling.RequestTraining(bench.ctx, bench.id, request, bench.manifest)
+	if err != nil {
+		bench.t.Fatal(err)
+	}
+	waitApplied(bench.t, bench.runtime, bench.log)
+	worked, err := bench.service.Tick(bench.ctx, "trainer")
+	if !worked && err == nil {
+		bench.t.Fatal("the worker found no job to run")
+	}
+	waitApplied(bench.t, bench.runtime, bench.log)
+	return jobID, artifactID, err
+}
+
+// train runs a training job to completion and returns its verified artifact.
+func (bench *trainingBench) train(request domain.TrainingRequest) modelprojection.ArtifactView {
+	bench.t.Helper()
+	jobID, artifactID, err := bench.submit(request)
+	if err != nil {
+		bench.t.Fatalf("training: %v", err)
+	}
+	job, found, err := modelprojection.ReadJob(bench.ctx, bench.st, bench.id, jobID)
+	if err != nil || !found || job.State != "completed" {
+		bench.t.Fatalf("job=%+v found=%v err=%v", job, found, err)
+	}
+	artifact, found, err := modelprojection.ReadArtifact(bench.ctx, bench.st, bench.id, artifactID)
+	if err != nil || !found {
+		bench.t.Fatalf("artifact=%+v found=%v err=%v", artifact, found, err)
+	}
+	if err := bench.service.VerifyArtifact(bench.ctx, bench.id, artifactID); err != nil {
+		bench.t.Fatal(err)
+	}
+	return artifact
+}
+
+func TestTrainingWorkerReproducesSignedArtifactAndRegistersLineage(t *testing.T) {
+	t.Parallel()
+	x := func(value float64) map[string]float64 { return map[string]float64{"x": value} }
+	rows := []domain.DatasetRow{
+		benchRow("t0", "train", false, x(-2)), benchRow("t1", "train", false, x(-1)),
+		benchRow("t2", "train", true, x(1)), benchRow("t3", "train", true, x(2)),
+		benchRow("v0", "validation", false, x(-1.5)), benchRow("v1", "validation", false, x(-0.5)),
+		benchRow("v2", "test", true, x(0.5)), benchRow("v3", "test", true, x(1.5)),
+	}
+	bench := newTrainingBench(t, []string{"x"}, rows)
+	ctx, id, st, log, runtime := bench.ctx, bench.id, bench.st, bench.log, bench.runtime
+	modeling, service, manifest := bench.modeling, bench.service, bench.manifest
+	rowsHash := manifest.RowsHash
 	run := func(idempotency string) modelprojection.ArtifactView {
-		t.Helper()
-		jobID, artifactID, _, err := modeling.RequestTraining(ctx, id, domain.TrainingRequest{
-			ModelName: "credit-risk-v1", SnapshotID: manifest.SnapshotID,
-			Runtime: domain.RuntimeLogisticV1, CodeRevision: "git:abc123", Seed: 17,
-			Parameters: domain.TrainingParameters{
-				Iterations: 100, LearningRate: 0.2, Folds: 2,
-			},
+		return bench.train(domain.TrainingRequest{
+			ModelName: "credit-risk-v1", Runtime: domain.RuntimeLogisticV1,
+			CodeRevision: "git:abc123", Seed: 17,
+			Parameters:     domain.TrainingParameters{Iterations: 100, LearningRate: 0.2, Folds: 2},
 			IdempotencyKey: idempotency,
-		}, manifest)
-		if err != nil {
-			t.Fatal(err)
-		}
-		waitApplied(t, runtime, log)
-		worked, err := service.Tick(ctx, "trainer")
-		if err != nil || !worked {
-			t.Fatalf("tick worked=%v err=%v", worked, err)
-		}
-		waitApplied(t, runtime, log)
-		job, found, err := modelprojection.ReadJob(ctx, st, id, jobID)
-		if err != nil || !found || job.State != "completed" {
-			t.Fatalf("job=%+v found=%v err=%v", job, found, err)
-		}
-		artifact, found, err := modelprojection.ReadArtifact(ctx, st, id, artifactID)
-		if err != nil || !found {
-			t.Fatalf("artifact=%+v found=%v err=%v", artifact, found, err)
-		}
-		if err := service.VerifyArtifact(ctx, id, artifactID); err != nil {
-			t.Fatal(err)
-		}
-		return artifact
+		})
 	}
 	first := run("training-attempt-one")
 	second := run("training-attempt-two")

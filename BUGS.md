@@ -43,7 +43,18 @@ tenant-stream indexes and paged history (phase 10); legal hold, retention,
 consent, GLBA opt-out, reconsideration, contest, and compliance registers
 (phase 11).
 
-Closed by E12 (PR #197): **F-14** (an AI node
+Found and fixed by E13 (PR #198, PLAN.md §8b.9b), none of them on the open list: the logistic training
+runtime's explanation contract named a per-input contribution that nothing computed (every
+attributable prediction now records one); a population stability index over a handful of
+observations read as significant drift and could fire a model's drift alert or a flow's
+`distribution_drift_psi` or `distribution_drift_kl` rule (each is now read against what sampling alone would show, and a
+window too thin to judge fires nothing); input drift was a mean and variance shift that a
+constant baseline could not measure at all (now an index per input); a training job's evaluation
+would have scored rows a boosted fit or a calibration had read (it scores only the partitions
+the request did not read); and the OpenAPI document listed monitor operators the API refuses
+(`>`, `>=`, …; it takes `gt` and `lt`) and omitted two of its metrics.
+
+Closed by E12 (PR #197, `6c40498`): **F-14** (an AI node
 outside the sandbox is answered by a governed release deployed in the decision's environment, and
 a flow version goes live there only on such nodes; a model version without lineage cannot be
 approved; a deployment carries no challenger. What already ran on the retired paths keeps serving

@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import PredictionExplanation from '#lib/PredictionExplanation.svelte';
   import { page } from '$app/state';
   import Icon from '#lib/Icon.svelte';
   import Copyable from '#lib/Copyable.svelte';
@@ -1104,6 +1105,7 @@
                   </span>{/if}
               </div>
               {#if n.output !== undefined}<code class="nout">{pretty(n.output)}</code>{/if}
+              {#if n.type === 'predict'}<PredictionExplanation output={n.output} />{/if}
             </div>
           </li>
         {/each}

@@ -239,7 +239,17 @@ func PinnedAIGraph() events.Graph {
 // prediction: input -> predict(risk) -> split(predict.risk.probability >= 0.5) ->
 // high/low -> output(tier). The interpreter yields the model at node p.
 func PredictGraph() events.Graph {
-	g := tierBranch("predict.risk.probability >= 0.5", "p")
+	return predictBranch("predict.risk.probability >= 0.5")
+}
+
+// ScoredGraph is PredictGraph branching on the model's points instead: 600 or more
+// is the high tier.
+func ScoredGraph() events.Graph {
+	return predictBranch("predict.risk.points >= 600")
+}
+
+func predictBranch(cond string) events.Graph {
+	g := tierBranch(cond, "p")
 	g.Nodes = append([]events.Node{
 		{ID: "in", Type: events.NodeInput},
 		{ID: "p", Type: events.NodePredict, Config: json.RawMessage(`{"model":"risk","output":"risk"}`)},

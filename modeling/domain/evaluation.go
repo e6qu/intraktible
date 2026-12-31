@@ -13,10 +13,13 @@ import (
 	"github.com/e6qu/intraktible/platform/stats"
 )
 
-// ScoredRow is the value-free input to statistical binary evaluation.
+// ScoredRow is the value-free input to statistical binary evaluation. Uncalibrated
+// is the probability the model would have given without its calibration, on a row
+// scored by a model that carries one.
 type ScoredRow struct {
 	EntityID      string            `json:"entity_id"`
 	Score         float64           `json:"score"`
+	Uncalibrated  *float64          `json:"uncalibrated,omitempty"`
 	Label         float64           `json:"label"`
 	Partition     string            `json:"partition"`
 	Segments      map[string]string `json:"segments,omitempty"`
@@ -97,6 +100,12 @@ type BinaryEvaluation struct {
 	Temporal            []TemporalMetric   `json:"temporal"`
 	LeakageFindings     []string           `json:"leakage_findings"`
 	PassedLeakageChecks bool               `json:"passed_leakage_checks"`
+	// CalibrationError is the expected calibration error over the Calibration bins:
+	// the mean distance between what the model predicted and what happened, weighted
+	// by how many rows each bin holds. UncalibratedCalibrationError is the same for
+	// the model without its calibration, and is present when it carries one.
+	CalibrationError             *float64 `json:"calibration_error,omitempty"`
+	UncalibratedCalibrationError *float64 `json:"uncalibrated_calibration_error,omitempty"`
 }
 
 // EvaluateBinary calculates statistically explicit binary-model evidence.
@@ -173,7 +182,55 @@ func EvaluateBinary(rows []ScoredRow, options EvaluationOptions) (BinaryEvaluati
 	}
 	report.Segments, report.Intersections = segmentMetrics(rows, options)
 	report.Temporal = temporalMetrics(rows, options.Threshold)
+	calibrationError := expectedCalibrationError(report.Calibration)
+	report.CalibrationError = &calibrationError
+	uncalibrated, err := uncalibratedRows(rows)
+	if err != nil {
+		return BinaryEvaluation{}, err
+	}
+	if uncalibrated != nil {
+		uncalibratedError := expectedCalibrationError(calibration(uncalibrated, options.CalibrationBins))
+		report.UncalibratedCalibrationError = &uncalibratedError
+	}
 	return report, nil
+}
+
+// uncalibratedRows are the rows as the model would have scored them without its
+// calibration, or nil when the model has none. Either every row carries that score
+// or none does: a mix would compare two different sets of rows.
+func uncalibratedRows(rows []ScoredRow) ([]ScoredRow, error) {
+	if rows[0].Uncalibrated == nil {
+		for index := range rows {
+			if rows[index].Uncalibrated != nil {
+				return nil, fmt.Errorf("modeling: row %d has an uncalibrated score and row 0 has none", index)
+			}
+		}
+		return nil, nil
+	}
+	out := make([]ScoredRow, len(rows))
+	for index, row := range rows {
+		if row.Uncalibrated == nil {
+			return nil, fmt.Errorf("modeling: row %d has no uncalibrated score and row 0 has one", index)
+		}
+		score := *row.Uncalibrated
+		if score < 0 || score > 1 || math.IsNaN(score) {
+			return nil, fmt.Errorf("modeling: row %d uncalibrated score must be between 0 and 1", index)
+		}
+		out[index] = row
+		out[index].Score = score
+	}
+	return out, nil
+}
+
+// expectedCalibrationError weighs each bin's distance between mean score and
+// observed rate by its share of the rows.
+func expectedCalibrationError(bins []CalibrationBin) float64 {
+	total, weighted := 0, 0.0
+	for _, bin := range bins {
+		total += bin.Count
+		weighted += float64(bin.Count) * math.Abs(bin.MeanScore-bin.ObservedRate)
+	}
+	return weighted / float64(total)
 }
 
 func confusionAt(rows []ScoredRow, threshold float64) (ConfusionMatrix, float64) {

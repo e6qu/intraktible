@@ -86,18 +86,23 @@ escalates to an operator-configured webhook.
 2. **Feature computation at volume.** Features are computed point-in-time with a read-through
    cache. A cold or expired value folds the entity's whole event stream — there are no
    incrementally maintained rolling aggregates and no streaming ingestion.
-3. **Model training.** Training fits logistic regression only. Gradient-boosted trees can be
-   served but not trained here, and there is no ONNX runtime.
+3. **Model training.** Training fits logistic regression or gradient-boosted trees, both
+   deterministic, from a governed snapshot. There are no neural networks, no hyperparameter search,
+   and no ONNX runtime, and a fit holds its rows in one worker's memory.
 4. **Retired paths still in service.** Each of models, agents, and traffic splitting now has one
    governed path, and the older one is refused at the next deployment or approval. What a workspace
    deployed before that keeps serving until its owner takes the listed step (the Retired paths
    page); nothing migrates it automatically.
 5. **AI providers.** One adapter ships: an OpenAI-compatible HTTP client. Other providers work only
    through a compatible endpoint.
-6. **Scorecards.** Banded scoring with reason codes, but no points-to-double-odds scaling or
-   calibration.
-7. **Drift.** Covariate drift is a mean and variance shift per feature, not a per-feature PSI
-   histogram.
+6. **Scorecards.** A trained model can be calibrated and report points on a base-points,
+   base-odds, points-to-double scale, and each prediction records what every input moved it by.
+   The calibration is one slope and offset on the log-odds, not isotonic regression. The banded
+   Scorecard node is still written by hand: nothing fits its bands or weights from data.
+7. **Drift.** Each model input has a population stability index against the baseline, read
+   against what sampling alone would show. Inputs are counted on a logarithmic grid, so values
+   closer together than about 4% of their size are not told apart: a year or an identifier reads
+   as one value. Alerts are sent on a model's prediction index, not on an input's.
 8. **Outbound communication.** One transport: an HTTP POST to a channel's endpoint. Alerts are
    broadcast; a retained artifact (today, an issued adverse-action notice) is a durable delivery
    with retries, a dead-letter bound, and signed provider receipts. There is no built-in email,

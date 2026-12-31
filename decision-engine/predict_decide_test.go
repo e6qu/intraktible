@@ -5,6 +5,7 @@ package decisionengine_test
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"testing"
 
 	"github.com/e6qu/intraktible/decision-engine/command"
@@ -63,11 +64,25 @@ func TestDecideRecordsPredictEffect(t *testing.T) {
 
 	// The prediction is recorded as successful effect evidence, while
 	// DecisionStarted remains the caller's unmodified input.
+	recorded := recordedPredictions(t, ctx, log)
+	if len(recorded) != 2 {
+		t.Fatalf("recorded %d predictions, want one for each decision", len(recorded))
+	}
+	for _, prediction := range recorded {
+		if _, ok := prediction["probability"]; !ok {
+			t.Fatalf("probability not recorded: %v", prediction)
+		}
+	}
+}
+
+// recordedPredictions are the outputs of the Predict effects in the log, in order.
+func recordedPredictions(t *testing.T, ctx context.Context, log eventlog.Log) []map[string]any {
+	t.Helper()
 	evs, err := log.Read(ctx, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var sawPredict bool
+	var recorded []map[string]any
 	for _, e := range evs {
 		if e.Type != events.TypeEffectSucceeded {
 			continue
@@ -83,13 +98,76 @@ func TestDecideRecordsPredictEffect(t *testing.T) {
 		if err := json.Unmarshal(p.Output, &prediction); err != nil {
 			t.Fatal(err)
 		}
-		if _, ok := prediction["probability"]; !ok {
-			t.Fatalf("probability not recorded: %v", prediction)
-		}
-		sawPredict = true
+		recorded = append(recorded, prediction)
 	}
-	if !sawPredict {
-		t.Fatal("no successful Predict effect recorded")
+	return recorded
+}
+
+// A model with a points scale and a reference is served as a score a flow can branch
+// on, and the decision records why: what each input moved the applicant by, against
+// the reference, adding up to the log-odds of the probability it was decided on.
+func TestADecisionBranchesOnPointsAndRecordsWhy(t *testing.T) {
+	ctx := context.Background()
+	log, err := eventlog.OpenWAL(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = log.Close() }()
+	id := identity.Identity{Org: "demo", Workspace: "main", Actor: "caller"}
+	st := store.NewMemory()
+	publishFlow(t, ctx, log, st, id, "score", "Score", flowtest.ScoredGraph())
+	// Default risk rises with utilization. Even odds score 600, and each doubling of
+	// the odds against default adds 20.
+	if _, err := command.NewHandler(log).DefineModel(ctx, id, "risk", json.RawMessage(`{
+		"kind":"logistic","intercept":0,"coefficients":{"utilization":4,"tenure":-0.1},
+		"reference":{"utilization":0.5,"tenure":5},
+		"scaling":{"base_points":600,"base_odds":1,"pdo":20}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := projection.New(log, st, models.Projector{}).Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	dh := command.NewDecideHandler(log, st, command.WithModels(models.Provider{Store: st}))
+
+	safe, err := dh.Decide(ctx, id, "score", "sandbox",
+		map[string]any{"utilization": 0.1, "tenure": 5}, command.EntityRef{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	risky, err := dh.Decide(ctx, id, "score", "sandbox",
+		map[string]any{"utilization": 0.9, "tenure": 5}, command.EntityRef{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if safe.Output["tier"] != "high" || risky.Output["tier"] != "low" {
+		t.Fatalf("tiers: safe %v, risky %v", safe.Output["tier"], risky.Output["tier"])
+	}
+
+	recorded := recordedPredictions(t, ctx, log)
+	if len(recorded) != 2 {
+		t.Fatalf("recorded %d predictions, want 2", len(recorded))
+	}
+	prediction := recorded[1] // the risky applicant
+	contributions, ok := prediction["contributions"].(map[string]any)
+	if !ok {
+		t.Fatalf("no contributions recorded: %v", prediction)
+	}
+	// 0.4 above the reference utilization, at a weight of 4; tenure at its reference.
+	if got := contributions["utilization"].(float64); math.Abs(got-1.6) > 1e-9 {
+		t.Fatalf("utilization contributes %v, want 1.6", got)
+	}
+	if contributions["tenure"].(float64) != 0 {
+		t.Fatalf("tenure is at its reference and contributes %v", contributions["tenure"])
+	}
+	probability := prediction["probability"].(float64)
+	total := prediction["baseline"].(float64) + 1.6
+	if want := math.Log(probability / (1 - probability)); math.Abs(total-want) > 1e-9 {
+		t.Fatalf("baseline and contributions add up to %v, the probability's log-odds is %v", total, want)
+	}
+	// The log-odds of default is 4*0.9 - 0.1*5 = 3.1, so the odds against it are
+	// exp(-3.1) to 1: 600 - 20*3.1/ln 2 points.
+	if got, want := prediction["points"].(float64), 600-20*3.1/math.Ln2; math.Abs(got-want) > 1e-9 {
+		t.Fatalf("points = %v, want %v", got, want)
 	}
 }
 

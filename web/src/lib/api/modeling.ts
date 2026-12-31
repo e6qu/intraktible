@@ -3,7 +3,9 @@
 // Governed modeling: source schemas, data quality, datasets, training and
 // evaluation jobs, artifacts, and lineage.
 
+import type { TrainingRuntime } from '../enums.generated';
 import { authHeaders, errorOrStatus, type EventAck, modelingJSON, recordingFetch } from './core';
+import type { TrainReport } from './models';
 
 export type SchemaKind = 'entity' | 'event';
 
@@ -269,17 +271,45 @@ export interface DatasetRow {
   knowledge_at: string;
 }
 
+/**
+ * The trainer controls. learning_rate, l2, and folds mean the same to both runtimes;
+ * iterations is the logistic runtime's alone, and trees, depth, min_leaf, bins, and
+ * patience are the boosted runtime's. The server refuses a control the runtime does
+ * not read. An omitted control takes the runtime's default.
+ */
+export interface TrainingParameters {
+  iterations?: number;
+  learning_rate?: number;
+  l2?: number;
+  folds?: number;
+  trees?: number;
+  depth?: number;
+  min_leaf?: number;
+  bins?: number;
+  patience?: number;
+  /** Fit a calibration to the validation partition after the fit; either runtime. */
+  calibrate?: boolean;
+  /** Make the published model report points as well as a probability. */
+  scaling?: ScoreScaling;
+}
+
+/**
+ * A points scale. The odds are those against the event the dataset labels: for a
+ * default label, good-to-bad. An applicant at base_odds scores base_points, and every
+ * doubling of the odds adds pdo.
+ */
+export interface ScoreScaling {
+  base_points: number;
+  base_odds: number;
+  pdo: number;
+}
+
 export interface TrainingRequest {
   model_name: string;
   snapshot_id: string;
-  runtime: 'intraktible-logistic/v1';
+  runtime: TrainingRuntime;
   code_revision: string;
-  parameters: {
-    iterations?: number;
-    learning_rate?: number;
-    l2?: number;
-    folds?: number;
-  };
+  parameters: TrainingParameters;
   seed: number;
   idempotency_key: string;
 }
@@ -329,6 +359,10 @@ export interface BinaryEvaluation {
   temporal: Array<Record<string, unknown>>;
   leakage_findings: string[];
   passed_leakage_checks: boolean;
+  /** Mean distance between predicted and observed rates over the calibration bins, by rows. */
+  calibration_error?: number;
+  /** The same without the model's calibration; present when it carries one. */
+  uncalibrated_calibration_error?: number;
 }
 
 export interface ModelingJob {
@@ -419,6 +453,8 @@ export interface ModelArtifact {
     evaluation_hash: string;
     signature: string;
     public_key: string;
+    /** What the fit reported; absent on an external artifact. */
+    training_report?: TrainReport;
   };
   registered_by: string;
   registered_at: string;

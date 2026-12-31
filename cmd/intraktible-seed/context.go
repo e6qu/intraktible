@@ -45,6 +45,10 @@ func modelSpecs() []modelSpec {
 			// near 0.5 probability and routes to manual review.
 			"kind": "logistic", "intercept": 5.3,
 			"coefficients": map[string]any{"dti": 3.0, "utilization": 1.2, "delinquencies": 0.7, "fico_score": -0.012},
+			// What each applicant is explained against: a clean file at a 700 score.
+			"reference": map[string]any{"dti": 0.35, "utilization": 0.4, "delinquencies": 0, "fico_score": 700},
+			// 600 points at 30-to-1 odds of repaying; 20 more for every doubling.
+			"scaling": map[string]any{"base_points": 600, "base_odds": 30, "pdo": 20},
 		}},
 		{"fraud_score", actorMarcus, map[string]any{
 			"kind": "gbm", "base": 0.1, "link": "logit",

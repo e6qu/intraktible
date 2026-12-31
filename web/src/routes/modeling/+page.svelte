@@ -11,6 +11,20 @@
   import { appHref } from '#lib/paths';
   import { roleAtLeast } from '#lib/roles';
   import { user } from '#lib/session';
+  import { TRAINING_RUNTIMES } from '#lib/enums.generated';
+  import {
+    calibrationSentence,
+    DEFAULT_CONTROLS,
+    evaluatedOn,
+    scaleSentence,
+    RUNTIME_LABEL,
+    RUNTIME_NOTE,
+    runtimeLabel,
+    trainingIdempotencyKey,
+    trainingParameters,
+    type TrainingControls
+  } from '#lib/training';
+  import TrainingReportView from './TrainingReportView.svelte';
   import {
     listSourceSchemas,
     defineSourceSchema,
@@ -193,6 +207,7 @@
   let trainingModel = $state('');
   let trainingSnapshot = $state('');
   let codeRevision = $state('');
+  let training = $state<TrainingControls>({ ...DEFAULT_CONTROLS });
   let evaluationArtifact = $state('');
   let evaluationSnapshot = $state('');
   let externalArtifactJSON = $state(`{
@@ -765,11 +780,11 @@
                 requestModelTraining(key, {
                   model_name: trainingModel,
                   snapshot_id: trainingSnapshot,
-                  runtime: 'intraktible-logistic/v1',
+                  runtime: training.runtime,
                   code_revision: codeRevision,
-                  parameters: { iterations: 200, learning_rate: 0.1, folds: 0 },
+                  parameters: trainingParameters(training),
                   seed: 17,
-                  idempotency_key: `ui-training-${trainingModel}-${trainingSnapshot}`
+                  idempotency_key: trainingIdempotencyKey(trainingModel, trainingSnapshot, training)
                 })
               );
             }}
@@ -786,6 +801,69 @@
                   </option>{/each}
               </select>
             </label><label>
+              Method<select bind:value={training.runtime} aria-describedby="training-method-note">
+                {#each TRAINING_RUNTIMES as runtime (runtime)}
+                  <option value={runtime}>{RUNTIME_LABEL[runtime]}</option>
+                {/each}
+              </select>
+            </label>
+            <p class="muted" id="training-method-note">{RUNTIME_NOTE[training.runtime]}</p>
+            <div class="controls">
+              {#if training.runtime === 'intraktible-gbm/v1'}
+                <label>
+                  Trees<input type="number" min="1" max="2000" bind:value={training.trees} />
+                </label><label>
+                  Depth<input type="number" min="1" max="8" bind:value={training.depth} />
+                </label><label>
+                  Smallest leaf (rows)<input type="number" min="1" bind:value={training.minLeaf} />
+                </label>
+              {:else}
+                <label>
+                  Iterations<input type="number" min="1" bind:value={training.iterations} />
+                </label>
+              {/if}
+              <label>
+                Learning rate<input
+                  type="number"
+                  min="0.001"
+                  max="1"
+                  step="0.001"
+                  bind:value={training.learningRate}
+                />
+              </label>
+            </div>
+            <label class="check">
+              <input type="checkbox" bind:checked={training.calibrate} />
+              Calibrate on the validation partition
+            </label>
+            <label class="check">
+              <input type="checkbox" bind:checked={training.scale} />
+              Report a score in points
+            </label>
+            {#if training.scale}
+              <div class="controls">
+                <label>
+                  Base points<input type="number" step="1" bind:value={training.basePoints} />
+                </label><label>
+                  Base odds (to 1)<input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    bind:value={training.baseOdds}
+                  />
+                </label><label>
+                  Points to double the odds<input
+                    type="number"
+                    min="1"
+                    step="1"
+                    bind:value={training.pdo}
+                  />
+                </label>
+              </div>
+              <p class="muted">{scaleSentence(training)}</p>
+            {/if}
+            <p class="muted" data-testid="training-evaluated-on">{evaluatedOn(training)}</p>
+            <label>
               Code revision<input bind:value={codeRevision} placeholder="git:0123456789ab" />
             </label><button disabled={!!busy || !trainingSnapshot}>Queue deterministic fit</button>
           </form>
@@ -951,9 +1029,18 @@
                 <p><code>{artifact.artifact_hash.slice(0, 22)}…</code></p>
                 <small>
                   {artifact.origin === 'external' ? 'external' : 'platform trained'} ·
-                  {artifact.format} · {artifact.runtime} · {artifact.size_bytes} bytes
+                  {artifact.format} · {runtimeLabel(artifact.runtime)} · {artifact.size_bytes} bytes
                 </small>
+                {#if artifact.explanation.method}
+                  <small>Explained by {artifact.explanation.method}.</small>
+                {/if}
                 <p>{artifact.explanation.limitations}</p>
+                {#if artifact.publication.training_report}
+                  <TrainingReportView
+                    runtime={artifact.runtime}
+                    report={artifact.publication.training_report}
+                  />
+                {/if}
                 {#if artifact.origin === 'external'}
                   <small data-testid="artifact-publisher">
                     {artifact.publisher
@@ -1084,7 +1171,7 @@
         </div>
         <div>
           <h3>Evaluation evidence</h3>
-          <div class="cards">
+          <div class="cards" data-testid="evaluation-evidence">
             {#each evaluations as evaluation (evaluation.manifest.evaluation_id)}<article
                 class="card"
               >
@@ -1100,6 +1187,11 @@
                     3
                   )}
                 </p>
+                {#if calibrationSentence(evaluation.manifest.report)}
+                  <p data-testid="evaluation-calibration">
+                    {calibrationSentence(evaluation.manifest.report)}
+                  </p>
+                {/if}
                 <small>
                   {evaluation.manifest.purpose} · <RelativeTime
                     value={evaluation.manifest.evaluated_at}
@@ -1295,6 +1387,21 @@
   }
   .danger-edge {
     border-left: 3px solid var(--danger);
+  }
+  .controls {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+    gap: 0.65rem;
+  }
+  label.check {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--fg);
+    font-size: 0.85rem;
+  }
+  label.check input {
+    width: auto;
   }
   form {
     padding: 1rem;

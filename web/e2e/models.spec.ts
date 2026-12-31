@@ -299,3 +299,110 @@ test('a predict node panel edits model + output without raw JSON', async ({ page
 
   await expect(page.getByLabel('node config')).toHaveValue('{"model":"risk","output":"risk"}');
 });
+
+test('an operator sees which input of a model has shifted since the baseline', async ({
+  page,
+  request
+}) => {
+  const suffix = Math.random().toString(36).slice(2, 8);
+  const name = `shift-${suffix}`;
+  const headers = { 'X-Api-Key': KEY };
+  const defined = await request.post('/v1/models', {
+    headers,
+    data: {
+      name,
+      spec: {
+        kind: 'logistic',
+        intercept: -2,
+        coefficients: { utilization: 3, tenure_years: -0.1 }
+      }
+    }
+  });
+  expect(defined.ok(), await defined.text()).toBeTruthy();
+  const flowRes = await request.post('/v1/flows', {
+    headers,
+    data: { slug: `shift-${suffix}`, name: 'Input shift' }
+  });
+  expect(flowRes.ok()).toBeTruthy();
+  const { flow_id } = (await flowRes.json()) as { flow_id: string };
+  const published = await request.post(`/v1/flows/${flow_id}/versions`, {
+    headers,
+    data: {
+      graph: {
+        nodes: [
+          { id: 'in', type: 'input' },
+          { id: 'score', type: 'predict', config: { model: name, output: 'risk' } },
+          { id: 'out', type: 'output' }
+        ],
+        edges: [
+          { from: 'in', to: 'score' },
+          { from: 'score', to: 'out' }
+        ]
+      }
+    }
+  });
+  expect(published.ok(), await published.text()).toBeTruthy();
+  const decide = async (utilization: number, tenure: number) => {
+    const decided = await request.post(`/v1/flows/shift-${suffix}/sandbox/decide`, {
+      headers,
+      data: { data: { utilization, tenure_years: tenure } }
+    });
+    expect(decided.ok(), await decided.text()).toBeTruthy();
+  };
+  // Twenty applicants set the baseline: utilization spread low, tenure from 1 to 20 years.
+  for (let i = 0; i < 20; i++) await decide(0.05 + i * 0.02, 1 + i);
+
+  await page.goto('/models');
+  const row = page.locator('tbody tr').filter({ hasText: name });
+  await row.getByRole('button', { name: 'Drift' }).click();
+  const drift = page.getByTestId('model-drift');
+  await expect(drift).toContainText('20 predictions');
+  // Nothing to measure against yet, so nothing is claimed about the inputs.
+  await expect(drift.getByTestId('input-stability')).toHaveCount(0);
+  await drift.getByRole('button', { name: 'Capture baseline' }).click();
+  const inputs = drift.getByTestId('input-stability');
+  await expect(inputs.getByRole('row', { name: /utilization/ })).toContainText('0.000');
+
+  // Twenty more: the same tenures, and utilization far higher than any before.
+  for (let i = 0; i < 20; i++) await decide(0.7 + i * 0.01, 1 + i);
+  await row.getByRole('button', { name: 'Drift' }).click();
+  await row.getByRole('button', { name: 'Drift' }).click();
+  await expect(drift).toContainText('40 predictions');
+
+  const utilization = inputs.getByRole('row', { name: /utilization/ });
+  const tenure = inputs.getByRole('row', { name: /tenure_years/ });
+  await expect(utilization).toContainText('significant drift');
+  // Tenure has not moved at all, and the page says an index that small is what
+  // sampling alone produces instead of ranking it.
+  await expect(tenure).toContainText('within sampling noise');
+  // The input that moved furthest is listed first.
+  await expect(inputs.locator('tbody tr').first()).toContainText('utilization');
+  // Twenty applicants make four groups of five. Every later applicant is in the top
+  // one, which now holds those twenty and its own five of the forty.
+  await expect(utilization.locator('.group')).toHaveCount(4);
+  await expect(utilization.locator('.group').last()).toHaveAttribute(
+    'title',
+    /^above 0\.\d+: baseline 25\.0%, now 62\.5%$/
+  );
+
+  // The page shows what the API reports.
+  const report = await request.get(`/v1/models/${name}/drift`, { headers });
+  const body = (await report.json()) as {
+    has_input_baseline: boolean;
+    features: {
+      feature: string;
+      psi: number;
+      psi_noise: number;
+      drifting: boolean;
+      count: number;
+    }[];
+  };
+  expect(body.has_input_baseline).toBe(true);
+  expect(body.features.map((feature) => feature.feature)).toEqual(['utilization', 'tenure_years']);
+  expect(body.features[0].psi).toBeGreaterThan(0.25);
+  expect(body.features[0].psi).toBeGreaterThan(body.features[0].psi_noise);
+  expect(body.features[0].drifting).toBe(true);
+  expect(body.features[1].psi).toBe(0);
+  expect(body.features[1].drifting).toBe(false);
+  await expect(utilization).toContainText(body.features[0].psi.toFixed(3));
+});

@@ -60,6 +60,34 @@ func TestPSI(t *testing.T) {
 	}
 }
 
+// A week with nine predictions in it leaves most deciles empty by chance. The index
+// that produces is far past any threshold, and it is not an alert.
+func TestAThinWindowDoesNotFireAnAlert(t *testing.T) {
+	baseline := Histogram{4, 6, 8, 9, 8, 7, 5, 3, 1, 1}
+	st := ModelStats{
+		HasBaseline: true, BaselineHist: baseline, BaselineCount: baseline.total(), Threshold: 0.25,
+		Hist:  baseline,
+		Daily: map[string]Histogram{"2026-07-02": {1, 0, 2, 3, 0, 2, 1, 0, 0, 0}},
+	}
+	psi, firing, ok := st.Firing(1)
+	if !ok || psi <= st.Threshold || firing {
+		t.Fatalf("nine predictions: psi=%v firing=%v ok=%v, want a large index that does not fire", psi, firing, ok)
+	}
+	// The same shape with fifty times the predictions is evidence.
+	var many Histogram
+	for i, count := range st.Daily["2026-07-02"] {
+		many[i] = count * 50
+	}
+	st.Daily["2026-07-03"] = many
+	if psi, firing, ok := st.Firing(1); !ok || !firing {
+		t.Fatalf("450 predictions: psi=%v firing=%v ok=%v, want an alert", psi, firing, ok)
+	}
+	// Measured against itself over all time, nothing fires.
+	if _, firing, _ := st.Firing(0); firing {
+		t.Fatal("the baseline measured against itself fired")
+	}
+}
+
 func TestDriftProjectorAlertResolve(t *testing.T) {
 	ctx := context.Background()
 	s := store.NewMemory()

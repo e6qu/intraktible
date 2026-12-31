@@ -319,7 +319,7 @@ func (s *Service) evaluateModel(
 	if datasetSpec == nil || datasetSpec.Label.Kind != domain.LabelBinary {
 		return errors.New("modeling: independent binary evaluation requires a binary dataset")
 	}
-	scored, err := scoreHoldoutRows(datasetSpec, spec, rows)
+	scored, err := scoreHoldoutRows(blob.Content.Request, datasetSpec, spec, rows)
 	if err != nil {
 		return err
 	}
@@ -505,7 +505,7 @@ func (s *Service) trainModel(
 	if s.models == nil {
 		return errors.New("modeling: training requires the decision-engine model registry")
 	}
-	if job.TrainingRequest.Runtime != domain.RuntimeLogisticV1 {
+	if !job.TrainingRequest.Runtime.Valid() {
 		return fmt.Errorf("modeling: unsupported training runtime %q", job.TrainingRequest.Runtime)
 	}
 	if job.SnapshotManifest.SnapshotID != job.TrainingRequest.SnapshotID {
@@ -554,24 +554,8 @@ func (s *Service) trainModel(
 			job.TrainingRequest.Runtime, datasetSpec.Label.Kind,
 		)
 	}
-	trainingRows := make([]decisionmodels.Row, 0, len(rows))
-	for _, row := range rows {
-		if row.Partition != "train" || !row.LabelPresent {
-			continue
-		}
-		label, err := domain.NumericLabel(datasetSpec.Label, row.Label)
-		if err != nil {
-			return err
-		}
-		trainingRows = append(trainingRows, decisionmodels.Row{
-			Features: row.Features, Label: label,
-		})
-	}
 	parameters := job.TrainingRequest.Parameters
-	spec, report, err := decisionmodels.FitLogistic(trainingRows, decisionmodels.TrainOptions{
-		Features: datasetSpec.Features, Iterations: parameters.Iterations,
-		LearningRate: parameters.LearningRate, L2: parameters.L2, Folds: parameters.Folds,
-	})
+	spec, report, err := fitRequest(job.TrainingRequest, datasetSpec, rows)
 	if err != nil {
 		return err
 	}
@@ -580,7 +564,7 @@ func (s *Service) trainModel(
 	); err != nil {
 		return err
 	}
-	evaluationRows, err := scoreHoldoutRows(datasetSpec, spec, rows)
+	evaluationRows, err := scoreHoldoutRows(job.TrainingRequest, datasetSpec, spec, rows)
 	if err != nil {
 		return err
 	}
@@ -673,6 +657,83 @@ func (s *Service) trainModel(
 		return nil
 	}
 	return err
+}
+
+// labelledRows are a partition's rows that carry a label, as the trainers read them.
+func labelledRows(
+	datasetSpec *domain.DatasetSpec, rows []domain.DatasetRow, partition string,
+) ([]decisionmodels.Row, error) {
+	selected := make([]decisionmodels.Row, 0, len(rows))
+	for _, row := range rows {
+		if row.Partition != partition || !row.LabelPresent {
+			continue
+		}
+		label, err := domain.NumericLabel(datasetSpec.Label, row.Label)
+		if err != nil {
+			return nil, err
+		}
+		selected = append(selected, decisionmodels.Row{Features: row.Features, Label: label})
+	}
+	return selected, nil
+}
+
+// fitRequest produces the model a training request asks for: the runtime's fit
+// over the train partition, then the calibration and the points scale if the
+// request asks for them. The boosted runtime and a calibration read the validation
+// partition; nothing here reads the test partition, which is what the evaluation
+// that follows scores.
+func fitRequest(
+	request domain.TrainingRequest,
+	datasetSpec *domain.DatasetSpec,
+	rows []domain.DatasetRow,
+) (decisionmodels.Spec, decisionmodels.TrainReport, error) {
+	none := func(err error) (decisionmodels.Spec, decisionmodels.TrainReport, error) {
+		return decisionmodels.Spec{}, decisionmodels.TrainReport{}, err
+	}
+	trainingRows, err := labelledRows(datasetSpec, rows, "train")
+	if err != nil {
+		return none(err)
+	}
+	validationRows, err := labelledRows(datasetSpec, rows, "validation")
+	if err != nil {
+		return none(err)
+	}
+	parameters := request.Parameters
+	var (
+		spec   decisionmodels.Spec
+		report decisionmodels.TrainReport
+	)
+	switch request.Runtime {
+	case domain.RuntimeLogisticV1:
+		spec, report, err = decisionmodels.FitLogistic(trainingRows, decisionmodels.TrainOptions{
+			Features: datasetSpec.Features, Iterations: parameters.Iterations,
+			LearningRate: parameters.LearningRate, L2: parameters.L2, Folds: parameters.Folds,
+		})
+	case domain.RuntimeGBMV1:
+		spec, report, err = decisionmodels.FitGBM(trainingRows, validationRows, decisionmodels.GBMOptions{
+			Features: datasetSpec.Features, Trees: parameters.Trees, Depth: parameters.Depth,
+			LearningRate: parameters.LearningRate, MinLeaf: parameters.MinLeaf, L2: parameters.L2,
+			Bins: parameters.Bins, Folds: parameters.Folds, Patience: parameters.Patience,
+		})
+	default:
+		err = fmt.Errorf("modeling: unsupported training runtime %q", request.Runtime)
+	}
+	if err != nil {
+		return none(err)
+	}
+	if parameters.Calibrate {
+		calibrated, fit, err := decisionmodels.Calibrate(spec, validationRows)
+		if err != nil {
+			return none(fmt.Errorf("modeling: calibration on the validation partition: %w", err))
+		}
+		spec, report.Calibration = calibrated, &fit
+	}
+	if scaling := parameters.Scaling; scaling != nil {
+		spec.Scaling = &decisionmodels.Scaling{
+			BasePoints: scaling.BasePoints, BaseOdds: scaling.BaseOdds, PDO: scaling.PDO,
+		}
+	}
+	return spec, report, nil
 }
 
 func verifyArtifactBlob(blob artifactBlob) error {
@@ -1044,16 +1105,21 @@ func (s *Service) resolveLabel(
 	return found, found != nil, schemaVersion, nil
 }
 
-// scoreHoldoutRows labels and scores the non-train rows of a snapshot with
-// the given model spec.
+// scoreHoldoutRows labels and scores, with the given model spec, the rows of a
+// snapshot that the request's fit did not read. A model that carries a calibration
+// is scored without it as well, so the evaluation can say what the calibration did
+// on rows it was not fitted to.
 func scoreHoldoutRows(
+	request domain.TrainingRequest,
 	datasetSpec *domain.DatasetSpec,
 	spec decisionmodels.Spec,
 	rows []domain.DatasetRow,
 ) ([]domain.ScoredRow, error) {
+	uncalibrated := spec
+	uncalibrated.Calibration = nil
 	scored := make([]domain.ScoredRow, 0, len(rows))
 	for _, row := range rows {
-		if row.Partition == "train" || !row.LabelPresent {
+		if request.ReadsPartition(row.Partition) || !row.LabelPresent {
 			continue
 		}
 		label, err := domain.NumericLabel(datasetSpec.Label, row.Label)
@@ -1072,11 +1138,26 @@ func scoreHoldoutRows(
 		if prediction.Probability != nil {
 			score = *prediction.Probability
 		}
-		scored = append(scored, domain.ScoredRow{
+		scoredRow := domain.ScoredRow{
 			EntityID: row.EntityID, Score: score, Label: label,
 			Partition: row.Partition, Segments: row.Segments,
 			ObservationAt: row.ObservationAt,
-		})
+		}
+		if spec.Calibration != nil {
+			raw, err := decisionmodels.Evaluate(uncalibrated, inputs)
+			if err != nil {
+				return nil, err
+			}
+			if raw.Probability == nil {
+				return nil, errors.New("modeling: a calibrated model must report a probability without its calibration")
+			}
+			scoredRow.Uncalibrated = raw.Probability
+		}
+		scored = append(scored, scoredRow)
+	}
+	if len(scored) == 0 {
+		return nil, fmt.Errorf(
+			"modeling: the fit leaves no labelled rows to evaluate: it reads every partition this snapshot has labels in, so the dataset needs a test partition")
 	}
 	return scored, nil
 }

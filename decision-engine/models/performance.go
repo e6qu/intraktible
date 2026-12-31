@@ -5,66 +5,11 @@ package models
 import (
 	"context"
 	"fmt"
-	"math"
-	"sort"
 
 	"github.com/e6qu/intraktible/decision-engine/outcomes"
 	"github.com/e6qu/intraktible/platform/identity"
 	"github.com/e6qu/intraktible/platform/store"
 )
-
-// This file computes the two GAPS #6 read models from the accumulated ModelStats:
-// covariate (feature) drift, and live performance reconciled against actuals.
-
-// --- Covariate (feature) drift ---
-
-// featureDriftThreshold flags a feature whose standardized mean has shifted by at least
-// this many baseline standard deviations since capture. 0.25 mirrors the "moderate PSI"
-// convention used for the prediction distribution.
-const featureDriftThreshold = 0.25
-
-// FeatureDrift reports how far one input feature's distribution has moved since the
-// baseline was captured — a covariate shift that typically precedes prediction drift.
-type FeatureDrift struct {
-	Feature      string  `json:"feature"`
-	Count        int     `json:"count"`
-	Mean         float64 `json:"mean"`
-	Std          float64 `json:"std"`
-	BaselineMean float64 `json:"baseline_mean"`
-	BaselineStd  float64 `json:"baseline_std"`
-	MeanShift    float64 `json:"mean_shift"` // |mean - baseline_mean| / baseline_std
-	VarRatio     float64 `json:"var_ratio"`  // std / baseline_std
-	Drifting     bool    `json:"drifting"`
-}
-
-// FeatureDrift returns per-feature covariate drift vs the captured baseline, ranked by
-// the size of the shift (most-drifted first). Empty until a baseline exists.
-func (st ModelStats) FeatureDrift() []FeatureDrift {
-	if len(st.FeatureBaseline) == 0 {
-		return nil
-	}
-	out := make([]FeatureDrift, 0, len(st.FeatureBaseline))
-	for name, base := range st.FeatureBaseline {
-		cur := st.Features[name]
-		fd := FeatureDrift{
-			Feature: name, Count: cur.Count, Mean: cur.Mean, Std: cur.Std(),
-			BaselineMean: base.Mean, BaselineStd: base.Std,
-		}
-		if base.Std > 0 {
-			fd.MeanShift = math.Abs(cur.Mean-base.Mean) / base.Std
-			fd.VarRatio = cur.Std() / base.Std
-			fd.Drifting = fd.MeanShift >= featureDriftThreshold || fd.VarRatio >= 2 || fd.VarRatio <= 0.5
-		}
-		out = append(out, fd)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].MeanShift != out[j].MeanShift {
-			return out[i].MeanShift > out[j].MeanShift
-		}
-		return out[i].Feature < out[j].Feature
-	})
-	return out
-}
 
 // --- Actuals reconciliation / live performance ---
 

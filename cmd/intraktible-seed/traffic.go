@@ -335,7 +335,7 @@ func trafficProfiles() map[string]*trafficProfile {
 			case "refer":
 				// Recent referrals (small j) skew to the repeat-claimant abuse cohort —
 				// the shift the claim_fraud drift baseline was captured before.
-				if j < 8 {
+				if j < claimRegimeShiftJ {
 					coverage := 2000 + float64(j%3)*500
 					return claimInputRaw(coverage*0.9, coverage, 1, 2+float64(j%2),
 						10+float64(j%3)*15, company)
@@ -635,6 +635,68 @@ func decideCaller(env string) string {
 	default:
 		return actorSvcCI
 	}
+}
+
+// claimRegimeShiftJ is the claim-triage slot the repeat-claimant season starts at
+// (slots count back from the newest); the abuse model's baseline is captured just
+// before it.
+const claimRegimeShiftJ = 8
+
+// The claims the rotation leaves out: paid without review, so they open no case,
+// but scored by the abuse model like every other. A dozen claims a month cannot
+// show whether a model's scores have moved; these give its baseline and the season
+// after it enough to tell a shift from chance.
+const (
+	claimBacklogBefore = 14
+	claimBacklogAfter  = 8
+)
+
+// claimBacklogActions decide the routine claims on either side of the abuse
+// model's baseline. Before it: first or second claims on long-standing policies.
+// After it: the season's repeat claimants, whose modest claims the model scores
+// just under the review gate.
+func (s *seeder) claimBacklogActions(slots []*decideSlot, anchor time.Time) []action {
+	boundary := regimeBoundary(slots, "claim-triage", claimRegimeShiftJ)
+	surnames := []string{"Adeyemi", "Brandt", "Castillo", "Dubois", "Eriksen", "Farouk", "Greco", "Hoang"}
+	decide := func(at time.Time, number int, input func(company string) map[string]any) action {
+		company := fmtName("Claim CLM-%d · %s", number, surnames[number%len(surnames)])
+		return action{at: at, name: "decide claim backlog " + company, run: func() {
+			s.clk.SetScale(latencyScale["claim-triage"])
+			defer s.clk.SetScale(1)
+			var res struct {
+				Status      string `json:"status"`
+				Disposition string `json:"disposition"`
+				Error       string `json:"error"`
+			}
+			s.call(decideCaller("production"), http.MethodPost, "/v1/flows/claim-triage/production/decide",
+				map[string]any{"data": input(company)}, &res)
+			if res.Status != "completed" || res.Disposition != "approve" {
+				fatalf("%s: expected a paid claim, got %s/%s: %s", company, res.Status, res.Disposition, res.Error)
+			}
+		}}
+	}
+	acts := make([]action, 0, claimBacklogBefore+claimBacklogAfter)
+	for k := 0; k < claimBacklogBefore; k++ {
+		at := boundary.Add(-time.Duration(k+1) * 7 * time.Hour)
+		if !at.After(slots[0].at) {
+			fatalf("claim backlog: claim %d would be decided before the traffic starts", k)
+		}
+		acts = append(acts, decide(at, 2020+k, func(company string) map[string]any {
+			return claimInputRaw(380+float64(k%4)*60, 2400+float64(k%3)*800, 1, float64(k%2),
+				220+float64(k%4)*40, company)
+		}))
+	}
+	for k := 0; k < claimBacklogAfter; k++ {
+		at := anchor.Add(-time.Duration(50+k*13) * time.Hour)
+		if !at.After(boundary) {
+			fatalf("claim backlog: seasonal claim %d would be decided before the baseline", k)
+		}
+		acts = append(acts, decide(at, 2330+k, func(company string) map[string]any {
+			return claimInputRaw(240+float64(k%4)*70, 2800+float64(k%3)*600, 1, 3,
+				400+float64(k%4)*90, company)
+		}))
+	}
+	return acts
 }
 
 // decisionActions turns the plan into decide calls with per-slot assertions.

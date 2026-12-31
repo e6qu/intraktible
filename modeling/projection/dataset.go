@@ -811,6 +811,13 @@ func explanationForRuntime(runtime string) domain.ExplanationContract {
 			Limitations: "Coefficients describe association in the fitted feature space, not causality; correlated and transformed features can make contributions unstable.",
 		}
 	}
+	if runtime == string(domain.RuntimeGBMV1) {
+		return domain.ExplanationContract{
+			LocalSupported: true, GlobalSupported: true,
+			Method:      "decision-path attribution; split-gain importance",
+			Limitations: "Each split's change in the expected score is credited to the feature it tests, so the credit depends on the order of splits along the path; it is not a Shapley value, and it describes association, not causality.",
+		}
+	}
 	return domain.ExplanationContract{
 		Limitations: "This runtime does not publish a platform-verified faithful explanation method.",
 	}

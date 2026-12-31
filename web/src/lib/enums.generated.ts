@@ -54,6 +54,9 @@ export type AgentAssistStatus = 'requested' | 'running' | 'awaiting_tool_approva
 
 export type ModelKind = 'logistic' | 'gbm' | 'expression' | 'external';
 
+export type TrainingRuntime = 'intraktible-logistic/v1' | 'intraktible-gbm/v1';
+export const TRAINING_RUNTIMES: readonly TrainingRuntime[] = ['intraktible-logistic/v1', 'intraktible-gbm/v1'] as const;
+
 export type PreApprovalStatus = 'active' | 'revoked';
 
 export type DeploymentRequestStatus = 'pending' | 'approved' | 'rejected';

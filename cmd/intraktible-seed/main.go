@@ -184,6 +184,7 @@ func buildSeed() ([]eventlog.Envelope, demoOperationalState) {
 	acts = append(acts, s.entityEventActions(anchor)...)
 	acts = append(acts, s.modelingDataActions(anchor)...)
 	acts = append(acts, s.decisionActions(slots)...)
+	acts = append(acts, s.claimBacklogActions(slots, anchor)...)
 	acts = append(acts, s.experimentActions(anchor)...)
 	acts = append(acts, s.populationActions(anchor)...)
 	acts = append(acts, s.caseWorkActions(bySeed, anchor)...)
@@ -405,7 +406,8 @@ func spotCheck(srv *server.Server) string {
 		Total int `json:"total"`
 	}
 	get("/v1/decisions?limit=1", &decisions)
-	requireEq("decisions", decisions.Total, len(trafficPattern)*trafficRotations+demoExperimentDecisions)
+	requireEq("decisions", decisions.Total,
+		len(trafficPattern)*trafficRotations+demoExperimentDecisions+claimBacklogBefore+claimBacklogAfter)
 
 	var experiments struct {
 		Experiments []struct {
@@ -636,11 +638,18 @@ func spotCheck(srv *server.Server) string {
 		} `json:"models"`
 	}
 	get("/v1/models", &models)
-	requireEq("models", len(models.Models), 8)
-	// Every seeded model is approved, and none got there without lineage: one
-	// was trained by the platform, the rest were read from signed artifacts.
+	requireEq("models", len(models.Models), 9)
+	// Every seeded model but the challenger is approved, and none got there without
+	// lineage: one was trained by the platform, the rest were read from signed
+	// artifacts. The challenger is trained and evaluated, and waits for validation.
 	var trained, sourced int
 	for _, model := range models.Models {
+		if model.Name == challengerName {
+			if model.ApprovedVersion != 0 || model.Lineage == nil || model.Lineage.ArtifactID == "" {
+				fatalf("round trip: the challenger should be trained and unapproved: %+v", model)
+			}
+			continue
+		}
 		if model.Version != model.ApprovedVersion {
 			fatalf("round trip: model %s is not approved at its current version", model.Name)
 		}
@@ -658,6 +667,19 @@ func spotCheck(srv *server.Server) string {
 	}
 	requireEq("trained models", trained, 1)
 	requireEq("artifact-sourced models", sourced, len(modelSpecs()))
+
+	// The abuse model's scores have moved since its baseline, on enough claims to say
+	// so: the alert fires because of the season, not because a decile was empty.
+	var claimDrift struct {
+		Count    int      `json:"count"`
+		PSI      *float64 `json:"psi"`
+		PSINoise *float64 `json:"psi_noise"`
+		Firing   bool     `json:"firing"`
+	}
+	get("/v1/models/claim_fraud/drift", &claimDrift)
+	if claimDrift.PSI == nil || claimDrift.PSINoise == nil || *claimDrift.PSI <= *claimDrift.PSINoise || !claimDrift.Firing {
+		fatalf("round trip: claim_fraud should show a judged shift that fires its monitor: %+v", claimDrift)
+	}
 
 	var schemas struct {
 		Schemas []json.RawMessage `json:"schemas"`
@@ -684,12 +706,12 @@ func spotCheck(srv *server.Server) string {
 		Artifacts []json.RawMessage `json:"artifacts"`
 	}
 	get("/v1/modeling/artifacts", &artifacts)
-	requireEq("modeling artifacts", len(artifacts.Artifacts), 1+len(modelSpecs()))
+	requireEq("modeling artifacts", len(artifacts.Artifacts), 2+len(modelSpecs()))
 	var evaluations struct {
 		Evaluations []json.RawMessage `json:"evaluations"`
 	}
 	get("/v1/modeling/evaluations", &evaluations)
-	requireEq("modeling evaluations", len(evaluations.Evaluations), 1)
+	requireEq("modeling evaluations", len(evaluations.Evaluations), 2)
 	var materializations struct {
 		Materializations []json.RawMessage `json:"materializations"`
 	}
@@ -737,7 +759,7 @@ func spotCheck(srv *server.Server) string {
 		fatalf("round trip: %d notifications, want >= 12 (dev sees the shared reviewer queue)", len(inbox.Notifications))
 	}
 
-	return fmtName("10 flows, %d decisions (%d failed, %d suspended), %d cases, 7 agents, %d runs, 8 models, 8 signed model artifacts, 8 preapprovals, %d monitors, %d notifications",
+	return fmtName("10 flows, %d decisions (%d failed, %d suspended), %d cases, 7 agents, %d runs, 9 models, 9 signed model artifacts, 8 preapprovals, %d monitors, %d notifications",
 		decisions.Total, failed.Total, suspended.Total, len(cases.Cases), len(runs.Runs), monitors, len(inbox.Notifications))
 }
 
