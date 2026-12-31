@@ -119,9 +119,9 @@ Spans: **Flow builder** test panel or the decision API → **Decisions** (`/deci
    (`completed`/`failed`, or `suspended` while a manual-review node waits on a human),
    an output payload, reason codes, and — if a policy is bound
    to the flow — a **disposition** (`approve`, `decline`, or `refer`).
-   Outside sandbox, the deployed graph must pin every AI node to a positive,
-   immutable agent version, and the engine uses only the policy version a separate
-   checker approved. A suspended decision records its exact policy selection and reuses it after human review
+   Outside sandbox, every AI node of the deployed graph names a governed agent
+   template and is answered by the reviewed release deployed in that environment,
+   and the engine uses only the policy version a separate checker approved. A suspended decision records its exact policy selection and reuses it after human review
    rather than re-reading whatever is current at resume time.
 2. On Decisions, filter by flow, environment, status, business/correlation
    reference, entity, scalar metadata, or free-text decision id to find the run.
@@ -272,13 +272,15 @@ Spans: a flow's manual-review node → **Case queue** (`/cases`) → **Case**
    attempts with explicit retry/dead-letter history. Analytics and audit export report
    workload/capacity, first action, resolution, ageing, routing, SLA, and QA evidence.
 
-### Configure an AI agent, review its runs, escalate to a case
+### Draft an AI agent, review its runs, and release it
 
-Spans: **Agent Manager** (`/agents`) → **Agent** (`/agents/[name]`) → **Case queue**.
+Spans: **Agent Manager** (`/agents`) → **Agent** (`/agents/[name]`) → **Agent release**
+(`/agents/governance/[templateId]`) → **Case queue**.
 
-This is the low-level registry and direct-run path used for development, interactive
-testing, and flow AI-node dependencies. Production specialist-agent and reviewer-assist
-operations use the governed release journey below.
+This is where an agent is drafted and tried. Nothing reviews a draft, so a flow whose AI
+node names one serves the sandbox only. Everything outside the sandbox — a flow's AI node
+in staging or production, a case assist — runs a governed release (the journey below), and
+step 4 is how a draft becomes one.
 
 1. On Agent Manager, define an agent: a prompt/system, a model, optional tools, and an
    optional structured-output schema. Outcome: an immutable new version with run/cost
@@ -291,13 +293,19 @@ operations use the governed release journey below.
    Cancel requests and explicit retry (with acknowledgement after dead-letter)
    are available in place. Request/response and token streaming remain available
    for interactive use. Every terminal output is recorded in history and token/cost rollups.
-3. Review the **run history** and the offline **eval** pass-rate (the agent scored
-   against a set of eval cases). Outcome: a view of how the agent behaves and where it
-   regresses across versions.
-4. **Escalate** a run to a case for human review. Outcome: a case opens in the queue
+3. Review the **run history**, and keep **draft cases** beside the agent (a prompt and
+   an expectation each). Running them is a check while drafting that records nothing.
+   Outcome: a view of how the draft behaves and where it regresses across versions.
+4. **Release** a version. The release carries that version's instructions, provider,
+   model, output contract, and tool names; you state what a draft does not have: the
+   input contract, the data purposes, an approval mode for each tool, the budget with
+   its reviewed prices, and how the cases are judged. Outcome: a governed template of
+   the agent's name with a draft release that pins the version it came from, and the
+   draft's cases published as an evaluation suite graded by the same grader. The
+   release still needs a campaign, an independent review, and a deployment.
+5. **Escalate** a run to a case for human review. Outcome: a case opens in the queue
    (`agent_review` type) referencing the originating run, and is worked exactly like a
-   manual-review case. (Agents also run inside a flow via an **AI** node, where their
-   output feeds downstream nodes.)
+   manual-review case.
 
 ### Govern, evaluate, and operate a specialist agent
 
@@ -318,28 +326,38 @@ Spans: **Governed agents** (`/agents/governance`) → **Agent release**
 3. Assign and request review. A different approver follows the notification, inspects
    the exact release and evaluation material, and approves or rejects it with a reason.
    Deploy that approved release to one environment immediately or on a schedule; an
-   environment has one active binding for the template. Pause, roll back, retire, and
-   explicit resume preserve the exact lineage and approval constraints.
-4. In a governed case, request or receive a policy-triggered summary, evidence
+   environment has one active binding for the template, and a release is deployed to
+   each environment it serves. Pause, roll back, retire, and explicit resume preserve
+   the exact lineage and approval constraints.
+4. In a flow, an **AI** node names the template. A decision that reaches it is answered
+   by the release deployed in the decision's environment, under that release's
+   instructions, contracts, and budget; the decision's effect evidence names the release.
+   A flow version goes live in staging or production only when every AI node names a
+   template with a release active there. The template page shows, per environment, the
+   decision calls a deployment served, their failures, and their cost at the reviewed
+   prices; those calls count toward the same circuit breaker and period budget as
+   assists. A release that needs a human gate, citations, a remote agent, or a
+   human-approved tool cannot answer a decision in flight and is refused for nodes.
+5. In a governed case, request or receive a policy-triggered summary, evidence
    extraction, prioritisation, next-best action, or draft disposition. The durable
    worker pins the case evidence snapshot and exact release. Every supported claim
    cites evidence visible to the reviewer; stale citations and unsupported claims are
    called out. Human-before-call tools enter an approval queue and continue through the
    same claimed worker path after an authorized decision.
-5. Accept, edit, reject, retry, or escalate the suggestion. The system records the
+6. Accept, edit, reject, retry, or escalate the suggestion. The system records the
    observed evidence head, suggestion/final proofs, value-free differences, time saved,
    reviewer action, later independent QA, and validated outcome. Accepting an assist
    never resolves the case: the accountable reviewer separately performs the governed
    disposition or status command. Provider failure, malformed output, cancellation, or
    dead letter is visible and retryable but never owns queue entry, SLA, or case
    resolution.
-6. Operators follow quality, adoption, edit/reject, QA, outcome, latency, token, and
+7. Operators follow quality, adoption, edit/reject, QA, outcome, latency, token, and
    cost evidence back to the exact release, trial, assist, run, case, and segment.
    A threshold breach latches one critical safety incident across replicas, blocks new
    admission, and pauses the binding. Resolving the incident starts a fresh evidence
    window; a separately authorized explicit resume is still required. There is no
    silent provider/model fallback.
-7. Subject erasure crypto-shreds generated suggestions and reviewer-edited content.
+8. Subject erasure crypto-shreds generated suggestions and reviewer-edited content.
    Immutable hashes, citation identities, stale state, value-free differences,
    reviewer actions, and the final case disposition remain as accountability evidence;
    a missing operational decryption key is an error, not an invented erasure.
@@ -635,9 +653,9 @@ Spans: **Flow builder** (`/engine/[flowId]`), Deploy & versions tab.
    Outcome: champion decisions in that environment also run through the shadow
    version from the same caller input and authoritative entity-feature snapshot. (A
    served experiment arm already has its own observed outcome evidence.) The
-   candidate resolves its own connectors, pinned agents, and models, so these calls can
-   send data or incur cost; consent, sharing, egress, model-approval, and immutable
-   agent-version gates still apply. The shadow's result is recorded and never served
+   candidate resolves its own connectors, agent releases, and models, so these calls can
+   send data or incur cost; consent, sharing, egress, model-approval, and governed-agent
+   gates still apply. The shadow's result is recorded and never served
    to the caller. (A decision suspended for human review has no verdict yet, so nothing
    is compared.)
    The current champion cannot be selected as its own shadow; if a later deployment

@@ -5,6 +5,7 @@
   import Icon from '#lib/Icon.svelte';
   import RelativeTime from '#lib/RelativeTime.svelte';
   import Badge from '#lib/Badge.svelte';
+  import ReleaseDraft from '#lib/ReleaseDraft.svelte';
   import Skeleton from '#lib/Skeleton.svelte';
   import EmptyState from '#lib/EmptyState.svelte';
   import CommentThread from '#lib/CommentThread.svelte';
@@ -82,8 +83,10 @@
   // visible output instead of silently appending to the Runs list.
   let lastResult = $state<RunResult | null>(null);
 
-  // Offline eval: cases edited as JSON, run on demand (record-nothing), scored.
+  // Draft cases: edited as JSON, run on demand (nothing recorded), graded.
   let evalText = $state('');
+  // The cases stored beside the draft: what a release would carry.
+  let savedCases = $state(0);
   let evalReport = $state<EvalReport | null>(null);
   let evalBusy = $state(false);
 
@@ -134,6 +137,7 @@
         };
       }
       evalText = ec.length > 0 ? JSON.stringify(ec, null, 2) : '';
+      savedCases = ec.length;
     } catch (e) {
       if (name === reqName) {
         if (e instanceof ApiError && e.status === 404) notFound = true;
@@ -153,6 +157,7 @@
     try {
       const cases = (evalText.trim() ? JSON.parse(evalText) : []) as EvalCase[];
       await setAgentEvals(key, name, cases);
+      savedCases = cases.length;
       toast.success(`Saved ${cases.length} eval case${cases.length === 1 ? '' : 's'}`);
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
@@ -583,11 +588,13 @@
 
   {#if agent}
     <section class="actions" data-testid="evals">
-      <h2>Offline eval <span class="muted">(golden cases · record-nothing)</span></h2>
+      <h2>Draft cases <span class="muted">(checked here · nothing recorded)</span></h2>
       <p class="muted">
         JSON array of cases: <code>
           {`{name, prompt, mode: contains|equals|json_subset, expect, expect_json}`}
         </code>
+        . Running them here is a check while drafting. Releasing the draft publishes them as the suite
+        its release is evaluated on, graded the same way, where every trial is recorded.
       </p>
       <textarea
         bind:value={evalText}
@@ -598,8 +605,8 @@
       <div class="row">
         <button
           onclick={saveEvals}
-          disabled={evalBusy || !roleAtLeast($user?.role, 'editor')}
-          title={!roleAtLeast($user?.role, 'editor') ? 'Requires the editor role' : undefined}
+          disabled={evalBusy || !roleAtLeast($user?.role, 'operator')}
+          title={!roleAtLeast($user?.role, 'operator') ? 'Requires the operator role' : undefined}
           data-testid="save-evals"
         >
           Save cases
@@ -607,11 +614,11 @@
         <button
           class="primary"
           onclick={runEval}
-          disabled={evalBusy || !roleAtLeast($user?.role, 'editor')}
-          title={!roleAtLeast($user?.role, 'editor') ? 'Requires the editor role' : undefined}
+          disabled={evalBusy || !roleAtLeast($user?.role, 'operator')}
+          title={!roleAtLeast($user?.role, 'operator') ? 'Requires the operator role' : undefined}
           data-testid="run-evals"
         >
-          {evalBusy ? 'Running…' : 'Run eval'}
+          {evalBusy ? 'Running…' : 'Run cases'}
         </button>
       </div>
       {#if evalReport}
@@ -642,6 +649,16 @@
         </ul>
       {/if}
     </section>
+  {/if}
+
+  {#if agent && versions.length > 0}
+    <ReleaseDraft
+      {agent}
+      {versions}
+      caseCount={savedCases}
+      apiKey={key}
+      disabled={!roleAtLeast($user?.role, 'editor')}
+    />
   {/if}
 
   {#if agent}

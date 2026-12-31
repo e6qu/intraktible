@@ -55,6 +55,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 		{Method: "GET", Pattern: "/v1/agents/{name}/evals", Handler: s.getEvals},
 		{Method: "PUT", Pattern: "/v1/agents/{name}/evals", Handler: s.setEvals},
 		{Method: "POST", Pattern: "/v1/agents/{name}/evals/run", Handler: s.runEvals},
+		{Method: "POST", Pattern: "/v1/agents/{name}/release", Handler: s.releaseDraft},
 		{Method: "GET", Pattern: "/v1/agents/{name}/run/stream", Handler: s.runStreamSSE},
 		{Method: "GET", Pattern: "/v1/agents/{name}/run/ws", Handler: s.runStreamWS},
 		{Method: "GET", Pattern: "/v1/agents/{name}/runs", Handler: s.listAgentRuns},
@@ -280,6 +281,26 @@ func (s *Service) runEvals(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, rep)
+}
+
+// releaseDraft carries one draft version, and the cases kept beside it, into
+// agent governance as a draft release and a suite version.
+func (s *Service) releaseDraft(w http.ResponseWriter, r *http.Request) {
+	id, ok := httpx.Caller(w, r)
+	if !ok {
+		return
+	}
+	var terms command.ReleaseTerms
+	if err := httpx.DecodeJSON(r, &terms); err != nil {
+		httpx.Error(w, http.StatusBadRequest, err)
+		return
+	}
+	released, err := s.cmd.ReleaseDraft(r.Context(), id, r.PathValue("name"), terms)
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, released)
 }
 
 func (s *Service) listAgentRuns(w http.ResponseWriter, r *http.Request) {

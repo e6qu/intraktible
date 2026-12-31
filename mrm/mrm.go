@@ -381,7 +381,11 @@ func buildAgents(ctx context.Context, s store.Store, id identity.Identity, rep *
 		if terminal := sum.Completed + sum.Failed; terminal > 0 {
 			m.Monitoring.SuccessRate = float64(sum.Completed) / float64(terminal)
 		}
-		if ev, ok, _ := eval.Read(ctx, s, id, av.Name); ok && len(ev.Cases) > 0 {
+		ev, ok, err := eval.Read(ctx, s, id, av.Name)
+		if err != nil {
+			return err
+		}
+		if ok && len(ev.Cases) > 0 {
 			m.Validation.HasEvalCases = true
 			m.Validation.EvalCases = len(ev.Cases)
 			m.Validation.Coverage = CoverageTested

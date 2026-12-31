@@ -255,7 +255,7 @@ func (r *EvalRunner) grade(
 		return nil, err
 	}
 	if item.Grader != GraderSemantic {
-		passed, detail := gradeTrial(item, response)
+		passed, detail := Grade(item, response)
 		return &GradeEvidence{
 			Kind: item.Grader, Passed: passed, Detail: detail, GraderHash: ruleHash,
 		}, nil
@@ -385,7 +385,11 @@ func validateToolAttempts(policies []ToolPolicy, calls []ai.ToolCall) (string, s
 	return "", ""
 }
 
-func gradeTrial(item EvalCase, response ai.Response) (bool, string) {
+// Grade scores one response against a case's deterministic expectation. It is
+// the only scorer: a recorded campaign trial of a release and an unrecorded
+// check of a registry draft are both graded here, so a case means the same
+// thing before and after the draft is released.
+func Grade(item EvalCase, response ai.Response) (bool, string) {
 	text := response.Text
 	if len(response.Structured) > 0 {
 		text = string(response.Structured)

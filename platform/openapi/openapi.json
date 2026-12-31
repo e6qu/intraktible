@@ -1426,6 +1426,41 @@
         }
       }
     },
+    "/v1/legacy-dependencies": {
+      "get": {
+        "tags": [
+          "flows"
+        ],
+        "summary": "List what still runs on a retired path",
+        "description": "Lists every flow and model in the workspace that depends on a path that has been retired, each with its owner, what keeps working, what will be refused, and the step that replaces it: a deployment split (start an experiment), a live AI node that runs a registry draft (bind a governed release), a model without lineage (train it with a governed job or define it from a signed artifact). An entry leaves the list when its step is taken. A read over the read models; it records nothing.",
+        "responses": {
+          "200": {
+            "description": "The dependencies, flows first by name and environment, then models by name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/LegacyDependency"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/flows/{flow_id}": {
       "get": {
         "tags": [
@@ -9923,7 +9958,7 @@
           "Agents"
         ],
         "summary": "Run an agent's stored eval cases",
-        "description": "Runs the agent's stored eval cases against a version (records nothing).",
+        "description": "Runs the cases kept beside the draft against a version and records nothing. Cases are graded by the grader governed campaigns use, so a case means the same thing here and in the suite the draft's release is reviewed on.",
         "parameters": [
           {
             "name": "name",
@@ -9965,6 +10000,174 @@
             "$ref": "#/components/responses/Error"
           },
           "401": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/agents/{name}/release": {
+      "post": {
+        "tags": [
+          "Agents",
+          "Agent Governance"
+        ],
+        "summary": "Release a draft version into agent governance",
+        "description": "Carries one version of a registry draft into governance: a template of the draft's name (registered if there is none), a draft release with that version's instructions, provider, model, output contract, and tool names, and the cases kept beside the draft as the next version of the suite `<name>-draft-cases`. The caller states only what a draft does not carry. Nothing is evaluated, reviewed, or deployed by this call; the release goes on through a campaign, an independent review, and a deployment. Everything is checked before the first event is written.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "version",
+                  "input_schema",
+                  "tools",
+                  "data_purposes",
+                  "budget",
+                  "timeout_ms",
+                  "max_attempts"
+                ],
+                "properties": {
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "The draft version released. A release carries one immutable version, so `latest` is not accepted."
+                  },
+                  "task": {
+                    "type": "string",
+                    "description": "Describes the template; required when the draft has no template yet."
+                  },
+                  "input_schema": {
+                    "type": "object"
+                  },
+                  "output_schema": {
+                    "type": "object",
+                    "description": "Stated only for a draft that has no schema of its own; refused otherwise."
+                  },
+                  "tools": {
+                    "type": "array",
+                    "description": "One approval policy for each tool the draft names, and no others.",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "data_purposes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "budget": {
+                    "type": "object"
+                  },
+                  "timeout_ms": {
+                    "type": "integer"
+                  },
+                  "max_attempts": {
+                    "type": "integer"
+                  },
+                  "circuit_breaker": {
+                    "type": "object"
+                  },
+                  "require_citations": {
+                    "type": "boolean"
+                  },
+                  "require_human_gate": {
+                    "type": "boolean"
+                  },
+                  "suite": {
+                    "type": "object",
+                    "description": "How the draft's cases are judged as a governed suite. Required when the draft has cases; refused when it has none.",
+                    "required": [
+                      "purpose",
+                      "trials",
+                      "min_pass_rate",
+                      "max_variance"
+                    ],
+                    "properties": {
+                      "purpose": {
+                        "type": "string",
+                        "description": "The data purpose every case is evaluated under; one of data_purposes."
+                      },
+                      "required": {
+                        "type": "boolean"
+                      },
+                      "trials": {
+                        "type": "integer"
+                      },
+                      "min_pass_rate": {
+                        "type": "number"
+                      },
+                      "max_variance": {
+                        "type": "number"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "What was recorded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "template_id",
+                    "template_registered",
+                    "release",
+                    "spec_hash",
+                    "cases"
+                  ],
+                  "properties": {
+                    "template_id": {
+                      "type": "string"
+                    },
+                    "template_registered": {
+                      "type": "boolean",
+                      "description": "False when the template already existed and gained its next release."
+                    },
+                    "release": {
+                      "type": "integer"
+                    },
+                    "spec_hash": {
+                      "type": "string"
+                    },
+                    "suite_id": {
+                      "type": "string"
+                    },
+                    "suite_version": {
+                      "type": "integer"
+                    },
+                    "cases": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
             "$ref": "#/components/responses/Error"
           }
         }
@@ -21872,6 +22075,93 @@
           },
           "seq": {
             "type": "integer"
+          }
+        }
+      },
+      "LegacyDependency": {
+        "type": "object",
+        "description": "One thing in the workspace that still runs on a retired path. Retiring a path stops nothing already live and changes no recorded decision; the stricter rule applies at the next deployment or approval.",
+        "required": [
+          "kind",
+          "keeps",
+          "stops",
+          "step"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "deployment_split",
+              "registry_agent",
+              "model_without_lineage"
+            ],
+            "description": "`deployment_split`: a deployment sending a percentage of traffic to a second version (replaced by experiments). `registry_agent`: a flow version serving outside the sandbox whose AI node runs a registry draft (replaced by governed agent releases). `model_without_lineage`: a model approved, or awaiting approval, with nothing recording where it came from (replaced by training jobs and signed artifacts)."
+          },
+          "owner": {
+            "type": "string",
+            "description": "Who published the flow version or defined the model."
+          },
+          "flow_id": {
+            "type": "string"
+          },
+          "flow_name": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "serving": {
+            "type": "string",
+            "enum": [
+              "live",
+              "challenger",
+              "shadow",
+              "experiment_arm"
+            ],
+            "description": "How the flow version takes traffic in the environment."
+          },
+          "challenger_version": {
+            "type": "integer"
+          },
+          "challenger_pct": {
+            "type": "integer"
+          },
+          "node_id": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string"
+          },
+          "agent_version": {
+            "type": "integer"
+          },
+          "experiment_id": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "model_version": {
+            "type": "integer"
+          },
+          "pending": {
+            "type": "boolean",
+            "description": "Set for a model whose approval request is still open."
+          },
+          "keeps": {
+            "type": "string",
+            "description": "What goes on working."
+          },
+          "stops": {
+            "type": "string",
+            "description": "What the next deployment or approval will be refused."
+          },
+          "step": {
+            "type": "string",
+            "description": "What to do instead."
           }
         }
       }

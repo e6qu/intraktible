@@ -11,7 +11,8 @@ describe('nodeSummary', () => {
     expect(nodeSummary('scorecard', '{"factors":[{},{},{}]}')).toBe('3 factors');
     expect(nodeSummary('2d_matrix', '{"rows":[{},{}],"cols":[{}]}')).toBe('2×1 matrix');
     expect(nodeSummary('connect', '{"connector":"bureau"}')).toBe('bureau');
-    expect(nodeSummary('ai', '{"agent":"screener"}')).toBe('screener'); // reads the configured agent
+    expect(nodeSummary('ai', '{"template":"screener"}')).toBe('screener'); // the governed template
+    expect(nodeSummary('ai', '{"agent":"screener"}')).toBe('screener (draft)'); // a registry draft
     expect(nodeSummary('ai', '')).toBe('AI');
     expect(nodeSummary('predict', '{"model":"risk-v2"}')).toBe('risk-v2');
     expect(nodeSummary('predict', '')).toBe('prediction');

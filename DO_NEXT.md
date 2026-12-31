@@ -63,26 +63,23 @@ evidence: PLAN §8b.9a E12. Parts, in order:
    `web/e2e-demo/modeling.spec.ts`. Not covered in a browser against the native backend:
    defining a model from an artifact needs a trusted publisher and a reachable https host, which
    that harness has not got; the wasm demo covers the result and the Go test covers the path.
-3. **[F-14] Agents — designed, build in progress.** Today an AI node names a registry agent and
-   a pinned version (`decision-engine/domain/nodeconfig.go` `aiConfig`), and the decide path runs
-   it in any environment (`decision-engine/command/decide.go` `EffectAI`). Review, evaluation
-   campaigns, circuit breakers, and budgets exist only on templates, releases, and deployments
-   (`agent-manager/governance`), which only case assists use. **Chosen design:**
-   - `aiConfig` gains `template`; a node names exactly one of `agent` (registry) or `template`
-     (governed). A template node runs whichever release is active in the decision's environment.
-   - A flow version going live outside the sandbox (direct deploy, approval, promotion, schedule,
-     experiment start, shadow) is refused while an AI node names a registry agent, and while a
-     template node has no active deployment there. A version already live keeps serving; rollback
-     to a version that was live stays possible.
-   - Governance gets a node runner: admit against the active deployment (approved release, no
-     open critical incident, circuit closed, period budget), record a reservation, call the
-     provider with the release's instructions, model, output contract, and automatic tools,
-     enforce the invocation budget, and record the outcome so budgets and the circuit breaker
-     count node runs. A release that needs a human gate, citations, a remote agent, or a
-     human-approved tool cannot back a node and is refused with that reason.
-   - The registry's own eval sets (`agent-manager/eval`) fold into governance suites.
-   - The seed's seven AI-node agents become templates with reviewed releases deployed where
-     their flows run.
+3. **[F-14] Agents — built; CONFIRMED-OK.** An AI node names exactly one of `template` (governed)
+   or `agent` (registry draft). A template node is answered by the release deployed in the
+   decision's environment (`decision-engine/command/decide.go` `prepareEffect`,
+   `agent-manager/governance/node.go` `NodeRunner`), admitted against the deployment, incidents,
+   circuit, and period budget, and recorded as `agents.node_run_*`. A flow version goes live
+   outside the sandbox only on templates with an active release there
+   (`decision-engine/command/agent_gate.go` `RequireGovernedAgents`: deploy, request, approval,
+   promotion, schedule, shadow, experiment arm); a version already live keeps its pinned registry
+   agent and can be rolled back to. A draft is released with `POST /v1/agents/{name}/release`
+   (`agent-manager/command/release.go`), which carries its cases into a governed suite; draft
+   checks and campaigns share one grader (`governance.Grade`). The seed's seven flow agents go
+   through that path. Evidence: `server/agent_node_test.go`, `server/agent_release_test.go`,
+   `agent-manager/governance/node_test.go`, `decision-engine/ai_decide_test.go`,
+   `web/e2e/agent-node.spec.ts`. Found on the way and fixed: the recovery scan judged a
+   decision's lease against the time it reached the decision, not the time it read the log, so a
+   healthy decision that finished mid-scan was claimed and abandoned
+   (`TestRecoveryJudgesALeaseAgainstTheTimeItReadTheLog`).
 4. **Migration list — not started.** One list per module of what the stricter rules will stop at
    the next publish, deployment, or approval, with the step for each: flows still serving a split
    (data already on `FlowView.Deployments`), flows whose AI nodes name a registry agent, models

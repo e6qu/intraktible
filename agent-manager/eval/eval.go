@@ -1,22 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Package eval is the Agent Manager's offline evaluation harness: a set of cases
-// (a prompt + an expectation) stored per agent and run on demand against the
-// agent's provider, scored pass/fail. Like the decision-engine backtest/assertions,
-// it RECORDS NOTHING — runs are computed on demand and returned in the response, so
-// an eval over a non-deterministic, billable model never pollutes the run log. It is
-// the golden-dataset check an operator runs before publishing a new agent version.
+// Package eval holds the cases an author keeps beside a registry draft: a prompt
+// and an expectation each, stored per agent. Running them against the draft
+// RECORDS NOTHING — it is a check while drafting, computed on demand and
+// returned in the response. The cases are graded by the governed grader
+// (governance.Grade), and releasing the draft publishes them as the evaluation
+// suite its release is reviewed on, where each trial is recorded evidence.
 package eval
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"reflect"
-	"strings"
 	"time"
 
 	"github.com/e6qu/intraktible/agent-manager/agents"
+	"github.com/e6qu/intraktible/agent-manager/governance"
 	"github.com/e6qu/intraktible/platform/ai"
 	"github.com/e6qu/intraktible/platform/eventlog"
 	"github.com/e6qu/intraktible/platform/identity"
@@ -146,6 +145,11 @@ func (h *Handler) SetCases(ctx context.Context, id identity.Identity, agent stri
 		if c.Mode != "" && !c.Mode.Valid() {
 			return eventlog.Envelope{}, fmt.Errorf("eval: case %q has invalid mode %q", c.Name, c.Mode)
 		}
+		// A case is held to what a governed suite requires of it, so every case
+		// a draft keeps can be carried into the suite its release is reviewed on.
+		if err := c.Governed("draft", "draft").Validate(); err != nil {
+			return eventlog.Envelope{}, fmt.Errorf("eval: case %q: %w", c.Name, err)
+		}
 	}
 	return eventlog.AppendJSON(ctx, h.log, id.Org, id.Workspace, id.Actor, Stream, TypeSet, h.now(), Set{Agent: agent, Cases: cases})
 }
@@ -178,58 +182,38 @@ func Run(ctx context.Context, s store.Store, reg *ai.Registry, tb agents.Toolbox
 	return rep, nil
 }
 
-// score evaluates one case's outcome against its expectation.
+// Governed is the case as a governed evaluation suite states it: the same
+// prompt and expectation, graded by the same grader. caseID and purpose are
+// what a suite adds to a draft's case.
+func (c Case) Governed(caseID, purpose string) governance.EvalCase {
+	out := governance.EvalCase{
+		CaseID: caseID, Name: c.Name, Prompt: c.Prompt,
+		Trust: governance.TrustGoverned, Purpose: purpose, Severity: governance.SeverityRequired,
+	}
+	switch c.Mode {
+	case ModeEquals:
+		out.Grader, out.ExpectText = governance.GraderEquals, c.Expect
+	case ModeJSONSubset:
+		out.Grader, out.ExpectJSON = governance.GraderJSONSubset, c.ExpectJSON
+	default:
+		out.Grader, out.ExpectText = governance.GraderContains, c.Expect
+	}
+	return out
+}
+
+// score grades one case's outcome with the grader governed campaigns use.
 func score(c Case, out agents.Outcome) Result {
 	res := Result{Name: c.Name, Status: string(out.Status)}
 	if out.Error != "" {
 		res.Detail = out.Error
 		return res
 	}
-	mode := c.Mode
-	if mode == "" {
-		mode = ModeContains
-	}
-	switch mode {
-	case ModeContains:
-		res.Output = out.Text
-		res.Passed = strings.Contains(out.Text, c.Expect)
-		if !res.Passed {
-			res.Detail = fmt.Sprintf("output does not contain %q", c.Expect)
-		}
-	case ModeEquals:
-		res.Output = out.Text
-		res.Passed = strings.TrimSpace(out.Text) == strings.TrimSpace(c.Expect)
-		if !res.Passed {
-			res.Detail = fmt.Sprintf("output %q != expected %q", out.Text, c.Expect)
-		}
-	case ModeJSONSubset:
+	res.Output = out.Text
+	if len(out.Structured) > 0 {
 		res.Output = string(out.Structured)
-		miss := jsonSubsetMismatch(c.ExpectJSON, out.Structured)
-		res.Passed = len(miss) == 0
-		if !res.Passed {
-			res.Detail = "missing/mismatched fields: " + strings.Join(miss, ", ")
-		}
 	}
+	res.Passed, res.Detail = governance.Grade(
+		c.Governed("draft", "draft"), ai.Response{Text: out.Text, Structured: out.Structured},
+	)
 	return res
-}
-
-// jsonSubsetMismatch returns the expected keys absent or unequal in got (every key
-// in expect must be present in got and deep-equal); extra fields in got are ignored.
-// Mirrors the decision-engine assertions subset matcher.
-func jsonSubsetMismatch(expect, got json.RawMessage) []string {
-	var want, have map[string]any
-	if err := json.Unmarshal(expect, &want); err != nil {
-		return []string{"expectation is not a JSON object"}
-	}
-	if err := json.Unmarshal(got, &have); err != nil {
-		return []string{"output is not a JSON object"}
-	}
-	var miss []string
-	for k, wv := range want {
-		gv, ok := have[k]
-		if !ok || !reflect.DeepEqual(wv, gv) {
-			miss = append(miss, k)
-		}
-	}
-	return miss
 }

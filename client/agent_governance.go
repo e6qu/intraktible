@@ -9,8 +9,10 @@ import (
 	"strconv"
 	"time"
 
+	agentcommand "github.com/e6qu/intraktible/agent-manager/command"
 	agentgovernance "github.com/e6qu/intraktible/agent-manager/governance"
 	engine "github.com/e6qu/intraktible/decision-engine/domain"
+	"github.com/e6qu/intraktible/decision-engine/legacy"
 )
 
 // Public aliases keep the Go SDK wire contract identical to the server's named
@@ -26,7 +28,19 @@ type (
 	AgentToolApproval       = agentgovernance.ToolApprovalView
 	AgentSafetyIncident     = agentgovernance.IncidentView
 	AgentAnalytics          = agentgovernance.AgentAnalyticsReport
+	AgentNodeRun            = agentgovernance.NodeRunView
+	AgentNodeRunTotals      = agentgovernance.NodeRunTotals
+	AgentReleaseTerms       = agentcommand.ReleaseTerms
+	AgentDraftReleased      = agentgovernance.DraftReleased
+	LegacyDependency        = legacy.Item
 )
+
+// AgentNodeRuns is the decision calls one deployment served: totals over all
+// of them and the most recent.
+type AgentNodeRuns struct {
+	Totals   AgentNodeRunTotals `json:"totals"`
+	NodeRuns []AgentNodeRun     `json:"node_runs"`
+}
 
 type AgentAssistRequest struct {
 	Kind        agentgovernance.AssistKind `json:"kind"`
@@ -257,6 +271,35 @@ func (c *Client) ListAgentDeployments(ctx context.Context) ([]AgentDeployment, e
 		Deployments []AgentDeployment `json:"deployments"`
 	}](ctx, c, http.MethodGet, "/v1/agent-deployments", nil)
 	return out.Deployments, err
+}
+
+// ListAgentNodeRuns returns the calls flows' AI nodes made to one deployment.
+func (c *Client) ListAgentNodeRuns(ctx context.Context, deploymentID string) (AgentNodeRuns, error) {
+	return do[AgentNodeRuns](
+		ctx, c, http.MethodGet,
+		"/v1/agent-deployments/"+url.PathEscape(deploymentID)+"/node-runs", nil,
+	)
+}
+
+// ReleaseAgentDraft carries one version of a registry draft, and the cases kept
+// beside it, into agent governance as a draft release and a suite version.
+func (c *Client) ReleaseAgentDraft(
+	ctx context.Context,
+	agent string,
+	terms AgentReleaseTerms,
+) (AgentDraftReleased, error) {
+	return do[AgentDraftReleased](
+		ctx, c, http.MethodPost, "/v1/agents/"+url.PathEscape(agent)+"/release", terms,
+	)
+}
+
+// ListLegacyDependencies returns what the workspace still runs on a retired
+// path, with the step that replaces each.
+func (c *Client) ListLegacyDependencies(ctx context.Context) ([]LegacyDependency, error) {
+	out, err := do[struct {
+		Items []LegacyDependency `json:"items"`
+	}](ctx, c, http.MethodGet, "/v1/legacy-dependencies", nil)
+	return out.Items, err
 }
 
 func (c *Client) RequestAgentDeployment(

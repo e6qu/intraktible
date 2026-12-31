@@ -304,7 +304,8 @@ Execution runtime, decide API, and decision history (the decision event stream, 
   read `features.txn_count_24h`). When traversal reaches a **Connect** node, the
   shell invokes its named connector with the record at that exact point and
   resumes with the response under `connect.<output>`; an **AI** node similarly
-  runs its pinned Agent Manager version and resumes under `ai.<output>`. The
+  runs the governed agent release deployed in the decision's environment (or, in
+  the sandbox, a registry draft) and resumes under `ai.<output>`. The
   request and result are separate durable effect events, and the pure core
   performs no I/O. The engine reaches the Context Layer / Agent Manager only
   through `FeatureProvider` / `ConnectorProvider` / `AgentProvider` **ports** in `command/`, satisfied

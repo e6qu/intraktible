@@ -129,8 +129,8 @@ func evalCases() map[string][]map[string]any {
 			c("names the typology", "Layered transfers through 3 shell companies", "typology"),
 		},
 		"kyc-extract": {
-			c("extracts passport", "Passport, DOB 1990-01-01", "doc_number"),
-			c("extracts name field", "Driver license, Jane A. Doe", "name"),
+			c("extracts passport", "Passport scan: extract the document number and expiry", "doc_number"),
+			c("extracts name field", "Driver license scan: extract the holder name field", "name"),
 		},
 		"dispute-summarizer": {
 			c("recommends action", "Chargeback for non-receipt, $210", "recommendation"),
@@ -565,11 +565,66 @@ func nodeAgentPrompts() map[string][]string {
 // nodeAgentEnvironments are the environments the seeded flows go live in.
 var nodeAgentEnvironments = []string{"sandbox", "staging", "production"}
 
+// nodeAgentPurpose is the data purpose the flow agents are released for.
+const nodeAgentPurpose = "decision_support"
+
+// draftCaseOutputs are the reviewed release's answers to the cases kept beside
+// each draft, in the order evalCases lists them. They are what the campaign on
+// the suite those cases become is graded on.
+func draftCaseOutputs() map[string][]map[string]any {
+	text := func(value string) map[string]any { return map[string]any{"text": value} }
+	return map[string][]map[string]any{
+		"aml-narrative": {
+			{"narrative": "A single outbound wire of $50,000 went to a beneficiary in a sanctioned region with no documented business purpose. Typology: sanctions-corridor transfer. Recommend filing a SAR."},
+			{"narrative": "Six deposits were each kept under the reporting threshold inside one week and then consolidated into one outbound transfer. Typology: structuring. Recommend a SAR covering the series."},
+			{"narrative": "Funds moved through three shell companies in quick succession before leaving the bank. The typology is layering through shell entities. Recommend a SAR and a relationship review."},
+		},
+		"kyc-extract": {
+			{"name": "As printed on the passport", "dob": "As printed on the passport", "doc_number": "DOC-EXTRACTED-002"},
+			{"name": "As printed on the license", "dob": "As printed on the license", "doc_number": "DOC-EXTRACTED-003"},
+		},
+		"dispute-summarizer": {
+			{"summary": "Cardholder reports goods not received on a $210 purchase; no delivery confirmation is on file.", "recommendation": "refund the cardholder"},
+			{"summary": "Card-absent fraud dispute for $740 under network reason code 10.4; the merchant holds no authentication record.", "recommendation": "accept liability"},
+		},
+		"fraud-explainer": {
+			text("The score of 88 is driven mainly by authorization velocity in the last hour, with the first-seen device as the second contributor."),
+			text("SHAP attributions for the score of 91: authorization velocity +0.31, device reputation +0.22, ticket size against the account average +0.09."),
+		},
+		"collections-planner": {
+			{"plan_months": 9, "rate_relief": 0.3, "summary": "A 40% income drop after a layoff against a $12,400 balance fits the extended relief band."},
+			{"plan_months": 6, "rate_relief": 0.25, "summary": "A medical hardship with three missed payments fits the standard relief band."},
+		},
+		"claims-adjuster-brief": {
+			{"recommendation": "pay", "rationale": "The $1,900 loss is inside the $3,000 coverage and the theft report is on file."},
+			{"recommendation": "pay", "rationale": "Transit damage is covered; the carrier is at fault, so open subrogation against the carrier after payment."},
+		},
+		"merchant-memo": {
+			text("Crypto exchange with a projected $250k monthly volume: high-risk vertical with elevated chargeback exposure. Recommend approval with a rolling reserve and enhanced monitoring."),
+		},
+	}
+}
+
+// evaluationPrompt is what a governed evaluation trial asks a release for a
+// case that carries no decision record.
+func evaluationPrompt(purpose, prompt string) string {
+	envelope, err := json.Marshal(struct {
+		Purpose string `json:"purpose"`
+		Prompt  string `json:"prompt"`
+		Trust   string `json:"trust"`
+	}{Purpose: purpose, Prompt: prompt, Trust: "governed"})
+	if err != nil {
+		panic(err)
+	}
+	return string(envelope)
+}
+
 // nodeAgentActions takes each agent a flow runs from its draft in the registry
-// to a governed release serving every environment: a template, a release that
-// carries the draft's latest configuration, a suite of decision-node cases, an
-// evaluation campaign the platform runs, a review by someone other than the
-// author, and a deployment per environment. The flows are deployed after this.
+// to a governed release serving every environment, the way an author does:
+// the draft's latest version is released, which carries its cases into a suite;
+// a second suite calls the release exactly as each flow node will; both are run
+// as campaigns; someone other than the author reviews; and the release is
+// deployed to each environment. The flows are deployed after this.
 func (s *seeder) nodeAgentActions(cfg *timeCursor) []action {
 	textOutput := map[string]any{
 		"type": "object", "required": []string{"text"},
@@ -581,19 +636,28 @@ func (s *seeder) nodeAgentActions(cfg *timeCursor) []action {
 		if !runs {
 			fatalf("agent %q has no node prompts to evaluate a governed release on", spec.name)
 		}
-		draft := spec.versions[len(spec.versions)-1]
-		output := textOutput
-		if spec.schema != nil {
-			output = spec.schema
+		drafted, answers := evalCases()[spec.name], draftCaseOutputs()[spec.name]
+		if len(drafted) != len(answers) {
+			fatalf("agent %q has %d draft cases and %d reviewed answers", spec.name, len(drafted), len(answers))
 		}
-		release := map[string]any{
-			"instructions": draft.system, "provider": draft.provider, "model": draft.model,
-			"input_schema": map[string]any{"type": "object"}, "output_schema": output,
-			"tools": []any{}, "data_purposes": []string{"decision_support"},
-			"dependencies": []map[string]any{{
-				"kind": "draft", "name": spec.name, "version": fmt.Sprint(len(spec.versions)),
-				"hash": hashOf(draft.system + "\x00" + draft.model),
-			}},
+		for index, item := range drafted {
+			prompt, _ := item["prompt"].(string)
+			s.prov.object(evaluationPrompt(nodeAgentPurpose, prompt), answers[index])
+		}
+		draft := spec.versions[len(spec.versions)-1]
+		// A decision node runs without tools: each tool the draft may call is
+		// forbidden in the release.
+		tools := make([]map[string]any, 0, len(spec.tools))
+		for _, tool := range spec.tools {
+			tools = append(tools, map[string]any{
+				"name": tool, "mode": "forbidden", "purpose": nodeAgentPurpose,
+				"parameter_schema": map[string]any{"type": "object"},
+			})
+		}
+		terms := map[string]any{
+			"version": len(spec.versions), "task": draft.system,
+			"input_schema": map[string]any{"type": "object"},
+			"tools":        tools, "data_purposes": []string{nodeAgentPurpose},
 			"budget": map[string]any{
 				"max_prompt_tokens": 16000, "max_completion_tokens": 2000,
 				"max_tool_calls": 0, "max_cost_usd": 0.20,
@@ -605,58 +669,68 @@ func (s *seeder) nodeAgentActions(cfg *timeCursor) []action {
 			"circuit_breaker": map[string]any{
 				"window_minutes": 15, "min_samples": 20, "failure_rate": 0.5,
 			},
-			"require_citations": false, "require_human_gate": false, "allow_remote_agent": false,
+			"suite": map[string]any{
+				"purpose": nodeAgentPurpose, "required": true, "trials": 2,
+				"min_pass_rate": 1.0, "max_variance": 0.0,
+			},
 		}
-		suiteID := spec.name + "-node-contract"
+		if spec.schema == nil {
+			terms["output_schema"] = textOutput
+		}
+		nodeSuiteID := spec.name + "-node-contract"
 		cases := make([]map[string]any, 0, len(prompts))
 		for index, prompt := range prompts {
 			cases = append(cases, map[string]any{
 				"case_id": fmt.Sprintf("node-%d", index+1), "name": prompt, "prompt": prompt,
 				"input": map[string]any{"data": map[string]any{}},
-				"trust": "governed", "purpose": "decision_support",
+				"trust": "governed", "purpose": nodeAgentPurpose,
 				"grader": "no_tool_calls", "severity": "required",
 			})
 		}
-		var campaign struct {
-			Campaign struct {
-				CampaignID string `json:"campaign_id"`
-			} `json:"campaign"`
+		var released struct {
+			SuiteID      string `json:"suite_id"`
+			SuiteVersion int    `json:"suite_version"`
 		}
 		var review struct {
 			RequestID string `json:"request_id"`
 		}
 		acts = append(acts,
-			action{at: cfg.step(2 * time.Minute), name: "node agent template " + spec.name, run: func() {
-				s.call(draft.by, http.MethodPost, "/v1/agent-templates", map[string]any{
-					"template_id": spec.name, "slug": spec.name, "name": spec.name,
-					"description": "Released from the registry draft of the same name.",
-					"task":        draft.system, "tags": []string{"decision-node"},
-				}, nil)
-				s.call(draft.by, http.MethodPost, "/v1/agent-templates/"+spec.name+"/releases",
-					map[string]any{"spec": release}, nil)
+			action{at: cfg.step(2 * time.Minute), name: "release draft " + spec.name, run: func() {
+				s.call(draft.by, http.MethodPost, "/v1/agents/"+spec.name+"/release", terms, &released)
 				s.call(draft.by, http.MethodPost, "/v1/agent-eval-suites", map[string]any{
-					"suite_id": suiteID, "name": spec.name + " node contract",
+					"suite_id": nodeSuiteID, "name": spec.name + " node contract",
 					"description": "Every prompt a flow sends this agent returns its output contract without reaching for a tool.",
 					"required":    true, "trials": 2, "min_pass_rate": 1.0, "max_variance": 0.0,
 					"cases": cases,
 				}, nil)
 			}},
-			action{at: cfg.step(2 * time.Minute), name: "node agent campaign " + spec.name, run: func() {
-				s.call(actorDiego, http.MethodPost,
-					"/v1/agent-templates/"+spec.name+"/releases/1/campaigns",
-					map[string]any{"suite_id": suiteID, "suite_version": 1}, &campaign)
+			action{at: cfg.step(2 * time.Minute), name: "node agent campaigns " + spec.name, run: func() {
+				var campaignIDs, evidenceIDs []string
+				for _, suite := range []map[string]any{
+					{"suite_id": released.SuiteID, "suite_version": released.SuiteVersion},
+					{"suite_id": nodeSuiteID, "suite_version": 1},
+				} {
+					var campaign struct {
+						Campaign struct {
+							CampaignID string `json:"campaign_id"`
+						} `json:"campaign"`
+					}
+					s.call(actorDiego, http.MethodPost,
+						"/v1/agent-templates/"+spec.name+"/releases/1/campaigns", suite, &campaign)
+					campaignIDs = append(campaignIDs, campaign.Campaign.CampaignID)
+					evidenceIDs = append(evidenceIDs, "evaluation:"+campaign.Campaign.CampaignID)
+				}
 				s.call(draft.by, http.MethodPost,
 					"/v1/agent-templates/"+spec.name+"/releases/1/review-request", map[string]any{
-						"campaign_ids": []string{campaign.Campaign.CampaignID},
-						"evidence_ids": []string{"evaluation:" + campaign.Campaign.CampaignID},
-						"reviewers":    []string{actorMarcus}, "expires_at": s.clk.Now().Add(72 * time.Hour),
+						"campaign_ids": campaignIDs, "evidence_ids": evidenceIDs,
+						"reviewers": []string{actorMarcus}, "expires_at": s.clk.Now().Add(72 * time.Hour),
 					}, &review)
 			}},
 			action{at: cfg.step(2 * time.Minute), name: "node agent rollout " + spec.name, run: func() {
 				s.call(actorMarcus, http.MethodPost,
 					"/v1/agent-templates/"+spec.name+"/releases/1/review", map[string]any{
 						"request_id": review.RequestID, "decision": "approve",
-						"reason": "Every node prompt returned its output contract in repeated trials.",
+						"reason": "The draft's cases and every node prompt passed in repeated trials.",
 					}, nil)
 				for _, environment := range nodeAgentEnvironments {
 					deploymentID := spec.name + "-" + environment

@@ -111,7 +111,7 @@ test('shadow evidence explains its cohort and real candidate effects', async ({ 
   const panel = page.getByTestId('shadow-panel');
   await panel.locator('summary').click();
 
-  await expect(panel).toContainText('candidate’s own connectors, pinned agents, and models');
+  await expect(panel).toContainText('candidate’s own connectors, agent releases, and models');
   const cohort = page.getByTestId('shadow-cohort-staging');
   await expect(cohort).toBeVisible();
   await expect(cohort).toContainText(/live v\d+ vs candidate v1/);

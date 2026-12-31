@@ -678,6 +678,7 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 			agentcmd.WithNow(now),
 			agentcmd.WithTenants(tenants),
 			agentcmd.WithEnqueueOnStart(runWorkers),
+			agentcmd.WithGovernance(governanceHandler),
 		)
 		if runWorkers {
 			srv.agents = agentHandler

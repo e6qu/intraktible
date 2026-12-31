@@ -68,6 +68,8 @@ func main() {
 		err = authoringCmd(os.Args[2:])
 	case "agents":
 		err = agentsCmd(os.Args[2:])
+	case "legacy":
+		err = legacyCmd(os.Args[2:])
 	case "modeling":
 		err = modelingCmd(os.Args[2:])
 	case "tenancy":
@@ -90,7 +92,7 @@ func main() {
 func usage() {
 	fmt.Fprintln(
 		os.Stderr,
-		"usage: intraktible <serve|check-config|log|replay|backup|restore|export|authoring|agents|modeling|tenancy|providers|packs|extension> [flags]",
+		"usage: intraktible <serve|check-config|log|replay|backup|restore|export|authoring|agents|legacy|modeling|tenancy|providers|packs|extension> [flags]",
 	)
 	os.Exit(2)
 }

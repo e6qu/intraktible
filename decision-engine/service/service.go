@@ -25,6 +25,7 @@ import (
 	"github.com/e6qu/intraktible/decision-engine/flows"
 	"github.com/e6qu/intraktible/decision-engine/grants"
 	"github.com/e6qu/intraktible/decision-engine/history"
+	"github.com/e6qu/intraktible/decision-engine/legacy"
 	"github.com/e6qu/intraktible/decision-engine/models"
 	"github.com/e6qu/intraktible/decision-engine/monitor"
 	"github.com/e6qu/intraktible/decision-engine/policy"
@@ -82,6 +83,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/flows/import", s.importFlow)
 	mux.HandleFunc("POST /v1/flows/import-bundle", s.importBundle)
 	mux.HandleFunc("GET /v1/flows", s.list)
+	mux.HandleFunc("GET /v1/legacy-dependencies", s.legacyDependencies)
 	mux.HandleFunc("GET /v1/flows/{flow_id}", s.get)
 	mux.HandleFunc("PATCH /v1/flows/{flow_id}", s.update)
 	mux.HandleFunc("GET /v1/flows/{slug}/openapi.json", s.flowOpenAPI)
@@ -746,6 +748,17 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 	}
 	fvs, err := flows.List(r.Context(), s.store, id)
 	httpx.WriteList(w, "flows", fvs, err)
+}
+
+// legacyDependencies lists what the workspace still runs on a retired path,
+// with the step that replaces each.
+func (s *Service) legacyDependencies(w http.ResponseWriter, r *http.Request) {
+	id, ok := httpx.Caller(w, r)
+	if !ok {
+		return
+	}
+	items, err := legacy.List(r.Context(), s.store, id)
+	httpx.WriteList(w, "items", items, err)
 }
 
 func (s *Service) get(w http.ResponseWriter, r *http.Request) {

@@ -544,7 +544,11 @@ export interface DecisionEffect {
   node_id: string;
   kind: 'connect' | 'ai' | 'predict';
   reference: string;
+  // The pinned version of a registry agent, or the release of a governed agent
+  // template that was deployed in the decision's environment when it was called.
   provider_version?: number;
+  // Set for an AI call to a governed agent template: reference is the template.
+  governed?: boolean;
   output_key: string;
   input_hash: string;
   attempt: number;
@@ -5353,6 +5357,57 @@ export async function listAgentDeployments(
   return body.deployments ?? [];
 }
 
+// One call a decision's AI node made to a deployed release. The prompt and the
+// output stay in the decision's own record.
+export interface AgentNodeRun {
+  run_id: string;
+  template_id: string;
+  release: number;
+  deployment_id: string;
+  environment: Environment;
+  node_id: string;
+  effect_key?: string;
+  attempt?: number;
+  status: 'running' | 'completed' | 'failed';
+  provider: string;
+  model: string;
+  attempts: number;
+  latency_ms: number;
+  prompt_tokens: number;
+  output_tokens: number;
+  cost_usd: number;
+  reason?: string;
+  requested_by: string;
+  requested_at: string;
+  closed_at?: string;
+  seq: number;
+}
+
+export interface AgentNodeRunTotals {
+  runs: number;
+  completed: number;
+  failed: number;
+  running: number;
+  prompt_tokens: number;
+  output_tokens: number;
+  cost_usd: number;
+}
+
+// The decision calls one deployment served: totals over all of them, and the
+// most recent.
+export function listAgentNodeRuns(
+  key: string,
+  deploymentID: string,
+  fetcher: typeof fetch = recordingFetch
+): Promise<{ totals: AgentNodeRunTotals; node_runs: AgentNodeRun[] }> {
+  return governedJSON(
+    `/v1/agent-deployments/${encodeURIComponent(deploymentID)}/node-runs`,
+    key,
+    {},
+    fetcher
+  );
+}
+
 export function deployAgentRelease(
   key: string,
   request: {
@@ -5737,6 +5792,37 @@ export async function listAgentVersions(
     return errorOrStatus(res, `GET /v1/agents/${name}/versions`);
   }
   return ((await res.json()) as { versions: AgentVersion[] }).versions ?? [];
+}
+
+// What releasing a draft version into agent governance recorded.
+export interface DraftReleased {
+  template_id: string;
+  template_registered: boolean;
+  release: number;
+  spec_hash: string;
+  suite_id?: string;
+  suite_version?: number;
+  cases: number;
+}
+
+// Releases one version of a registry draft: the backend carries the version's
+// own configuration and the cases kept beside it; terms state the rest.
+export async function releaseAgentDraft(
+  key: string,
+  name: string,
+  terms: Record<string, unknown> & { version: number },
+  fetcher: typeof fetch = recordingFetch
+): Promise<DraftReleased> {
+  const path = `/v1/agents/${encodeURIComponent(name)}/release`;
+  const res = await fetcher(path, {
+    method: 'POST',
+    headers: jsonHeaders(key),
+    body: JSON.stringify(terms)
+  });
+  if (!res.ok) {
+    return errorOrStatus(res, `POST ${path}`);
+  }
+  return (await res.json()) as DraftReleased;
 }
 
 export type EvalMode = 'contains' | 'equals' | 'json_subset';

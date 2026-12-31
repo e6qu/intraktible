@@ -73,6 +73,8 @@ var authorizedRoutes = []struct{ method, path, role string }{
 	{"GET", "/v1/agents/{name}/evals", "viewer"},
 	{"PUT", "/v1/agents/{name}/evals", "operator"},
 	{"POST", "/v1/agents/{name}/evals/run", "operator"},
+	{"POST", "/v1/agents/{name}/release", "editor"},
+	{"GET", "/v1/legacy-dependencies", "viewer"},
 	{"POST", "/v1/agents/{name}/run", "operator"},
 	{"GET", "/v1/agents/{name}/run/stream", "operator"},
 	{"GET", "/v1/agents/{name}/run/ws", "operator"},

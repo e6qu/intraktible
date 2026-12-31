@@ -129,6 +129,7 @@
   import RelativeTime from '#lib/RelativeTime.svelte';
   import FlowNode from '#lib/FlowNode.svelte';
   import ConnectReference from '#lib/ConnectReference.svelte';
+  import AgentReference from '#lib/AgentReference.svelte';
   import BpmnNode from '#lib/BpmnNode.svelte';
   import LaneBand from '#lib/LaneBand.svelte';
   import {
@@ -3666,9 +3667,9 @@
           </p>
           <p class="shadow-warning">
             Shadow runs use the same caller input and entity-feature snapshot, then invoke the
-            candidate’s own connectors, pinned agents, and models. Those calls can send data or
-            incur cost; the normal consent, sharing, egress, model-approval, and agent-version gates
-            still apply.
+            candidate’s own connectors, agent releases, and models. Those calls can send data or
+            incur cost; the normal consent, sharing, egress, model-approval, and governed-agent
+            gates still apply.
           </p>
           {#if shadowError}
             <p class="err" data-testid="shadow-error">
@@ -4420,23 +4421,7 @@
                   />
                 </label>
               {:else if selected.type === 'ai'}
-                <label>
-                  agent <input
-                    value={asText(nodeCfg().agent)}
-                    oninput={(e) => patchCfg({ agent: e.currentTarget.value })}
-                    aria-label="agent"
-                  />
-                </label>
-                <label>
-                  version <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={Number(nodeCfg().version ?? 0)}
-                    oninput={(e) => patchCfg({ version: Number(e.currentTarget.value) || 0 })}
-                    aria-label="agent version"
-                  />
-                </label>
+                <AgentReference config={nodeCfg()} apiKey={key} onpatch={patchCfg} />
                 <label>
                   output key <input
                     value={asText(nodeCfg().output)}
@@ -4452,10 +4437,8 @@
                   />
                 </label>
                 <p class="muted">
-                  Staging and production require a positive immutable agent version. Use <code>
-                    0
-                  </code>
-                  only while iterating in sandbox.
+                  The prompt is this node's fixed instruction. A governed release also receives the
+                  decision's record so far as its input.
                 </p>
               {:else if selected.type === 'predict'}
                 <label>
