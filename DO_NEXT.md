@@ -14,29 +14,9 @@ Each entry carries the evidence needed to act on it cold; the one-line register 
 
 The corrective program (PLAN §8b.9a, E9–E12) and E13 (§8b.9b, PR #198) are complete.
 
-**In flight:** tranche E14, read models that stay true, on branch `e14-read-models-stay-true`
-(cut from `22dcd74`). Spec and exit evidence: PLAN §8b.9c.
-
-### E14 — read models that stay true
-
-1. **Progress for each projector, owned by a build** [F-22, F-23]. `platform/projection/projection.go`
-   keeps one checkpoint (`_projection/applied_head`) for all projectors: `bootstrapDurable` resumes
-   from it without looking at which projectors exist, and `applyContiguous` skips any event at or
-   below it. Replace it with one locked document of per-projector progress and build; rebuild a
-   projector recorded under another build or not at all; stop a live process whose projector
-   another build owns, and report it on `/readyz` (`server/server.go`, the `GET /readyz` handler);
-   replace the old checkpoint with a document the previous runtime cannot decode. The build is
-   the digest of `os.Executable()`.
-2. **A projector touches only its own collections.** Wrap the store given to `Apply`; refuse two
-   projectors with one collection or one name in `projection.New`.
-3. **SQLite takes the write lock at `Begin`** [F-24]. `platform/store/sqlite.go` opens deferred
-   transactions and relies on `wmu`; add `_txlock=immediate` to the DSN.
-4. **A test with two real processes.** Build the binary (as `cmd/intraktible/backup_test.go`
-   does), run two `serve` processes with different `--modules` on one SQLite log and store, and
-   read from each what the other recorded.
-5. **Docs.** `README.md` says projections always rebuild on boot; `docs/DEPLOY.md` needs what an
-   upgrade, a rollback, and a rolling deploy do; `docs/DR.md`, `docs/GAPS.md` (scale), and
-   `docs/CONVENTIONS.md` (the projection store contract).
+E14 (§8b.9c) is built and its exit evidence is met; it is PR #199, waiting for the owner to
+merge. Nothing is scheduled after it: the next tranche is the owner's choice, or the builder's
+if the owner leaves it again.
 
 ### Carried over
 
@@ -46,7 +26,12 @@ The corrective program (PLAN §8b.9a, E9–E12) and E13 (§8b.9b, PR #198) are c
 2. **CI image pulls are anonymous.** ECR Public rate-limits the shared runner addresses now and
    then (`toomanyrequests: Data limit exceeded`), which fails a job before its tests run.
    Authenticating the pulls or choosing another mirror would stop it; not decided.
-3. **Left open by E13,** none started, none scheduled: the sandbox quick fit
+3. **Left open by E14,** none started, none scheduled: a rebuild reads the whole log into memory
+   and runs in one transaction (`bootstrapDurable`, `platform/projection/projection.go`), and
+   nothing larger than the seeded 10,488 events has been timed; a replaced process that
+   something restarts takes the store back, and only an operator's `rollout restart` settles
+   it (docs/DEPLOY.md).
+4. **Left open by E13,** none started, none scheduled: the sandbox quick fit
    (`POST /v1/models/train`) is logistic-only; no alert is sent on an input's stability index,
    only on the prediction index (`decision-engine/models/scheduler.go`).
 
@@ -87,9 +72,17 @@ The corrective program (PLAN §8b.9a, E9–E12) and E13 (§8b.9b, PR #198) are c
   macOS and call the result a regression — that path's fsync dominates.
 - **NATS has no equivalent of the Postgres commit-order inversion.** JetStream assigns the sequence
   at publish-ack and delivers in stream order.
-- **Projections are single-writer across replicas of one projector set on Postgres** through a
-  `GetForUpdate` lock on the checkpoint row (`platform/projection/projection.go`). Not across
-  processes on SQLite, and not across different projector sets: see the queue.
+- **Projections are single-writer** across replicas, across processes with different projector
+  sets, and on SQLite as on Postgres, through a lock on the progress row
+  (`platform/projection/projection.go`, tests in `ownership_test.go` on both stores).
+- **No projector reads or writes another's collections.** The runtime refuses it, and the whole
+  seeded history replays without one refusal. The one declared exception deletes snapshot content
+  (`modeling/projection/schema.go`, `Disposes`).
+- **Every store backend holds the same keys and documents** (`platform/store/contract_test.go`:
+  NUL bytes in keys, NUL and unpaired surrogates and huge numbers in documents). A read model may
+  go on joining key parts with a NUL.
+- **The whole seeded history projects on Postgres** (checked by hand on 2026-12-31 against a local
+  server; 2.8 s for 10,488 events).
 - **Scheduler replicas are safe.** Sweeps are leader-elected by event-log claims; the Helm chart
   runs two.
 - **No shipped production path uses `--log=file`.** The production compose file, the Helm chart,

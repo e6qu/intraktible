@@ -156,8 +156,9 @@ Design, and why each choice:
   durable decision and agent attempts from the shared event log. API and
   scheduler tasks use their own process roles and cannot execute that work.
 - **Shared fck-rds PostgreSQL** backs both `--log=postgres` and `--store=postgres` through
-  an isolated tenant database. A cold replica resumes projections from its durable checkpoint
-  (not a full log replay), so the wake stays incremental.
+  an isolated tenant database. A cold replica of the build that last wrote the read models
+  resumes them from where they stopped (not a full log replay), so the wake stays incremental;
+  the first wake after a new image is deployed replays the log once.
 - **The scheduler is event-driven** (one task in this module). By default EventBridge wakes the scheduler
   service briefly on a cron to run one
   sweep window, then scales it back to zero (a `warm` always-on mode is also available). See
@@ -268,9 +269,13 @@ run the same binary. There is no version to bump and no migration to run.
 
 - **Restart of the same build.** Each read model resumes from where it stopped.
 - **A new release.** The first process of the new build to start clears every read
-  model and replays the whole log into it, in one transaction, then serves. `/readyz`
-  stays 503 (`rebuilding`) until it has. This takes time in proportion to the event
-  history, on every release, as a new store always has.
+  model and replays the whole log into it, in one transaction, then serves. Until it
+  has, it answers `/healthz` 200 and `/readyz` 503, both with status `starting`, and
+  any other request 503 with `Retry-After`, so a liveness probe leaves it alone and
+  a load balancer sends it nothing. This takes time and memory in proportion to the
+  event history, on every release, as a new store always has: on a laptop, the
+  seeded demo history of 10,488 events takes 0.6 s into SQLite and 2.8 s into a
+  local Postgres. Time it against your own history before you rely on it.
 - **A rolling deploy.** While the new process rebuilds, the old ones keep serving the
   read models as they were; their own updates wait for the rebuild to commit. Once it
   has, each old process finds the store owned by another build at its next event: it

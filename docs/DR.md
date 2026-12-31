@@ -105,8 +105,8 @@ proved by `TestBackupRestoreReplayRoundTrip` and `TestBackupRestoreCLIRoundTrip`
   tenant (BUGS.md F-1). Optimistic-concurrency claims
   (`Envelope.Unique`) fence exactly-once outcomes per tenant across replicas.
 - **Eventual consistency for read models.** Projections are rebuilt views over the
-  log. A single-writer checkpoint (locked row on durable stores) makes multi-replica
-  apply exactly-once; `/readyz` gates a catching-up replica, and the optional
+  log. A single writer at a time (a locked progress row on durable stores) makes
+  multi-replica apply exactly-once; `/readyz` gates a catching-up replica, and the optional
   `INTRAKTIBLE_MAX_PROJECTION_LAG` backpressure sheds reads past a lag bound.
 - **Leader-elected background work.** Scheduler sweeps (monitor, drift, deploy,
   retention, SLA, governance, modeling) elect one leader per epoch via event-log

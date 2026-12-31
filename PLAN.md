@@ -97,9 +97,10 @@ backend passes one shared claim-contract test.
 
 - **Commands** validate against the pure domain, then append events.
 - **Projections** consume the log and maintain JSONB read models in the store (memory, SQLite, or
-  Postgres). A durable store resumes from a checkpoint; the checkpoint row is the cross-replica
-  single-writer lock. Reads are eventually consistent, and commands return the sequence a client
-  waits for.
+  Postgres). A durable store records, for each projector, the last event applied and the build
+  that applied it: the same build resumes, another build rebuilds from the log, and the locked
+  progress row is the single-writer lock across replicas and across processes split by module.
+  Reads are eventually consistent, and commands return the sequence a client waits for.
 - **Replay** rebuilds projections from the log, or re-runs a decision from its recorded inputs and
   effects.
 - **Rollback** rebuilds the view as of an earlier sequence; the log is never mutated.
@@ -691,11 +692,13 @@ What the build added to the design:
   serialized by the previous release.
 
 Not done here: the sandbox quick fit (`POST /v1/models/train`) stays logistic-only; no alert is
-sent on an input's index; a projection store that resumes from a checkpoint keeps the documents
-the previous build wrote, so a baseline captured before this change carries no input
-distributions until it is captured again (the report says so) or the projections are rebuilt.
+sent on an input's index. A projection store kept the documents the previous build wrote, so a
+baseline captured before this change carried no input distributions; E14 (§8b.9c) rebuilds every
+read model at the first start of a release, which ends that.
 
 ### 8b.9c Tranche E14 — read models that stay true
+
+**Delivered by PR #199** (2026-12-31).
 
 **Why this, and why now.** E13 left one follow-up that turned out not to be about modeling: a
 projection store that resumes from its checkpoint never rebuilds for a changed projector. Reading
@@ -750,18 +753,51 @@ or an operator to remember.
 - **SQLite takes the write lock when a transaction begins,** so the lock that serializes
   projection writers holds across processes.
 
+Running the result on a real Postgres and as real processes showed three more defects in the same
+path, none of them new, each shown failing before its fix:
+
+- **The Postgres store could not hold what the other stores hold.** A Postgres key cannot contain
+  a NUL byte, and the consent read model joins subject and purpose with one: on a server with its
+  read models in Postgres, the first consent recorded stopped every read model for good. A JSONB
+  document cannot hold a string with a NUL in it, an unpaired surrogate escape, or a number
+  outside its numeric range; a decision's read model keeps the data the request sent, so one
+  decide request carrying `"\u0000"` did the same, and the event stays in the log. The store now
+  writes those few keys and documents in another form and returns them as written; the same
+  encoding had already been needed for the Postgres event log's claims. One contract test holds
+  memory, SQLite, and Postgres to the same keys and documents.
+- **A process said nothing while it rebuilt.** `serve` reserved its port, assembled the backend,
+  and only then answered. With a rebuild at the first start of every release, a liveness probe
+  would kill the process partway and it would start again. It now answers from the start:
+  `/healthz` 200 and `/readyz` 503, both `starting`, and 503 with `Retry-After` for anything else.
+- **A SQLite writer waited five seconds for another process, then failed.** A process rebuilding
+  its read models holds the write lock for as long as that takes, so starting one beside running
+  processes stopped their projections. A writer now waits its turn between processes as it does
+  inside one, until its caller gives up.
+
 *Exit evidence:* a durable store restarted with an added projector holds that projector's full
 history; restarted under another build, every projection is rebuilt and nothing is counted
 twice; two processes with different projectors on one store each hold every event; a process
 whose store another build takes over stops projecting and reports the reason on `/readyz` while
 `/healthz` stays healthy; a store written by this release makes the previous release's runtime
 fail instead of write; and two real `intraktible serve` processes with different `--modules` on
-one SQLite log and store each serve what the other recorded.
+one SQLite log and store each serve what the other recorded. All of it is met, on SQLite and on
+Postgres (`platform/projection/ownership_test.go`, `server/replaced_test.go`,
+`cmd/intraktible/split_test.go`); the last of these fails on the code before this tranche at its
+first decision, because the other process had taken the flow's events. For the three defects
+found on the way: a whole server on Postgres records a consent and a decision whose data holds a
+NUL through its API and goes on serving them (`server/postgres_test.go`); the compiled program,
+started on a log of 40,000 events, is seen alive and not ready throughout its rebuild and never
+silent; and a SQLite write waits out a seven-second transaction in another handle
+(`platform/store/sqlite_test.go`).
 
-*Limits to state, not to fix here:* the rebuild reads the whole log and runs in one transaction,
-so the first boot of a release takes time in proportion to the history, as a new store always
-has. Processes that share a store must run one build; two different builds of the same source
-take the store from each other.
+*Limits to state, not to fix here:* the rebuild reads the whole log into memory and runs in one
+transaction, so the first boot of a release takes time and memory in proportion to the history,
+as a new store always has. The seeded history of 10,488 events rebuilds in 0.6 s into SQLite and
+2.8 s into a Postgres on the same laptop; nothing larger has been measured. Processes that share
+a store must run one build; two different builds of the same source take the store from each
+other, and a replaced process that something restarts takes it back
+([DEPLOY](docs/DEPLOY.md#upgrades-rollbacks-and-read-models) says what to do then). A document
+the Postgres store had to envelope is opaque to a query written against the JSONB column.
 
 ### 8b.10 Parallel organisational release track
 
@@ -800,4 +836,5 @@ deployment-owned observers remain the source for priced resources.
    `retention/`) should become installable pack content once packs are real (E10), or remain built
    in.
 2. Whether the module split (`--modules`) is still worth supporting alongside the role split, given
-   that production uses the role split.
+   that production uses the role split. Until E14 it did not work on a shared store; it now does,
+   and a test runs it as two processes (§8b.9c). What it costs to keep is that test.

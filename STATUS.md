@@ -12,18 +12,21 @@ needs. History belongs in `WHAT_WE_DID.md`, plans in `PLAN.md`.
 PLAN §8b.9c).**
 
 E13 (credit modeling depth, PR #198, `22dcd74`) is delivered. Its one platform
-follow-up led here: a durable projection store resumes from a single checkpoint,
-so a projector a release adds or changes serves stale or empty read models, and
-processes split by `--modules` skip each other's events. Every shipped
-production path runs a durable store. Three defects are open (BUGS F-22, F-23,
-F-24), each shown by a test before any fix.
+follow-up led here: a durable projection store resumed from a single checkpoint,
+so a projector a release added or changed served stale or empty read models, and
+processes split by `--modules` skipped each other's events. Every shipped
+production path runs a durable store. Those three defects (BUGS F-22 to F-24)
+are fixed, and so are three more that running the result on a real Postgres and
+as real processes showed (F-25 to F-27): the Postgres store refused keys and
+documents the other stores hold, `serve` answered no probe while it rebuilt,
+and a SQLite writer gave up on another process after five seconds.
 
 The owner left the choice of next work to the builder, twice now; this was
 chosen over new capability because it is the store production reads from. No
 new dependency.
 
-**State:** branch `e14-read-models-stay-true`, cut from `22dcd74`. Planned, not
-built.
+**State:** branch `e14-read-models-stay-true`, cut from `22dcd74`, PR #199.
+Built; exit evidence met (PLAN §8b.9c). Nothing is scheduled after it.
 
 ## Standing rules (user-issued, non-negotiable)
 
@@ -63,8 +66,7 @@ crypto-shred erasure; the leader-elected scheduler; backup and restore; the
 wasm demo, which runs the real backend. The frontend calls the real `/v1` API
 on every page.
 
-**Not real.** A durable projection store after an upgrade, and the module split
-on a shared store (BUGS F-22 to F-24, in flight).
+**Not real.** Nothing known. Stated limits are in `docs/GAPS.md`.
 
 **Not re-audited on 2026-12-30:** the internals of the decision engine, Case
 Manager, and agent governance. Earlier rounds covered them and nothing read
@@ -93,9 +95,16 @@ since contradicts those rounds.
   actor grant the membership first (`web/e2e/actor.ts`, the seeder's
   `keyActions`); the dev key is the deployment's operator and needs none.
 - `web/static/demo-seed.json` is generated and ignored by git: `make demo-seed`
-  writes it, and the demo Playwright server regenerates it. A projection store
-  that resumes from a checkpoint does not rebuild for a changed projector; a
-  rebuild is `intraktible replay` into a fresh store.
+  writes it, and the demo Playwright server regenerates it.
+- A durable projection store rebuilds every read model at the first start of a
+  different build of the program, and a test binary is a build: a test on a
+  database that outlives it starts as a build of its own
+  (`Runtime.AsBuild`), and a test that runs a whole server on Postgres does it
+  in a schema of its own (`server/postgres_test.go`), because other packages'
+  tests share the database.
+- No test ran the product on Postgres end to end before E14, which is how the
+  store refused consent for so long. `INTRAKTIBLE_TEST_POSTGRES` runs those
+  tests locally; CI's `postgres` job sets it.
 - A stability index (PSI) is only evidence past `psi_noise`; tests of drift or
   alerts need about five observations a group on each side.
 - Local Docker for macOS distorts fsync-bound measurements; throughput numbers

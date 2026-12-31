@@ -67,7 +67,10 @@ from the log on restart). A new **durable** backend must implement `TxStore` —
 `projection.New` panics on a durable, non-transactional store rather than letting
 non-idempotent projector counters double-count on crash recovery. Its `Begin` must
 exclude every other writer for the life of the transaction, in other processes too:
-that lock is what makes the projections single-writer.
+that lock is what makes the projections single-writer. Every backend holds the same
+keys and documents, including a NUL byte in a key and any valid JSON in a document;
+`platform/store/contract_test.go` runs on each of them, and a new backend is added
+to it.
 
 ## Projector contract
 - **A projector reads and writes only the collections it lists** in `Collections()`.
