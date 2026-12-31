@@ -438,9 +438,9 @@ func (h *DecideHandler) recoverDecisionGeneration(
 	// historical runs must replay their recorded values instead of calling a
 	// provider that may have changed or no longer exist.
 	legacyPreResolvedEffects := generation.started.RecoveryAfter.IsZero()
-	governed := generation.started.Environment != string(domain.EnvSandbox)
+	rules := liveRules(generation.started.Environment)
 	run, err := h.driveRecoveredExecution(
-		ctx, generation.id, version.Graph, state, ref, governed,
+		ctx, generation.id, version.Graph, state, ref, rules,
 		&effectAudit{
 			decisionID: generation.started.DecisionID,
 			flowID:     generation.started.FlowID,
@@ -748,7 +748,7 @@ func (h *DecideHandler) driveRecoveredExecution(
 	graph events.Graph,
 	state domain.ExecutionState,
 	ref EntityRef,
-	governed bool,
+	rules effectRules,
 	audit *effectAudit,
 	evidence map[string][]recoveredEffect,
 	legacyPreResolvedEffects bool,
@@ -823,7 +823,7 @@ execution:
 		}
 
 		nextAttempt := 1
-		delivery, err := h.effectDelivery(ctx, id, request, nil)
+		call, delivery, err := h.prepareEffect(ctx, id, request, rules.environment, nil)
 		if err != nil {
 			return domain.Run{}, err
 		}
@@ -843,7 +843,7 @@ execution:
 			}
 		}
 		if err := h.recordEffectRequested(
-			ctx, id, *audit, step.State, request, effectID, nextAttempt, delivery,
+			ctx, id, *audit, step.State, call, effectID, nextAttempt, delivery,
 		); err != nil {
 			return domain.Run{}, err
 		}
@@ -852,7 +852,7 @@ execution:
 			return domain.Run{}, err
 		}
 		started := h.now()
-		value, err := h.performEffect(effectCtx, id, request, ref, governed, governed, nil)
+		value, err := h.performEffect(effectCtx, id, call, ref, rules, nil)
 		if err != nil {
 			if emitErr := h.recordEffectFailed(
 				ctx, id, *audit, request, effectID, nextAttempt, err,
@@ -1122,7 +1122,7 @@ func (h *DecideHandler) recordRecoveredRun(
 					Cohort:       generation.started.ExperimentCohort,
 					ArmKey:       generation.started.ExperimentArm,
 				},
-				generation.started.Environment != string(domain.EnvSandbox),
+				liveRules(generation.started.Environment),
 				selectedPolicy, run, invocationTimeout(generation.started.Control),
 				generation.generation, shadowEvidence,
 			)

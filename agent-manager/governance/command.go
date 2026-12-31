@@ -1016,13 +1016,13 @@ func (h *Handler) RequestAssist(
 		}
 		if release.spec.Budget.Period != "" {
 			revision, err := h.admitPeriodBudget(
-				ctx, id, state, request, release.spec.Budget,
+				ctx, id, state, request.scope(), release.spec.Budget,
 				deployment.request.DeploymentID,
 			)
 			if err != nil {
 				return "", eventlog.Envelope{}, err
 			}
-			claimParts = periodBudgetClaimParts(request, release.spec.Budget, h.now(), revision)
+			claimParts = periodBudgetClaimParts(request.scope(), release.spec.Budget, h.now(), revision)
 		}
 		event, err := h.appendUnique(
 			ctx, id, TypeAssistRequested, request, h.claim(id, claimParts...),
@@ -1484,14 +1484,14 @@ func (h *Handler) RetryAssist(
 		}
 		if release.spec.Budget.Period != "" {
 			revision, err := h.admitPeriodBudget(
-				ctx, id, state, assist.request, release.spec.Budget,
+				ctx, id, state, assist.request.scope(), release.spec.Budget,
 				deployment.request.DeploymentID,
 			)
 			if err != nil {
 				return eventlog.Envelope{}, err
 			}
 			claimParts = periodBudgetClaimParts(
-				assist.request, release.spec.Budget, h.now(), revision,
+				assist.request.scope(), release.spec.Budget, h.now(), revision,
 			)
 		}
 		event, err := h.appendUnique(
@@ -2227,6 +2227,7 @@ type aggregate struct {
 	campaigns       map[string]*campaignState
 	deployments     map[string]*deploymentState
 	assists         map[string]*assistState
+	nodeRuns        map[string]*nodeRunState
 	toolApprovals   map[string]*toolApprovalState
 	incidents       map[string]*incidentState
 	circuitOutcomes []circuitOutcome
@@ -2298,6 +2299,7 @@ func newAggregate() aggregate {
 		templates: map[string]Template{}, releases: map[string]*releaseState{},
 		suites: map[string]EvalSuite{}, campaigns: map[string]*campaignState{},
 		deployments: map[string]*deploymentState{}, assists: map[string]*assistState{},
+		nodeRuns:        map[string]*nodeRunState{},
 		toolApprovals:   map[string]*toolApprovalState{},
 		incidents:       map[string]*incidentState{},
 		circuitOutcomes: []circuitOutcome{},
@@ -2905,23 +2907,41 @@ func (s *aggregate) apply(event eventlog.Envelope) error {
 		}
 		incident.open, incident.resolvedAt = false, payload.ResolvedAt
 		incident.resolvedSeq = event.Seq
+	case TypeNodeRunRequested, TypeNodeRunCompleted, TypeNodeRunFailed:
+		return s.applyNodeRun(event)
 	}
 	return nil
 }
 
+// releaseScope names one release serving one environment: what a period
+// budget is counted over, whoever spends it.
+type releaseScope struct {
+	templateID  string
+	release     int
+	environment engine.Environment
+}
+
+func (r AssistRequested) scope() releaseScope {
+	return releaseScope{templateID: r.TemplateID, release: r.Release, environment: r.Environment}
+}
+
 func (s aggregate) periodBudgetUsage(
-	request AssistRequested,
+	scope releaseScope,
 	budget Budget,
 	now time.Time,
 ) (float64, int) {
 	start := budgetPeriodStart(now, budget.Period)
 	var consumed float64
 	revision := 0
+	for _, run := range s.nodeRuns {
+		if run.request.scope() != scope || run.request.RequestedAt.Before(start) {
+			continue
+		}
+		revision++
+		consumed += run.spent(budget)
+	}
 	for _, assist := range s.assists {
-		if assist.request.TemplateID != request.TemplateID ||
-			assist.request.Release != request.Release ||
-			assist.request.Environment != request.Environment ||
-			assist.request.RequestedAt.Before(start) {
+		if assist.request.scope() != scope || assist.request.RequestedAt.Before(start) {
 			continue
 		}
 		revision += 1 + assist.retryCount
@@ -2947,7 +2967,7 @@ func (h *Handler) admitPeriodBudget(
 	ctx context.Context,
 	id identity.Identity,
 	state aggregate,
-	request AssistRequested,
+	request releaseScope,
 	budget Budget,
 	deploymentID string,
 ) (int, error) {
@@ -2968,15 +2988,15 @@ func (h *Handler) admitPeriodBudget(
 	_, incidentErr := h.appendUnique(
 		ctx, id, TypeSafetyIncidentOpened,
 		SafetyIncidentOpened{
-			IncidentID: h.newID(), TemplateID: request.TemplateID,
-			Release: request.Release, DeploymentID: deploymentID,
+			IncidentID: h.newID(), TemplateID: request.templateID,
+			Release: request.release, DeploymentID: deploymentID,
 			Kind: "budget_exhaustion", Severity: SeverityWarning,
 			Summary:  "Governed agent period budget exhausted",
 			Evidence: evidence, OpenedAt: h.now(),
 		},
 		h.claim(
-			id, "budget.exhausted", request.TemplateID,
-			strconv.Itoa(request.Release), string(request.Environment),
+			id, "budget.exhausted", request.templateID,
+			strconv.Itoa(request.release), string(request.environment),
 			budget.Period, start.Format(time.RFC3339),
 		),
 	)
@@ -2991,15 +3011,17 @@ func (h *Handler) admitPeriodBudget(
 	)
 }
 
+// periodBudgetClaimParts is the claim every admission against one period
+// budget contends on, so two cannot both spend the last of it.
 func periodBudgetClaimParts(
-	request AssistRequested,
+	request releaseScope,
 	budget Budget,
 	now time.Time,
 	revision int,
 ) []string {
 	return []string{
-		"assist.budget", request.TemplateID, strconv.Itoa(request.Release),
-		string(request.Environment), budget.Period,
+		"assist.budget", request.templateID, strconv.Itoa(request.release),
+		string(request.environment), budget.Period,
 		budgetPeriodStart(now, budget.Period).Format(time.RFC3339),
 		strconv.Itoa(revision),
 	}

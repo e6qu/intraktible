@@ -242,9 +242,7 @@ func validateNodeConfig(n events.Node) error {
 		if err := decodeConfig(n, &cfg); err != nil {
 			return err
 		}
-		if cfg.Version < 0 {
-			return fmt.Errorf("decision-engine: node %q agent version must be >= 0", n.ID)
-		}
+		return cfg.binding(n.ID)
 	case events.NodePredict:
 		return decodeConfig(n, &predictConfig{})
 	case events.NodeOutput:

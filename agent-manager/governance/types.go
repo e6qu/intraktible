@@ -533,10 +533,16 @@ func (s ReleaseSpec) Validate() error {
 
 // EvalCase is immutable suite material. Untrusted content remains separated
 // from the governed prompt so it cannot rewrite system policy by concatenation.
+//
+// A case with an Input is a decision-node case: the trial calls the release
+// exactly as a flow's AI node would, with Input as the decision record the node
+// has reached and Prompt as the node's literal prompt (empty when the node
+// sends only its input), so a release is evaluated the way it will be called.
 type EvalCase struct {
 	CaseID           string          `json:"case_id"`
 	Name             string          `json:"name"`
 	Prompt           string          `json:"prompt"`
+	Input            json.RawMessage `json:"input,omitempty"`
 	UntrustedContent string          `json:"untrusted_content,omitempty"`
 	Trust            ContentTrust    `json:"trust"`
 	Purpose          string          `json:"purpose"`
@@ -553,8 +559,20 @@ type EvalCase struct {
 
 func (c EvalCase) Validate() error {
 	if strings.TrimSpace(c.CaseID) == "" || strings.TrimSpace(c.Name) == "" ||
-		strings.TrimSpace(c.Prompt) == "" || strings.TrimSpace(c.Purpose) == "" {
-		return errors.New("agent governance: eval case id, name, prompt, and purpose are required")
+		strings.TrimSpace(c.Purpose) == "" {
+		return errors.New("agent governance: eval case id, name, and purpose are required")
+	}
+	if len(c.Input) == 0 {
+		if strings.TrimSpace(c.Prompt) == "" {
+			return errors.New("agent governance: eval case requires a prompt or a decision-node input")
+		}
+	} else {
+		if err := validateJSONObject("eval case input", c.Input); err != nil {
+			return err
+		}
+		if err := rejectJSONPII("evaluation case input", c.Input); err != nil {
+			return err
+		}
 	}
 	if !c.Trust.Valid() || !c.Grader.Valid() || !c.Severity.Valid() {
 		return errors.New("agent governance: eval case trust, grader, or severity is invalid")

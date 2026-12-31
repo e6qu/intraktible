@@ -96,9 +96,13 @@ type DecisionEffectRequested struct {
 	Kind            string `json:"kind"` // connect | ai | predict
 	Reference       string `json:"reference"`
 	ProviderVersion int    `json:"provider_version,omitempty"`
-	Output          string `json:"output"`
-	InputHash       string `json:"input_hash"`
-	Attempt         int    `json:"attempt"`
+	// Governed marks an AI call to a governed agent template: Reference is the
+	// template and ProviderVersion the release that was deployed in the
+	// decision's environment when the call was made.
+	Governed  bool   `json:"governed,omitempty"`
+	Output    string `json:"output"`
+	InputHash string `json:"input_hash"`
+	Attempt   int    `json:"attempt"`
 	// Delivery is replay_safe, provider_idempotent, or at_least_once. It records
 	// the recovery guarantee before the call so an indeterminate attempt can never
 	// be retried under a stronger assumption learned later.

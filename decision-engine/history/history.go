@@ -33,22 +33,25 @@ type NodeRecord struct {
 // interpreter. It separates provider attempts from node evaluation so an operator
 // can see whether I/O was requested, completed, or failed.
 type EffectRecord struct {
-	EffectID        string          `json:"effect_id"`
-	Scope           string          `json:"scope"`
-	NodeID          string          `json:"node_id"`
-	Kind            string          `json:"kind"`
-	Reference       string          `json:"reference"`
-	ProviderVersion int             `json:"provider_version,omitempty"`
-	OutputKey       string          `json:"output_key"`
-	InputHash       string          `json:"input_hash"`
-	Attempt         int             `json:"attempt"`
-	Delivery        string          `json:"delivery"`
-	Status          string          `json:"status"` // requested | succeeded | failed
-	Output          json.RawMessage `json:"output,omitempty"`
-	Error           string          `json:"error,omitempty"`
-	RequestedAt     time.Time       `json:"requested_at"`
-	EndedAt         time.Time       `json:"ended_at,omitempty"`
-	DurationMS      int64           `json:"duration_ms,omitempty"`
+	EffectID        string `json:"effect_id"`
+	Scope           string `json:"scope"`
+	NodeID          string `json:"node_id"`
+	Kind            string `json:"kind"`
+	Reference       string `json:"reference"`
+	ProviderVersion int    `json:"provider_version,omitempty"`
+	// Governed marks an AI call to a governed agent template: Reference is the
+	// template and ProviderVersion the release that ran.
+	Governed    bool            `json:"governed,omitempty"`
+	OutputKey   string          `json:"output_key"`
+	InputHash   string          `json:"input_hash"`
+	Attempt     int             `json:"attempt"`
+	Delivery    string          `json:"delivery"`
+	Status      string          `json:"status"` // requested | succeeded | failed
+	Output      json.RawMessage `json:"output,omitempty"`
+	Error       string          `json:"error,omitempty"`
+	RequestedAt time.Time       `json:"requested_at"`
+	EndedAt     time.Time       `json:"ended_at,omitempty"`
+	DurationMS  int64           `json:"duration_ms,omitempty"`
 }
 
 // ReasonCode is one structured adverse-action reason — human-readable
@@ -238,7 +241,7 @@ func applyEffectRequested(ctx context.Context, e eventlog.Envelope, s store.Stor
 	return update(ctx, s, e, p.DecisionID, func(r *Record) {
 		r.Effects = append(r.Effects, EffectRecord{
 			EffectID: p.EffectID, Scope: p.Scope, NodeID: p.NodeID, Kind: p.Kind,
-			Reference: p.Reference, ProviderVersion: p.ProviderVersion,
+			Reference: p.Reference, ProviderVersion: p.ProviderVersion, Governed: p.Governed,
 			OutputKey: p.Output, InputHash: p.InputHash, Attempt: p.Attempt,
 			Delivery: p.Delivery, Status: "requested", RequestedAt: e.Time,
 		})

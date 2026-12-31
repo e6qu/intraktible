@@ -1562,7 +1562,7 @@
           "deployments"
         ],
         "summary": "Deploy a version to an environment",
-        "description": "Makes a published version live in an environment now (a direct deploy). The body is the environment and the version only: a second version or a percentage is refused, as is a time. Requires the approver role.",
+        "description": "Makes a published version live in an environment now (a direct deploy). The body is the environment and the version only: a second version or a percentage is refused, as is a time. Requires the approver role. Outside the sandbox every AI node of the version must name a governed agent template with a release deployed in the target environment; a node that names an agent from the drafting registry is refused.",
         "parameters": [
           {
             "$ref": "#/components/parameters/FlowID"
@@ -1600,7 +1600,7 @@
           "deployments"
         ],
         "summary": "Promote a live version up the environment chain",
-        "description": "Ships the live version of `from` up to `to`. A non-production target deploys directly; production opens a maker-checker request. A promotion gate (firing monitors / failing assertions) can block it unless `force` is allowed for the stage. Requires the approver role.",
+        "description": "Ships the live version of `from` up to `to`. A non-production target deploys directly; production opens a maker-checker request. A promotion gate (firing monitors / failing assertions) can block it unless `force` is allowed for the stage. Requires the approver role. Outside the sandbox every AI node of the version must name a governed agent template with a release deployed in the target environment; a node that names an agent from the drafting registry is refused.",
         "parameters": [
           {
             "$ref": "#/components/parameters/FlowID"
@@ -2107,7 +2107,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Assigns the version that is evaluated beside the live one on the same traffic. Outside the sandbox every AI node of the version must name a governed agent template with a release deployed in the target environment; a node that names an agent from the drafting registry is refused."
       }
     },
     "/v1/flows/{flow_id}/promotion-policy": {
@@ -2204,7 +2205,8 @@
           "200": {
             "description": "OK"
           }
-        }
+        },
+        "description": "Proposes a deployment for a different user to approve. The rule is checked again at approval. Outside the sandbox every AI node of the version must name a governed agent template with a release deployed in the target environment; a node that names an agent from the drafting registry is refused."
       }
     },
     "/v1/flows/{flow_id}/deployment-requests/{req_id}/approve": {
@@ -10454,7 +10456,8 @@
           "400": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "description": "Starts the experiment, or opens a launch request where review is required. Outside the sandbox every AI node of the version must name a governed agent template with a release deployed in the target environment; a node that names an agent from the drafting registry is refused."
       }
     },
     "/v1/experiments/{experiment_id}/launch-requests/{request_id}/approve": {
@@ -13183,6 +13186,87 @@
             "description": "Rollback lineage recorded."
           },
           "400": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/agent-deployments/{deployment_id}/node-runs": {
+      "get": {
+        "tags": [
+          "Agent Governance"
+        ],
+        "summary": "List the decision calls a deployment served",
+        "description": "An AI node that names a governed agent template runs the release deployed in the decision's environment. Each call is admitted against that deployment, its open incidents, its circuit breaker, and its period budget, and recorded here with what it spent. Totals cover every call; node_runs holds the 50 most recent.",
+        "parameters": [
+          {
+            "name": "deployment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Totals and the most recent calls.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "totals",
+                    "node_runs"
+                  ],
+                  "properties": {
+                    "totals": {
+                      "type": "object",
+                      "required": [
+                        "runs",
+                        "completed",
+                        "failed",
+                        "running",
+                        "prompt_tokens",
+                        "output_tokens",
+                        "cost_usd"
+                      ],
+                      "properties": {
+                        "runs": {
+                          "type": "integer"
+                        },
+                        "completed": {
+                          "type": "integer"
+                        },
+                        "failed": {
+                          "type": "integer"
+                        },
+                        "running": {
+                          "type": "integer"
+                        },
+                        "prompt_tokens": {
+                          "type": "integer"
+                        },
+                        "output_tokens": {
+                          "type": "integer"
+                        },
+                        "cost_usd": {
+                          "type": "number"
+                        }
+                      }
+                    },
+                    "node_runs": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AgentNodeRun"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
             "$ref": "#/components/responses/Error"
           }
         }
@@ -18649,7 +18733,12 @@
             "type": "string"
           },
           "provider_version": {
-            "type": "integer"
+            "type": "integer",
+            "description": "The pinned version of a registry agent, or the release of a governed agent template that was deployed in the decision's environment when the call was made."
+          },
+          "governed": {
+            "type": "boolean",
+            "description": "Set for an AI call to a governed agent template: reference is the template and provider_version the release that ran."
           },
           "output_key": {
             "type": "string"
@@ -21686,6 +21775,103 @@
               "type": "string"
             },
             "description": "Case-insensitive field names masked at the read boundary."
+          }
+        }
+      },
+      "AgentNodeRun": {
+        "type": "object",
+        "description": "One call a decision's AI node made to a deployed release. The prompt and the output stay in the decision's own record.",
+        "required": [
+          "run_id",
+          "template_id",
+          "release",
+          "deployment_id",
+          "environment",
+          "node_id",
+          "status",
+          "requested_by",
+          "requested_at",
+          "seq"
+        ],
+        "properties": {
+          "run_id": {
+            "type": "string"
+          },
+          "template_id": {
+            "type": "string"
+          },
+          "release": {
+            "type": "integer"
+          },
+          "deployment_id": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "node_id": {
+            "type": "string"
+          },
+          "effect_key": {
+            "type": "string",
+            "description": "The identity the decision recorded for the call. Absent for a preview, which records no decision."
+          },
+          "attempt": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "completed",
+              "failed"
+            ]
+          },
+          "provider": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "attempts": {
+            "type": "integer"
+          },
+          "latency_ms": {
+            "type": "integer"
+          },
+          "prompt_tokens": {
+            "type": "integer"
+          },
+          "output_tokens": {
+            "type": "integer"
+          },
+          "cost_usd": {
+            "type": "number",
+            "description": "Priced at the rates reviewed with the release."
+          },
+          "tool_calls": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why a failed call failed, with personal data redacted."
+          },
+          "requested_by": {
+            "type": "string"
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "closed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "seq": {
+            "type": "integer"
           }
         }
       }

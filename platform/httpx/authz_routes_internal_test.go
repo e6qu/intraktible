@@ -37,6 +37,7 @@ var authorizedRoutes = []struct{ method, path, role string }{
 	{"POST", "/v1/agent-deployments/{deployment_id}/pause", "approver"},
 	{"POST", "/v1/agent-deployments/{deployment_id}/resume", "approver"},
 	{"POST", "/v1/agent-deployments/{deployment_id}/rollback", "approver"},
+	{"GET", "/v1/agent-deployments/{deployment_id}/node-runs", "viewer"},
 	{"GET", "/v1/agent-eval-suites", "viewer"},
 	{"POST", "/v1/agent-eval-suites", "editor"},
 	{"GET", "/v1/agent-eval-suites/{suite_id}/versions/{version}", "viewer"},

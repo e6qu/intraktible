@@ -80,14 +80,48 @@ type predictConfig struct {
 	Output string `json:"output"`
 }
 
-// aiConfig is the config of an AI node: it names an Agent Manager agent to run and
-// the key its output is injected under (read downstream as ai.<output>). Prompt is
-// the literal prompt; when empty the node sends the current input as the prompt.
+// aiConfig is the config of an AI node: it names what to run and the key its
+// output is injected under (read downstream as ai.<output>). Prompt is the
+// literal prompt; when empty the node sends the current input as the prompt.
+//
+// A node names exactly one of two things. Template is a governed agent
+// template: the node runs whichever reviewed release is deployed in the
+// decision's environment. Agent is an agent in the drafting registry, optionally
+// at a pinned Version: nothing reviews it, so a flow version that names one
+// goes live in the sandbox only.
 type aiConfig struct {
-	Agent   string `json:"agent"`
-	Version int    `json:"version,omitempty"`
-	Output  string `json:"output"`
-	Prompt  string `json:"prompt,omitempty"`
+	Agent    string `json:"agent,omitempty"`
+	Version  int    `json:"version,omitempty"`
+	Template string `json:"template,omitempty"`
+	Output   string `json:"output"`
+	Prompt   string `json:"prompt,omitempty"`
+}
+
+// binding checks that the node names exactly one thing to run.
+func (c aiConfig) binding(nodeID string) error {
+	switch {
+	case c.Agent != "" && c.Template != "":
+		return fmt.Errorf(
+			"decision-engine: ai node %q names both agent %q and template %q; name one",
+			nodeID, c.Agent, c.Template,
+		)
+	case c.Template != "" && c.Version != 0:
+		return fmt.Errorf(
+			"decision-engine: ai node %q pins a version on template %q; a template runs the release deployed in the environment",
+			nodeID, c.Template,
+		)
+	case c.Version < 0:
+		return fmt.Errorf("decision-engine: node %q agent version must be >= 0", nodeID)
+	}
+	return nil
+}
+
+// reference is the agent or template the node names.
+func (c aiConfig) reference() string {
+	if c.Template != "" {
+		return c.Template
+	}
+	return c.Agent
 }
 
 // codeConfig is the config of a Code node: a Starlark script with the decision

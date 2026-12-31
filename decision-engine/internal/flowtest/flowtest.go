@@ -35,6 +35,13 @@ func LegacySplit(id identity.Identity, flowID, environment string, version, chal
 	}
 }
 
+// LegacyDeployment is the event a deployment recorded before a version's AI
+// nodes had to name governed agents. No command writes it for such a version
+// any more; a test appends it to stand in for a log written before then.
+func LegacyDeployment(id identity.Identity, flowID, environment string, version int) eventlog.Envelope {
+	return LegacySplit(id, flowID, environment, version, 0, 0)
+}
+
 // LegacySplitRequest is the request for such a deployment, left pending in a
 // log written before the split was retired.
 func LegacySplitRequest(id identity.Identity, requestID, flowID, environment string, version, challenger, pct int) eventlog.Envelope {
@@ -202,6 +209,29 @@ func AIGraph() events.Graph {
 		{ID: "a", Type: events.NodeAI, Config: json.RawMessage(`{"agent":"assess","output":"assess"}`)},
 	}, g.Nodes...)
 	g.Edges = append([]events.Edge{{From: "in", To: "a"}}, g.Edges...)
+	return g
+}
+
+// GovernedAIGraph is AIGraph with its AI node naming a governed agent template
+// instead of an agent in the drafting registry.
+func GovernedAIGraph() events.Graph {
+	g := AIGraph()
+	for i := range g.Nodes {
+		if g.Nodes[i].Type == events.NodeAI {
+			g.Nodes[i].Config = json.RawMessage(`{"template":"assess","output":"assess"}`)
+		}
+	}
+	return g
+}
+
+// PinnedAIGraph is AIGraph with its registry agent pinned to version 1.
+func PinnedAIGraph() events.Graph {
+	g := AIGraph()
+	for i := range g.Nodes {
+		if g.Nodes[i].Type == events.NodeAI {
+			g.Nodes[i].Config = json.RawMessage(`{"agent":"assess","version":1,"output":"assess"}`)
+		}
+	}
 	return g
 }
 

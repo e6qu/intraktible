@@ -745,7 +745,7 @@ func (c connectConfig) namedOutput() (string, string, string, string) {
 }
 
 func (c aiConfig) namedOutput() (string, string, string, string) {
-	return "ai", "agent", c.Agent, c.Output
+	return "ai", "agent or template", c.reference(), c.Output
 }
 
 func (c predictConfig) namedOutput() (string, string, string, string) {
@@ -788,25 +788,49 @@ func evalConnect(n events.Node, ctx map[string]any, edges []events.Edge) (any, s
 	return preResolved(n, ctx, edges, "connect", cfg.Output, "connector")
 }
 
-// AISpec names an AI node's agent + the key its output lands under (and the literal
-// prompt, empty meaning "send the current input").
+// AISpec names what an AI node runs + the key its output lands under (and the
+// literal prompt, empty meaning "send the current input"). Exactly one of Agent
+// (the drafting registry, at Version) and Template (a governed template) is set.
 type AISpec struct {
-	NodeID  string
-	Agent   string
-	Version int
-	Output  string
-	Prompt  string
+	NodeID   string
+	Agent    string
+	Version  int
+	Template string
+	Output   string
+	Prompt   string
 }
+
+// Governed reports whether the node runs a governed template's deployed release.
+func (s AISpec) Governed() bool { return s.Template != "" }
 
 // AISpecs extracts the AI nodes for read-only provider-reference and immutable
 // version validation. Runtime calls remain lazy yielded effects.
 func AISpecs(g events.Graph) ([]AISpec, error) {
-	return nodeSpecs(g, events.NodeAI, func(n events.Node, cfg aiConfig) AISpec {
-		return AISpec{
-			NodeID: n.ID, Agent: cfg.Agent, Version: cfg.Version,
-			Output: cfg.Output, Prompt: cfg.Prompt,
+	specs, err := nodeSpecs(g, events.NodeAI, func(n events.Node, cfg aiConfig) aiNodeSpec {
+		return aiNodeSpec{
+			AISpec: AISpec{
+				NodeID: n.ID, Agent: cfg.Agent, Version: cfg.Version, Template: cfg.Template,
+				Output: cfg.Output, Prompt: cfg.Prompt,
+			},
+			err: cfg.binding(n.ID),
 		}
 	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AISpec, 0, len(specs))
+	for _, spec := range specs {
+		if spec.err != nil {
+			return nil, spec.err
+		}
+		out = append(out, spec.AISpec)
+	}
+	return out, nil
+}
+
+type aiNodeSpec struct {
+	AISpec
+	err error
 }
 
 // evalAI consumes the yielded-effect response under ai.<output> and echoes it

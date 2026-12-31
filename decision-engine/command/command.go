@@ -34,10 +34,11 @@ import (
 // consistent read model, so a mutex serializes the read-modify-append per
 // instance — correct and sufficient for the monolith.
 type Handler struct {
-	log   eventlog.Log
-	mu    sync.Mutex
-	now   func() time.Time
-	newID func() string
+	log           eventlog.Log
+	mu            sync.Mutex
+	now           func() time.Time
+	newID         func() string
+	agentReleases AgentReleases
 }
 
 // NewHandler builds a Handler using the system clock and a random id source.
@@ -342,6 +343,9 @@ func (h *Handler) Deploy(ctx context.Context, id identity.Identity, cmd domain.D
 	if cmd.Version > agg.latest {
 		return eventlog.Envelope{}, fmt.Errorf("decision-engine: version %d not published (latest is %d)", cmd.Version, agg.latest)
 	}
+	if err := h.RequireGovernedAgents(ctx, id, cmd.FlowID, cmd.Version, cmd.Environment); err != nil {
+		return eventlog.Envelope{}, err
+	}
 	payload, err := json.Marshal(events.FlowVersionDeployed{
 		FlowID:      cmd.FlowID,
 		Environment: cmd.Environment,
@@ -398,6 +402,9 @@ func (h *Handler) requestDeployment(ctx context.Context, id identity.Identity, c
 	if cmd.Version > agg.latest {
 		return "", eventlog.Envelope{}, fmt.Errorf("decision-engine: version not published (latest is %d)", agg.latest)
 	}
+	if err := h.RequireGovernedAgents(ctx, id, cmd.FlowID, cmd.Version, cmd.Environment); err != nil {
+		return "", eventlog.Envelope{}, err
+	}
 	reqID := h.newID()
 	payload, err := json.Marshal(events.DeploymentRequested{
 		RequestID: reqID, FlowID: cmd.FlowID, Environment: cmd.Environment,
@@ -448,6 +455,11 @@ func (h *Handler) ApproveDeployment(ctx context.Context, id identity.Identity, f
 		if req.challengerVersion != 0 {
 			return eventlog.Envelope{}, fmt.Errorf("%w: deployment request %q sends %d%% of traffic to version %d; reject it, request version %d alone, and compare the two in an experiment",
 				ErrChallengerRetired, reqID, req.challengerPct, req.challengerVersion, req.version)
+		}
+		// The agents a version runs are checked as it goes live, not only when
+		// the request was raised: a release can be paused in between.
+		if err := h.RequireGovernedAgents(ctx, id, flowID, req.version, req.env); err != nil {
+			return eventlog.Envelope{}, err
 		}
 		var scheduleID string
 		if req.at != nil {
@@ -645,6 +657,9 @@ func (h *Handler) ScheduleDeploy(ctx context.Context, id identity.Identity, flow
 	}
 	if version > agg.latest {
 		return "", eventlog.Envelope{}, fmt.Errorf("%w: version %d not published (latest is %d)", ErrBadRequest, version, agg.latest)
+	}
+	if err := h.RequireGovernedAgents(ctx, id, flowID, version, env); err != nil {
+		return "", eventlog.Envelope{}, fmt.Errorf("%w: %w", ErrBadRequest, err)
 	}
 	scheduleID := h.newID()
 	payload, err := json.Marshal(events.DeployScheduled{
@@ -1017,6 +1032,10 @@ func (h *Handler) SetShadow(ctx context.Context, id identity.Identity, cmd domai
 				"decision-engine: shadow version %d is already the live champion in %s",
 				cmd.Version, cmd.Environment,
 			)
+		}
+		// A shadow version runs its own effects on live traffic.
+		if err := h.RequireGovernedAgents(ctx, id, cmd.FlowID, cmd.Version, cmd.Environment); err != nil {
+			return eventlog.Envelope{}, err
 		}
 	}
 	payload, err := json.Marshal(events.ShadowSet{FlowID: cmd.FlowID, Environment: cmd.Environment, Version: cmd.Version})

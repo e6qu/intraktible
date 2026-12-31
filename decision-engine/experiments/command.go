@@ -27,7 +27,19 @@ type Handler struct {
 	store store.Store
 	now   func() time.Time
 	newID func() string
+	gate  LaunchGate
 	mu    sync.Mutex
+}
+
+// LaunchGate checks that a flow version may take live traffic in an
+// environment. The flow commands own the rule; the composition root supplies it.
+type LaunchGate func(ctx context.Context, id identity.Identity, flowID string, version int, environment string) error
+
+// WithLaunchGate makes a launch check every arm that is not already the
+// deployed champion against the rule a deployment of that version would meet.
+func (h *Handler) WithLaunchGate(gate LaunchGate) *Handler {
+	h.gate = gate
+	return h
 }
 
 // NewHandler creates an experiment command handler.
@@ -321,6 +333,17 @@ func (h *Handler) validateLaunch(ctx context.Context, id identity.Identity, expe
 	}
 	if deployment, ok := flow.Deployments[target.spec.Environment]; ok && deployment.ChallengerVersion != 0 {
 		return fmt.Errorf("experiments: remove the legacy challenger deployment before starting a governed experiment")
+	}
+	if h.gate != nil {
+		// The champion is already live; every other arm starts taking traffic.
+		for _, arm := range target.spec.Arms {
+			if arm.Kind == ArmChampion {
+				continue
+			}
+			if err := h.gate(ctx, id, target.spec.FlowID, arm.Version, target.spec.Environment); err != nil {
+				return fmt.Errorf("experiments: arm %q: %w", arm.Key, err)
+			}
+		}
 	}
 	all, err := h.foldAll(ctx, id)
 	if err != nil {
