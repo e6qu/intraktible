@@ -57,18 +57,7 @@ func (h Histogram) total() int {
 // is undefined). A small epsilon floors each share so an empty bucket can't blow up
 // the log. Rule of thumb: <0.1 stable, 0.1–0.25 moderate shift, >0.25 significant.
 func PSI(base, cur Histogram) (float64, bool) {
-	bt, ct := base.total(), cur.total()
-	if bt == 0 || ct == 0 {
-		return 0, false
-	}
-	const eps = 1e-4
-	psi := 0.0
-	for i := 0; i < driftBuckets; i++ {
-		b := math.Max(float64(base[i])/float64(bt), eps)
-		c := math.Max(float64(cur[i])/float64(ct), eps)
-		psi += (c - b) * math.Log(c/b)
-	}
-	return psi, true
+	return stabilityIndex(base[:], cur[:])
 }
 
 // maxDailyDays caps how many per-day histograms are retained for windowing.
@@ -92,11 +81,6 @@ type ModelStats struct {
 	BaselineCount int                  `json:"baseline_count"`      // predictions in the baseline
 	Threshold     float64              `json:"threshold,omitempty"` // PSI alert threshold (0 = none)
 	Alerting      bool                 `json:"alerting"`            // last-known firing state (scheduler dedup)
-	// Features holds per-input-feature running stats (Welford), for covariate drift —
-	// a shift in the INPUT population is a leading indicator that precedes prediction
-	// drift. FeatureBaseline snapshots them at capture time to measure the shift against.
-	Features        map[string]FeatureStat         `json:"features,omitempty"`
-	FeatureBaseline map[string]FeatureBaselineStat `json:"feature_baseline,omitempty"`
 	// Actuals reconciles recorded outcomes against the prediction that produced them,
 	// bucketed by predicted-probability decile ({positives, negatives}), so live model
 	// performance (calibration, accuracy, Brier, realized AUC) is measured from ground
@@ -110,8 +94,7 @@ type ModelStats struct {
 	UpdatedAt           string `json:"updated_at"`
 }
 
-// FeatureStat is a feature's running count/mean/variance (Welford's algorithm), so
-// covariate drift is O(1) per observation and the projection stays bounded.
+// FeatureStat is a feature's running count/mean/variance (Welford's algorithm).
 type FeatureStat struct {
 	Count int     `json:"count"`
 	Mean  float64 `json:"mean"`
@@ -131,13 +114,6 @@ func (f FeatureStat) Std() float64 {
 		return 0
 	}
 	return math.Sqrt(f.M2 / float64(f.Count))
-}
-
-// FeatureBaselineStat is a feature's distribution snapshot at baseline capture.
-type FeatureBaselineStat struct {
-	Mean  float64 `json:"mean"`
-	Std   float64 `json:"std"`
-	Count int     `json:"count"`
 }
 
 // ActualBucket counts realized outcomes for a predicted-probability decile.
@@ -184,8 +160,17 @@ type DriftReport struct {
 	Threshold    float64   `json:"threshold,omitempty"`
 	Firing       bool      `json:"firing"`   // PSI exceeds the (set) threshold, computed live
 	Alerting     bool      `json:"alerting"` // the drift scheduler has pushed an alert (firing edge crossed)
-	// Features is per-input-feature covariate drift vs the baseline (empty until a
-	// baseline is captured); it complements the prediction-distribution PSI above.
+	// InputsRecorded says this version of the model has recorded what it was scored
+	// on. A logistic or boosted model does from its first prediction; an expression
+	// or an external model names no inputs, and never does.
+	InputsRecorded bool `json:"inputs_recorded"`
+	// HasInputBaseline says the baseline carries the model's input distributions. It
+	// does not when the baseline was captured before any inputs were recorded;
+	// capturing it again once they are measures them.
+	HasInputBaseline bool `json:"has_input_baseline"`
+	// Features is each input's stability against the baseline over the same window,
+	// the one that has moved furthest first. A shift in what a model is fed usually
+	// shows before the shift in what it predicts.
 	Features []FeatureDrift `json:"features,omitempty"`
 }
 
@@ -194,8 +179,10 @@ type DriftReport struct {
 // on the projection runtime's exactly-once checkpointing.
 type DriftProjector struct{}
 
-func (DriftProjector) Name() string          { return "decision_model_stats" }
-func (DriftProjector) Collections() []string { return []string{StatsCollection} }
+func (DriftProjector) Name() string { return "decision_model_stats" }
+func (DriftProjector) Collections() []string {
+	return []string{StatsCollection, InputsCollection}
+}
 
 func (DriftProjector) Apply(ctx context.Context, e eventlog.Envelope, s store.Store) error {
 	switch e.Type {
@@ -241,6 +228,14 @@ func applyModelDefinedStats(ctx context.Context, e eventlog.Envelope, s store.St
 		Threshold:           previous.Threshold,
 		ExcludedActualCount: previous.ExcludedActualCount,
 		UpdatedAt:           e.Time.UTC().Format(time.RFC3339),
+	}
+	// The inputs the previous version was scored on are evidence about that version.
+	periods := []string{inputsAll, inputsBaseline}
+	for day := range previous.Daily {
+		periods = append(periods, day)
+	}
+	if err := deleteInputs(ctx, s, e.Org, e.Workspace, p.Name, periods...); err != nil {
+		return err
 	}
 	return store.PutDoc(ctx, s, StatsCollection, key, next)
 }
@@ -375,15 +370,15 @@ func bumpModel(ctx context.Context, e eventlog.Envelope, s store.Store, model st
 	d := st.Daily[day]
 	d[idx]++
 	st.Daily[day] = d
-	pruneDaily(st.Daily)
+	// A day that falls out of the window takes its inputs with it.
+	if err := deleteInputs(ctx, s, e.Org, e.Workspace, model, pruneDaily(st.Daily)...); err != nil {
+		return err
+	}
 	if len(feats) > 0 {
-		if st.Features == nil {
-			st.Features = map[string]FeatureStat{}
-		}
-		for name, x := range feats {
-			f := st.Features[name]
-			f.observe(x)
-			st.Features[name] = f
+		for _, period := range []string{inputsAll, day} {
+			if err := observeInputs(ctx, s, e.Org, e.Workspace, model, period, feats); err != nil {
+				return err
+			}
 		}
 	}
 	st.UpdatedAt = e.Time.UTC().Format("2006-01-02T15:04:05Z07:00")
@@ -391,19 +386,22 @@ func bumpModel(ctx context.Context, e eventlog.Envelope, s store.Store, model st
 }
 
 // pruneDaily keeps only the most recent maxDailyDays day-buckets (keys are
-// lexicographically sortable dates), bounding the doc size on a long-lived model.
-func pruneDaily(daily map[string]Histogram) {
+// lexicographically sortable dates), bounding the doc size on a long-lived model,
+// and returns the days it dropped.
+func pruneDaily(daily map[string]Histogram) []string {
 	if len(daily) <= maxDailyDays {
-		return
+		return nil
 	}
 	days := make([]string, 0, len(daily))
 	for d := range daily {
 		days = append(days, d)
 	}
 	sort.Strings(days)
-	for _, d := range days[:len(days)-maxDailyDays] {
+	dropped := days[:len(days)-maxDailyDays]
+	for _, d := range dropped {
 		delete(daily, d)
 	}
+	return dropped
 }
 
 func applyMonitorSet(ctx context.Context, e eventlog.Envelope, s store.Store) error {
@@ -444,13 +442,10 @@ func applyBaseline(ctx context.Context, e eventlog.Envelope, s store.Store) erro
 	st.BaselineHist = st.Hist
 	st.BaselineCount = st.Count
 	st.HasBaseline = true
-	// Snapshot each feature's distribution too, so covariate drift measures the input
-	// shift since capture alongside the prediction-distribution PSI.
-	if len(st.Features) > 0 {
-		st.FeatureBaseline = make(map[string]FeatureBaselineStat, len(st.Features))
-		for name, f := range st.Features {
-			st.FeatureBaseline[name] = FeatureBaselineStat{Mean: f.Mean, Std: f.Std(), Count: f.Count}
-		}
+	// Keep each input's distribution too, so what the model is fed is measured
+	// against the same moment as what it predicts.
+	if err := snapshotInputBaseline(ctx, s, e.Org, e.Workspace, p.Name); err != nil {
+		return err
 	}
 	st.UpdatedAt = e.Time.UTC().Format("2006-01-02T15:04:05Z07:00")
 	return store.PutDoc(ctx, s, StatsCollection, key, st)
@@ -485,14 +480,33 @@ func Drift(ctx context.Context, s store.Store, id identity.Identity, model strin
 			rep.Firing = st.Threshold > 0 && psi > st.Threshold
 		}
 	}
-	// Covariate (input-feature) drift vs the captured baseline — a leading indicator
-	// that the input population has shifted, independent of the prediction PSI above.
-	rep.Features = st.FeatureDrift()
+	all, recorded, err := readInputs(ctx, s, id.Org, id.Workspace, model, inputsAll)
+	if err != nil {
+		return DriftReport{}, err
+	}
+	rep.InputsRecorded = recorded
+	baseline, found, err := readInputs(ctx, s, id.Org, id.Workspace, model, inputsBaseline)
+	if err != nil {
+		return DriftReport{}, err
+	}
+	if !found {
+		return rep, nil
+	}
+	rep.HasInputBaseline = true
+	// The same window histFor measures predictions over.
+	current := all.Features
+	if windowDays > 0 {
+		current, err = inputsOver(ctx, s, id.Org, id.Workspace, model, latestDays(st.Daily, windowDays))
+		if err != nil {
+			return DriftReport{}, err
+		}
+	}
+	rep.Features = inputDrift(baseline.Features, current)
 	return rep, nil
 }
 
-// windowHist sums the most recent windowDays day-buckets (by date, latest first).
-func windowHist(daily map[string]Histogram, windowDays int) Histogram {
+// latestDays is the most recent windowDays days that have predictions, latest first.
+func latestDays(daily map[string]Histogram, windowDays int) []string {
 	days := make([]string, 0, len(daily))
 	for d := range daily {
 		days = append(days, d)
@@ -501,8 +515,13 @@ func windowHist(daily map[string]Histogram, windowDays int) Histogram {
 	if len(days) > windowDays {
 		days = days[:windowDays]
 	}
+	return days
+}
+
+// windowHist sums the most recent windowDays day-buckets (by date, latest first).
+func windowHist(daily map[string]Histogram, windowDays int) Histogram {
 	var sum Histogram
-	for _, d := range days {
+	for _, d := range latestDays(daily, windowDays) {
 		h := daily[d]
 		for i := range sum {
 			sum[i] += h[i]

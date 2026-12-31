@@ -3,6 +3,8 @@
      external), evaluated by the engine and referenced from a Predict node.
      Everything goes through the documented /v1/models API. -->
 <script lang="ts">
+  import InputStability from './InputStability.svelte';
+  import { stabilityBand, stabilityLabel } from '#lib/stability';
   import ModelSections from '#lib/ModelSections.svelte';
   import { onMount, tick } from 'svelte';
   import { page } from '$app/state';
@@ -326,11 +328,6 @@
     const finite = hist.filter((n) => Number.isFinite(n));
     const peak = Math.max(1, ...finite);
     return Number.isFinite(c) ? Math.round((c / peak) * 100) : 0;
-  }
-  function psiLabel(psi: number): string {
-    if (psi < 0.1) return 'stable';
-    if (psi < 0.25) return 'moderate shift';
-    return 'significant drift';
   }
   // The open drift row's own failure text, so a failed fetch shows an inline
   // error + Retry instead of the row saying "Loading drift…" forever.
@@ -1149,8 +1146,8 @@
                         </select>
                       </label>
                       {#if drift.psi != null}
-                        <span class="psi {psiLabel(drift.psi).split(' ')[0]}">
-                          PSI {drift.psi.toFixed(3)} · {psiLabel(drift.psi)}
+                        <span class="psi {stabilityBand(drift.psi)}">
+                          PSI {drift.psi.toFixed(3)} · {stabilityLabel(drift.psi)}
                         </span>
                         {#if drift.firing}<span class="psi significant" data-testid="drift-firing">
                             ⚠ firing (&gt; {drift.threshold})
@@ -1204,30 +1201,7 @@
                         </div>
                       {/each}
                     </div>
-                    {#if drift.features && drift.features.length > 0}
-                      <div class="covariate" data-testid="covariate-drift">
-                        <p class="sub">Covariate drift (input features vs baseline)</p>
-                        <table class="ftable">
-                          <thead>
-                            <tr><th>Feature</th><th>Mean shift</th><th>Var ratio</th><th></th></tr>
-                          </thead>
-                          <tbody>
-                            {#each drift.features as f (f.feature)}
-                              <tr>
-                                <td>{f.feature}</td>
-                                <td>{f.mean_shift.toFixed(2)}σ</td>
-                                <td>{f.var_ratio.toFixed(2)}×</td>
-                                <td>
-                                  {#if f.drifting}<span class="psi significant">
-                                      drifting
-                                    </span>{:else}<span class="muted">stable</span>{/if}
-                                </td>
-                              </tr>
-                            {/each}
-                          </tbody>
-                        </table>
-                      </div>
-                    {/if}
+                    <InputStability {drift} />
                   {/if}
                 </td>
               </tr>
@@ -1265,7 +1239,6 @@
     font-size: 0.9rem;
     margin-bottom: 0.5rem;
   }
-  .covariate,
   .perf {
     margin-top: 0.6rem;
   }
@@ -1273,15 +1246,6 @@
     font-size: 0.8rem;
     color: var(--fg-subtle);
     margin: 0.4rem 0 0.2rem;
-  }
-  table.ftable {
-    border-collapse: collapse;
-    font-size: 0.85rem;
-  }
-  table.ftable th,
-  table.ftable td {
-    text-align: left;
-    padding: 0.15rem 0.8rem 0.15rem 0;
   }
   .perf .metrics {
     display: flex;

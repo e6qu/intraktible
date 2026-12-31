@@ -17,7 +17,7 @@
   )}
   <figure data-testid="prediction-explanation">
     <figcaption>
-      <strong>{explanation.output}</strong> gives the reference applicant
+      <strong>{explanation.model}</strong> gives the reference applicant
       {percent(explanation.referenceProbability)} and this one
       <strong>{percent(explanation.probability)}</strong>{#if explanation.points !== undefined},
         <strong data-testid="prediction-points">

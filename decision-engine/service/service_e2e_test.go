@@ -3475,24 +3475,34 @@ func TestModelPerformanceAndCovariateDrift(t *testing.T) {
 	for _, f := range []int{500, 520, 480, 510, 495} { // a lower-fico population
 		decide(f)
 	}
-	// Covariate drift should now flag fico's mean shift.
+	// The report measures fico against the baseline's own groups. Every applicant
+	// since falls in the lowest, so over all time that group holds the five of them
+	// and whatever it held of the baseline, and the index is far past 0.25.
 	if !testutil.Eventually(t, func() bool {
 		var d struct {
-			Features []struct {
-				Feature   string  `json:"feature"`
-				MeanShift float64 `json:"mean_shift"`
-				Drifting  bool    `json:"drifting"`
+			HasInputBaseline bool `json:"has_input_baseline"`
+			Features         []struct {
+				Feature       string   `json:"feature"`
+				PSI           *float64 `json:"psi"`
+				Count         int      `json:"count"`
+				BaselineCount int      `json:"baseline_count"`
+				MeanShift     float64  `json:"mean_shift"`
+				Drifting      bool     `json:"drifting"`
+				Bins          []struct {
+					Share float64 `json:"share"`
+				} `json:"bins"`
 			} `json:"features"`
 		}
 		api.Request(t, http.MethodGet, "/v1/models/risk/drift", nil, http.StatusOK, &d)
 		for _, f := range d.Features {
-			if f.Feature == "fico" && f.Drifting && f.MeanShift > 1 {
+			if f.Feature == "fico" && d.HasInputBaseline && f.Drifting && f.PSI != nil && *f.PSI > 0.25 &&
+				f.Count == 10 && f.BaselineCount == 5 && f.MeanShift > 1 && f.Bins[0].Share > 0.5 {
 				return true
 			}
 		}
 		return false
 	}) {
-		t.Fatal("covariate drift never flagged the fico shift")
+		t.Fatal("the drift report never showed the fico shift")
 	}
 
 	// Record actuals from immutable prediction lineage and read reconciled

@@ -472,7 +472,7 @@
           "models"
         ],
         "summary": "Prediction-drift report for a model",
-        "description": "Returns the model's distribution of predicted probabilities (deciles) and, once a baseline is captured, the PSI vs that baseline (<0.1 stable, 0.1\u20130.25 moderate, >0.25 significant), plus per-input-feature COVARIATE drift (features[]: standardized mean shift + variance ratio vs the baseline). ?window=Nd measures only the most recent N day-buckets (a windowed view; absent = all-time). firing is set when PSI exceeds the configured monitor threshold.",
+        "description": "Returns the model's distribution of predicted probabilities (deciles) and, once a baseline is captured, the PSI vs that baseline (<0.1 stable, 0.1\u20130.25 moderate, >0.25 significant), plus each input's stability against the baseline over the same window (features[], the input that has moved furthest first). An input's psi is the population stability index over bins[]: groups of the input's values that each held about a tenth of the baseline, the first and last without an outer limit, each with the share of the baseline and of the window that fell in it. drifting is a psi above 0.25. mean, std, mean_shift and var_ratio describe the two distributions and do not decide drifting. Inputs are counted on a logarithmic grid, so values closer together than about 4% of their size are not told apart. inputs_recorded says this version of the model has recorded what it was scored on: a logistic or boosted model does from its first prediction, an expression or external model never does. has_input_baseline is false when the baseline was captured before any inputs were recorded; capture it again to measure them. ?window=Nd measures only the most recent N day-buckets (a windowed view; absent = all-time). firing is set when the prediction PSI exceeds the configured monitor threshold.",
         "parameters": [
           {
             "name": "name",
@@ -493,7 +493,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Drift report: count, decile histogram, PSI when a baseline exists, and per-feature covariate drift.",
+            "description": "Drift report: count, decile histogram, PSI when a baseline exists, and each input's stability index against the baseline.",
             "content": {
               "application/json": {
                 "schema": {

@@ -6,6 +6,7 @@ describe('reading a recorded prediction', () => {
   it('orders what moved the applicant by how far, and reads the reference off the baseline', () => {
     const [explanation] = explanations({
       risk: {
+        model: 'credit-risk',
         score: 3.1,
         probability: 0.9569,
         points: 510.55,
@@ -14,6 +15,7 @@ describe('reading a recorded prediction', () => {
       }
     });
     expect(explanation.output).toBe('risk');
+    expect(explanation.model).toBe('credit-risk');
     expect(explanation.points).toBe(510.55);
     expect(explanation.referenceProbability).toBe(0.5);
     expect(explanation.contributions.map((row) => row.feature)).toEqual([
@@ -27,8 +29,8 @@ describe('reading a recorded prediction', () => {
   it('leaves out a prediction the model did not explain', () => {
     expect(
       explanations({
-        fraud: { score: 0.2, probability: 0.2 },
-        rule: { score: 12 }
+        fraud: { model: 'vendor-fraud', score: 0.2, probability: 0.2 },
+        rule: { model: 'expr', score: 12 }
       })
     ).toEqual([]);
     expect(explanations(undefined)).toEqual([]);
@@ -37,7 +39,7 @@ describe('reading a recorded prediction', () => {
 
   it('keeps an explained prediction with no points', () => {
     const [explanation] = explanations({
-      risk: { score: 0, probability: 0.5, baseline: 0, contributions: {} }
+      risk: { model: 'flat', score: 0, probability: 0.5, baseline: 0, contributions: {} }
     });
     expect(explanation.points).toBeUndefined();
     expect(explanation.contributions).toEqual([]);

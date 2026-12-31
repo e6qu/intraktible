@@ -267,16 +267,31 @@ export async function trainModel(
   return ((await res.json()) as { report: TrainReport }).report;
 }
 
+/** One group of an input's values, and the share of each population that fell in it. */
+export interface FeatureBin {
+  /** The value the group ends at; absent for the last group, which has no upper end. */
+  upper?: number;
+  baseline_share: number;
+  share: number;
+}
+
 export interface FeatureDrift {
   feature: string;
+  /** Observations of the input in the reported window. */
   count: number;
+  baseline_count: number;
+  /** Population stability index over bins; absent when the window holds no observations. */
+  psi?: number;
+  bins: FeatureBin[];
+  /** A psi above 0.25. */
+  drifting: boolean;
+  // The moments describe the two distributions; they do not decide drifting.
   mean: number;
   std: number;
   baseline_mean: number;
   baseline_std: number;
   mean_shift: number;
   var_ratio: number;
-  drifting: boolean;
 }
 
 export interface ModelDrift {
@@ -290,7 +305,15 @@ export interface ModelDrift {
   threshold?: number;
   firing: boolean;
   alerting: boolean;
-  features?: FeatureDrift[]; // covariate (input) drift vs the baseline
+  /**
+   * This version of the model has recorded what it was scored on. A logistic or boosted
+   * model does from its first prediction; an expression or external model never does.
+   */
+  inputs_recorded: boolean;
+  /** False when the baseline was captured before any inputs were recorded. */
+  has_input_baseline: boolean;
+  /** Each input against the baseline over the same window, the furthest moved first. */
+  features?: FeatureDrift[];
 }
 
 export interface Calibration {

@@ -14,6 +14,8 @@ export interface Contribution {
 export interface Explanation {
   /** The key the prediction was written under: predict.<output>. */
   output: string;
+  /** The model that scored it, which the engine records beside the prediction. */
+  model: string;
   probability: number;
   points?: number;
   /** The probability the model gives the reference applicant. */
@@ -40,8 +42,13 @@ export function explanations(output: unknown): Explanation[] {
   const found: Explanation[] = [];
   for (const [key, prediction] of Object.entries(output)) {
     if (!isRecord(prediction)) continue;
-    const { baseline, contributions, probability, points } = prediction;
-    if (typeof baseline !== 'number' || typeof probability !== 'number' || !isRecord(contributions))
+    const { baseline, contributions, probability, points, model } = prediction;
+    if (
+      typeof baseline !== 'number' ||
+      typeof probability !== 'number' ||
+      typeof model !== 'string' ||
+      !isRecord(contributions)
+    )
       continue;
     const rows: Contribution[] = [];
     for (const [feature, value] of Object.entries(contributions)) {
@@ -52,6 +59,7 @@ export function explanations(output: unknown): Explanation[] {
     );
     found.push({
       output: key,
+      model,
       probability,
       points: typeof points === 'number' ? points : undefined,
       referenceProbability: sigmoid(baseline),

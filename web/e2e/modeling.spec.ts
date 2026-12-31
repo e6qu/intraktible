@@ -432,7 +432,7 @@ test('a modeler asks for a score in points and a reviewer reads why an applicant
 
   await page.goto(`/decisions/${decision_id}`);
   const explanation = page.getByTestId('prediction-explanation');
-  await expect(explanation).toContainText('gives the reference applicant');
+  await expect(explanation).toContainText(`${scoredName} gives the reference applicant`);
   await expect(explanation.getByTestId('prediction-points')).toContainText(/^\d+ points$/);
   // One row for the model's one input, with a signed movement beside its bar.
   const row = explanation.getByRole('row', { name: /signal_sum_30d/ });
