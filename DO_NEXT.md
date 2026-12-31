@@ -34,13 +34,49 @@ moves from ESLint to oxlint and TypeScript goes to 7. Watch its CI; the owner me
 
 ### E12 — one of each
 
-22. **[F-14] Concepts modelled twice.** Flow AI nodes call the original agent registry
-    (`decision-engine/domain/nodeconfig.go:86`) while release review, campaigns, circuits, and
-    budgets live in `agent-manager/governance`. Four ways create a servable model
-    (`POST /v1/models`, `POST /v1/models/train`, modeling training jobs, external artifacts); only
-    the last two carry lineage. The deployment-level challenger
-    (`decision-engine/command/decide.go:2646`) coexists with governed experiments. The UI has 21
-    flat navigation entries.
+On branch `e12-one-of-each`, stacked on the toolchain branch and pushed without a PR. Spec and exit
+evidence: PLAN §8b.9a E12. Parts, in order:
+
+1. **Traffic splitting — done on the branch.** `domain.DeployVersion` and the deploy HTTP body
+   carry no challenger (a body that sends one is a 400); `ApproveDeployment` refuses a pending
+   request that has one (`command.ErrChallengerRetired`); a split already in the log keeps routing
+   until its environment is next deployed and the flow page says so (`web/src/lib/deployments.ts`).
+   The seed's three splits are governed experiments. Evidence:
+   `TestALegacySplitServesUntilTheNextDeploymentAndIsNeverApprovedAgain`
+   (`decision-engine/deploy_test.go`), `TestDecisionsVariantFilterSeparatesArms`. Tests plant
+   pre-change history with `flowtest.LegacySplit` and `testutil.API.Append`.
+2. **[F-14] Model intake — designed, not built.** Today `POST /v1/models` and
+   `POST /v1/models/train` define a model with no lineage and it can still be approved for
+   production (`decision-engine/command/command.go` `decideModelApproval` checks the artifact
+   stage only `if g.trained`). An external artifact (`modeling/command/artifact.go`) never becomes
+   a servable model at all. Seven of the seed's eight models are hand-authored GBM, expression,
+   and logistic specs (`cmd/intraktible-seed/context.go` `modelSpecs`), so "train it" cannot be the
+   only lineage path. **Chosen design:** a third artifact origin, `authored`, beside
+   `platform_trained` and `external` (`modeling/domain/registry.go`). Registering a sandbox model
+   for governance stores its spec as artifact content, the platform computes the hash and signs it
+   with the artifact key (as the training worker does), and the model is redefined with lineage
+   naming that artifact. Validation then needs the artifact `validated` and approval needs it
+   `production`, through the existing `requireTrainedArtifactStage`. `RequestModelApproval` and
+   `decideModelApproval` refuse a version with no lineage. A model approved before the change
+   keeps serving; the rule bites at its next definition. An `external`-kind model (an HTTP
+   endpoint) may also name a registered external artifact; the platform cannot check that the
+   endpoint serves those bytes, so the UI must call that binding declared.
+   Knock-on work: the seed's `modelActions` (`context.go:604`) must register each model before
+   validation; the lineage view (`modeling/service/lineage.go` `readModelLineage`) must render an
+   authored artifact, which has no snapshot, dataset, or job.
+3. **[F-14] Agents — not started.** Flow AI nodes resolve the original registry by pinned
+   version (`decision-engine/domain/nodeconfig.go:86`); outside sandbox they must resolve a
+   governed release through its environment deployment (`agent-manager/governance`), and the two
+   evaluation systems merge.
+4. **Migration list — not started.** One list per module of what the stricter rules will stop at
+   the next publish, deployment, or approval, with the step for each: flows still serving a split
+   (data already on `FlowView.Deployments`), flows whose AI nodes name a registry agent, models
+   approved without lineage.
+5. **Surface — not started.** Navigation grouped by job (21 flat entries today); one entry point
+   for Models, Modeling, and Model risk; `hello` out of the default module set; the flow page
+   (7,000 lines) and `web/src/lib/api.ts` (8,700 lines) split along the same seams.
+6. **Product statement — not started.** `README.md` and PLAN §1 still say "MVPs of four
+   components".
 
 ---
 
