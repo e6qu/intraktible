@@ -85,6 +85,13 @@ type ModelRegistrar interface {
 		decisionevents.ModelLineage,
 		decisionevents.TrainingPublication,
 	) (eventlog.Envelope, error)
+	DefineModelFromArtifact(
+		context.Context,
+		identity.Identity,
+		string,
+		json.RawMessage,
+		decisionevents.ArtifactSource,
+	) (eventlog.Envelope, error)
 }
 
 // Option configures a Service.
@@ -206,6 +213,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/modeling/artifacts/{artifact_id}", s.getArtifact)
 	mux.HandleFunc("GET /v1/modeling/artifacts/{artifact_id}/verify", s.verifyArtifact)
 	mux.HandleFunc("POST /v1/modeling/artifacts/{artifact_id}/stage", s.changeArtifactStage)
+	mux.HandleFunc("POST /v1/modeling/artifacts/{artifact_id}/model", s.defineModelFromArtifact)
 	mux.HandleFunc("POST /v1/modeling/backfills", s.requestBackfill)
 	mux.HandleFunc("GET /v1/modeling/materializations", s.listMaterializations)
 	mux.HandleFunc("GET /v1/modeling/materializations/{backfill_id}", s.getMaterialization)

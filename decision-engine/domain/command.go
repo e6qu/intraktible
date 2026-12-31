@@ -187,18 +187,18 @@ func (c PublishVersion) Validate() error {
 	return nil
 }
 
-// DeployVersion is the command to make a flow version live in an environment,
-// optionally with an A/B challenger receiving ChallengerPct percent of traffic.
+// DeployVersion is the command to make a flow version live in an environment.
+// It carries no traffic split: a second version is compared through a governed
+// experiment, which pins its arms, assigns by a stable subject key, and is
+// launched under review.
 type DeployVersion struct {
-	FlowID            string
-	Environment       string
-	Version           int
-	ChallengerVersion int
-	ChallengerPct     int
+	FlowID      string
+	Environment string
+	Version     int
 }
 
-// Validate checks the environment and the version/challenger bounds. Whether the
-// referenced versions exist is checked by the handler against the log.
+// Validate checks the environment and the version bound. Whether the referenced
+// version exists is checked by the handler against the log.
 func (c DeployVersion) Validate() error {
 	if strings.TrimSpace(c.FlowID) == "" {
 		return errors.New("decision-engine: flow_id is required")
@@ -208,15 +208,6 @@ func (c DeployVersion) Validate() error {
 	}
 	if c.Version < 1 {
 		return fmt.Errorf("decision-engine: version must be >= 1, got %d", c.Version)
-	}
-	if c.ChallengerVersion < 0 {
-		return fmt.Errorf("decision-engine: challenger_version must be >= 0, got %d", c.ChallengerVersion)
-	}
-	if c.ChallengerPct < 0 || c.ChallengerPct > 100 {
-		return fmt.Errorf("decision-engine: challenger_pct must be 0..100, got %d", c.ChallengerPct)
-	}
-	if c.ChallengerPct > 0 && c.ChallengerVersion < 1 {
-		return errors.New("decision-engine: challenger_pct set without a challenger_version")
 	}
 	return nil
 }

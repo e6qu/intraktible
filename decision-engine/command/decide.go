@@ -78,6 +78,18 @@ type AgentProvider interface {
 	EffectDelivery(ctx context.Context, id identity.Identity, agent string) (effect.Delivery, error)
 }
 
+// GovernedAgentProvider runs the reviewed release of a governed agent template
+// for an AI node that names the template. DeployedRelease reports the release
+// serving an environment and fails when the template has none there, or when
+// that release needs something a decision cannot give it (a human gate, case
+// citations). RunRelease admits the call against the release's deployment,
+// budget, and circuit breaker, runs it, and records the outcome. The engine
+// never imports agent governance; the composition root supplies the adapter.
+type GovernedAgentProvider interface {
+	DeployedRelease(ctx context.Context, id identity.Identity, template, environment string) (int, error)
+	RunRelease(ctx context.Context, id identity.Identity, call domain.AgentCall) (json.RawMessage, error)
+}
+
 // ModelProvider evaluates a named predictive model from the registry over the
 // decision input and returns its prediction as JSON. The port lives here so the
 // engine never imports the models registry's command surface; a missing model or a
@@ -136,6 +148,7 @@ type DecideHandler struct {
 	features    FeatureProvider
 	connectors  ConnectorProvider
 	agentsP     AgentProvider
+	governed    GovernedAgentProvider
 	models      ModelProvider
 	sealer      PIISealer
 	consent     ConsentGate
@@ -193,6 +206,12 @@ func WithAgents(p AgentProvider) DecideOption {
 	return func(h *DecideHandler) { h.agentsP = p }
 }
 
+// WithGovernedAgents supplies the provider invoked when execution reaches an AI
+// node that names a governed agent template. Without it, such a node fails loudly.
+func WithGovernedAgents(p GovernedAgentProvider) DecideOption {
+	return func(h *DecideHandler) { h.governed = p }
+}
+
 // WithModels supplies the provider invoked when execution reaches a Predict node.
 // Without it, a reached Predict node fails loudly.
 func WithModels(p ModelProvider) DecideOption {
@@ -248,6 +267,34 @@ func NewDecideHandler(log eventlog.Log, st store.Store, opts ...DecideOption) *D
 	return h
 }
 
+// effectRules is what an effect must satisfy in the environment its decision
+// runs in. Outside the sandbox a model must be approved and a registry agent
+// pinned to a version. A governed agent template runs the release deployed in
+// environment, wherever that is.
+type effectRules struct {
+	environment          string
+	requireModelApproval bool
+	requireAgentVersion  bool
+}
+
+// liveRules are the rules of a recorded decision in the environment.
+func liveRules(environment string) effectRules {
+	governed := environment != string(domain.EnvSandbox)
+	return effectRules{
+		environment: environment, requireModelApproval: governed, requireAgentVersion: governed,
+	}
+}
+
+// previewRules are the rules of a record-free preview: it serves nothing, so an
+// unapproved model may be tried, but an agent is still the one the environment
+// would run.
+func previewRules(environment string) effectRules {
+	return effectRules{
+		environment:         environment,
+		requireAgentVersion: environment != string(domain.EnvSandbox),
+	}
+}
+
 // executeGraph drives the pure graph interpreter and performs only the effect
 // requested at the graph position actually reached. A non-positive timeout
 // disables the evaluation deadline. obs may be nil.
@@ -257,8 +304,7 @@ func (h *DecideHandler) executeGraph(
 	g events.Graph,
 	data map[string]any,
 	ref EntityRef,
-	requireModelApproval bool,
-	requireAgentVersion bool,
+	rules effectRules,
 	timeout time.Duration,
 	mockData map[string]any,
 	audit *effectAudit,
@@ -266,7 +312,7 @@ func (h *DecideHandler) executeGraph(
 ) (domain.Run, error) {
 	return h.executeState(
 		ctx, id, g, domain.StartExecution(g, data), ref,
-		requireModelApproval, requireAgentVersion, timeout, mockData, audit, obs,
+		rules, timeout, mockData, audit, obs,
 	)
 }
 
@@ -277,8 +323,7 @@ func (h *DecideHandler) resumeGraph(
 	suspend domain.SuspendState,
 	outcome map[string]any,
 	ref EntityRef,
-	requireModelApproval bool,
-	requireAgentVersion bool,
+	rules effectRules,
 	timeout time.Duration,
 	mockData map[string]any,
 	audit *effectAudit,
@@ -289,7 +334,7 @@ func (h *DecideHandler) resumeGraph(
 		return domain.Run{Status: domain.StatusCompleted, Output: state.Record}, nil
 	}
 	return h.executeState(
-		ctx, id, g, state, ref, requireModelApproval, requireAgentVersion, timeout, mockData, audit, obs,
+		ctx, id, g, state, ref, rules, timeout, mockData, audit, obs,
 	)
 }
 
@@ -299,8 +344,7 @@ func (h *DecideHandler) executeState(
 	g events.Graph,
 	state domain.ExecutionState,
 	ref EntityRef,
-	requireModelApproval bool,
-	requireAgentVersion bool,
+	rules effectRules,
 	timeout time.Duration,
 	mockData map[string]any,
 	audit *effectAudit,
@@ -311,13 +355,13 @@ func (h *DecideHandler) executeState(
 	}
 	if timeout <= 0 {
 		return h.driveExecution(
-			ctx, id, g, state, ref, requireModelApproval, requireAgentVersion, mockData, audit, obs,
+			ctx, id, g, state, ref, rules, mockData, audit, obs,
 		)
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	return h.driveExecution(
-		ctx, id, g, state, ref, requireModelApproval, requireAgentVersion, mockData, audit, obs,
+		ctx, id, g, state, ref, rules, mockData, audit, obs,
 	)
 }
 
@@ -327,8 +371,7 @@ func (h *DecideHandler) driveExecution(
 	g events.Graph,
 	state domain.ExecutionState,
 	ref EntityRef,
-	requireModelApproval bool,
-	requireAgentVersion bool,
+	rules effectRules,
 	mockData map[string]any,
 	audit *effectAudit,
 	obs domain.NodeObserver,
@@ -342,13 +385,13 @@ func (h *DecideHandler) driveExecution(
 		attempt := 1
 		effectID := ""
 		started := h.now()
-		delivery, err := h.effectDelivery(ctx, id, req, mockData)
+		call, delivery, err := h.prepareEffect(ctx, id, req, rules.environment, mockData)
 		if err != nil {
 			return domain.Run{}, err
 		}
 		if audit != nil {
 			effectID = effectIdentity(audit, req)
-			if err := h.recordEffectRequested(ctx, id, *audit, step.State, req, effectID, attempt, delivery); err != nil {
+			if err := h.recordEffectRequested(ctx, id, *audit, step.State, call, effectID, attempt, delivery); err != nil {
 				return domain.Run{}, err
 			}
 		}
@@ -360,7 +403,7 @@ func (h *DecideHandler) driveExecution(
 			}
 		}
 		value, err := h.performEffect(
-			effectCtx, id, req, ref, requireModelApproval, requireAgentVersion, mockData,
+			effectCtx, id, call, ref, rules, mockData,
 		)
 		if err != nil {
 			if audit != nil {
@@ -388,15 +431,64 @@ func (h *DecideHandler) driveExecution(
 	}
 }
 
+// prepareEffect resolves what the provider will be asked to do before the call
+// is recorded: its delivery guarantee and, for an AI node that names a governed
+// template, the release deployed in the environment. The returned request is
+// the one to record and perform; the interpreter is resumed with req.
+func (h *DecideHandler) prepareEffect(
+	ctx context.Context,
+	id identity.Identity,
+	req domain.EffectRequest,
+	environment string,
+	mockData map[string]any,
+) (domain.EffectRequest, effect.Delivery, error) {
+	if _, mocked, err := mockedEffect(req, mockData); mocked || err != nil {
+		return req, effect.ReplaySafe, err
+	}
+	if req.Kind == domain.EffectAI && req.Governed {
+		release, err := h.deployedRelease(ctx, id, req.NodeID, req.Reference, environment)
+		if err != nil {
+			return req, "", err
+		}
+		req.Version = release
+		// A release call spends reviewed budget and may call tools, and the
+		// provider contract promises no deduplication.
+		return req, effect.AtLeastOnce, nil
+	}
+	delivery, err := h.effectDelivery(ctx, id, req)
+	return req, delivery, err
+}
+
+// deployedRelease is the release of a governed template serving environment.
+func (h *DecideHandler) deployedRelease(
+	ctx context.Context,
+	id identity.Identity,
+	nodeID, template, environment string,
+) (int, error) {
+	if h.governed == nil {
+		return 0, fmt.Errorf(
+			"%w: ai node %q names governed agent template %q, and no governed agent provider is configured",
+			ErrBadRequest, nodeID, template,
+		)
+	}
+	release, err := h.governed.DeployedRelease(ctx, id, template, environment)
+	if err != nil {
+		return 0, providerReferenceError(domain.EffectAI, template, err)
+	}
+	if release < 1 {
+		return 0, fmt.Errorf(
+			"decision-engine: governed agent template %q reported invalid release %d in %s",
+			template, release, environment,
+		)
+	}
+	return release, nil
+}
+
 func (h *DecideHandler) effectDelivery(
 	ctx context.Context,
 	id identity.Identity,
 	req domain.EffectRequest,
-	mockData map[string]any,
 ) (effect.Delivery, error) {
-	if _, mocked, err := mockedEffect(req, mockData); mocked || err != nil {
-		return effect.ReplaySafe, err
-	}
 	var (
 		delivery effect.Delivery
 		err      error
@@ -442,6 +534,7 @@ func (h *DecideHandler) validateEffectReferences(
 	ctx context.Context,
 	id identity.Identity,
 	graph events.Graph,
+	environment string,
 ) error {
 	connectSpecs, err := domain.ConnectSpecs(graph)
 	if err != nil {
@@ -460,6 +553,12 @@ func (h *DecideHandler) validateEffectReferences(
 		return fmt.Errorf("%w: %w", ErrBadRequest, err)
 	}
 	for _, spec := range aiSpecs {
+		if spec.Governed() {
+			if _, err := h.deployedRelease(ctx, id, spec.NodeID, spec.Template, environment); err != nil {
+				return err
+			}
+			continue
+		}
 		if h.agentsP == nil {
 			return fmt.Errorf("%w: ai node %q has no agent provider configured", ErrBadRequest, spec.NodeID)
 		}
@@ -493,13 +592,48 @@ func providerReferenceError(kind domain.EffectKind, reference string, err error)
 	return wrapped
 }
 
+// runRelease performs an AI node's call to the release prepareEffect resolved.
+func (h *DecideHandler) runRelease(
+	ctx context.Context,
+	id identity.Identity,
+	req domain.EffectRequest,
+	environment string,
+) (any, error) {
+	if h.governed == nil {
+		return nil, fmt.Errorf(
+			"decision-engine: ai node %q names governed agent template %q, and no governed agent provider is configured",
+			req.NodeID, req.Reference,
+		)
+	}
+	callCtx, span := h.tracer.Start(ctx, "engine.ai", trace.WithAttributes(
+		attribute.String("agent.template", req.Reference),
+		attribute.Int("agent.release", req.Version),
+		attribute.String("node.id", req.NodeID),
+	))
+	resp, err := h.governed.RunRelease(callCtx, id, domain.AgentCall{
+		Template: req.Reference, Release: req.Version, Environment: environment,
+		NodeID: req.NodeID, Instruction: req.Prompt, Input: cloneDecisionInput(req.Input),
+	})
+	span.End()
+	if err != nil {
+		return nil, fmt.Errorf(
+			"decision-engine: ai node %q (template %q release %d): %w",
+			req.NodeID, req.Reference, req.Version, err,
+		)
+	}
+	var value any
+	if err := json.Unmarshal(resp, &value); err != nil {
+		return nil, fmt.Errorf("decision-engine: ai node %q response: %w", req.NodeID, err)
+	}
+	return value, nil
+}
+
 func (h *DecideHandler) performEffect(
 	ctx context.Context,
 	id identity.Identity,
 	req domain.EffectRequest,
 	ref EntityRef,
-	requireModelApproval bool,
-	requireAgentVersion bool,
+	rules effectRules,
 	mockData map[string]any,
 ) (any, error) {
 	if value, mocked, err := mockedEffect(req, mockData); mocked || err != nil {
@@ -540,7 +674,10 @@ func (h *DecideHandler) performEffect(
 		return value, nil
 
 	case domain.EffectAI:
-		if requireAgentVersion && req.Version <= 0 {
+		if req.Governed {
+			return h.runRelease(ctx, id, req, rules.environment)
+		}
+		if rules.requireAgentVersion && req.Version <= 0 {
 			return nil, fmt.Errorf(
 				"%w: ai node %q must pin an immutable agent version outside sandbox",
 				ErrBadRequest, req.NodeID,
@@ -577,7 +714,7 @@ func (h *DecideHandler) performEffect(
 		if h.models == nil {
 			return nil, fmt.Errorf("decision-engine: predict node %q has no model provider configured", req.NodeID)
 		}
-		if requireModelApproval {
+		if rules.requireModelApproval {
 			approved, err := h.models.ApprovedForServing(ctx, id, req.Reference)
 			if err != nil {
 				return nil, fmt.Errorf("decision-engine: predict node %q (model %q): %w", req.NodeID, req.Reference, err)
@@ -744,7 +881,7 @@ func (h *DecideHandler) recordEffectRequested(
 		DecisionID: audit.decisionID, EffectID: effectID, Scope: audit.scope,
 		FlowID: audit.flowID, Version: audit.version,
 		NodeID: req.NodeID, Kind: string(req.Kind), Reference: req.Reference,
-		ProviderVersion: req.Version, Output: req.Output,
+		ProviderVersion: req.Version, Governed: req.Governed, Output: req.Output,
 		InputHash: hex.EncodeToString(inputSum[:]), Attempt: attempt,
 		Delivery: string(delivery), State: stateJSON,
 	}, fmt.Sprintf("decision.effect.request\x00%s\x00%d", effectID, attempt))
@@ -1274,11 +1411,11 @@ func (h *DecideHandler) DecideWithInvocation(
 	// immutable, explicitly-versioned agents. Preserve the caller input and the
 	// authoritative feature snapshot separately: the live and shadow interpreters
 	// each request only the dependencies their selected graph path reaches.
-	governed := env != string(domain.EnvSandbox)
-	if err := validateAgentVersions(version.Graph, governed); err != nil {
+	rules := liveRules(env)
+	if err := validateAgentVersions(version.Graph, rules.requireAgentVersion); err != nil {
 		return DecideResult{}, err
 	}
-	if err := h.validateEffectReferences(ctx, id, version.Graph); err != nil {
+	if err := h.validateEffectReferences(ctx, id, version.Graph, env); err != nil {
 		return DecideResult{}, err
 	}
 
@@ -1364,7 +1501,7 @@ func (h *DecideHandler) DecideWithInvocation(
 	}
 
 	run, err := h.executeGraph(
-		ctx, id, version.Graph, data, ref, governed, governed,
+		ctx, id, version.Graph, data, ref, rules,
 		invocationTimeout(inv.Control),
 		nil,
 		&effectAudit{
@@ -1489,7 +1626,7 @@ func (h *DecideHandler) DecideWithInvocation(
 	if run.Status != domain.StatusSuspended {
 		shadowEvent, err := h.runShadow(
 			ctx, id, fv, env, decisionID, version.Version, rawData, baseData, ref,
-			variantKind, assignment, governed, selectedPolicy, run,
+			variantKind, assignment, rules, selectedPolicy, run,
 			invocationTimeout(inv.Control), 1, nil,
 		)
 		if err != nil {
@@ -1618,9 +1755,8 @@ func (h *DecideHandler) ResumeDecision(
 		}
 	}()
 
-	governed := rec.Environment != string(domain.EnvSandbox)
 	run, err := h.resumeGraph(
-		ctx, id, graph, suspend, outcome, ref, governed, governed,
+		ctx, id, graph, suspend, outcome, ref, liveRules(rec.Environment),
 		invocationTimeout(rec.Control),
 		nil,
 		&effectAudit{
@@ -1829,7 +1965,7 @@ func validateAgentVersions(graph events.Graph, required bool) error {
 		return fmt.Errorf("%w: %w", ErrBadRequest, err)
 	}
 	for _, spec := range specs {
-		if spec.Version <= 0 {
+		if !spec.Governed() && spec.Version <= 0 {
 			return fmt.Errorf(
 				"%w: ai node %q must pin an immutable agent version outside sandbox",
 				ErrBadRequest, spec.NodeID,
@@ -1991,7 +2127,7 @@ func (h *DecideHandler) previewWithInvocation(
 	}
 
 	run, err := h.executeGraph(
-		ctx, id, version.Graph, data, ref, false, env != string(domain.EnvSandbox),
+		ctx, id, version.Graph, data, ref, previewRules(env),
 		invocationTimeout(inv.Control),
 		inv.MockData,
 		nil,
@@ -2031,7 +2167,7 @@ func (h *DecideHandler) runShadow(
 	ref EntityRef,
 	variant domain.Variant,
 	assignment *experiments.Assignment,
-	governed bool,
+	rules effectRules,
 	selectedPolicy policySelection,
 	live domain.Run,
 	timeout time.Duration,
@@ -2080,13 +2216,13 @@ func (h *DecideHandler) runShadow(
 		var err error
 		if recoveryEvidence == nil {
 			srun, err = h.executeGraph(
-				ctx, id, sv.Graph, shadowData, ref, governed, governed,
+				ctx, id, sv.Graph, shadowData, ref, rules,
 				timeout, nil, audit, nil,
 			)
 		} else {
 			srun, err = h.driveRecoveredExecution(
 				ctx, id, sv.Graph, domain.StartExecution(sv.Graph, shadowData),
-				ref, governed, audit, recoveryEvidence, false, timeout,
+				ref, rules, audit, recoveryEvidence, false, timeout,
 			)
 		}
 		var indeterminate indeterminateEffectError

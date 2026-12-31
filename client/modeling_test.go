@@ -77,7 +77,8 @@ func TestGoSDKModelingAndGovernanceSurface(t *testing.T) {
 			} else {
 				body = `{"event_id":"artifact","seq":5}`
 			}
-		case "/v1/modeling/artifacts/artifact%2F1/stage":
+		case "/v1/modeling/artifacts/artifact%2F1/stage",
+			"/v1/modeling/artifacts/artifact%2F1/model":
 			body = `{"event_id":"artifact-stage","seq":6}`
 		case "/v1/modeling/artifacts/artifact%2F1/verify":
 			body = `{"valid":true}`
@@ -146,6 +147,7 @@ func TestGoSDKModelingAndGovernanceSurface(t *testing.T) {
 	mustNoError(t, callError(sdk.ChangeArtifactStage(
 		ctx, "artifact/1", domain.ArtifactValidated, "evidence reviewed",
 	)))
+	mustNoError(t, callError(sdk.DefineModelFromArtifact(ctx, "artifact/1")))
 	if err := sdk.VerifyArtifact(ctx, "artifact/1"); err != nil {
 		t.Fatal(err)
 	}

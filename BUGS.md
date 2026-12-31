@@ -11,9 +11,7 @@ Format: `ID | severity | component | description | tranche`.
 
 ## Open
 
-Found by the 2026-12-30 code audit of `main` at `d558775`.
-
-- `F-14 | MED | agents, models, flows | Three concepts are modelled twice with different rigor: AI nodes call the ungoverned agent registry while governed releases serve only case assists; hand-authored and synchronously trained models bypass the lineage path; deployment-level percentage challengers coexist with governed experiments. | E12`
+No open code defect is known.
 
 Not code, and not closable by a PR:
 
@@ -44,6 +42,15 @@ benchmark (phase 8); connector retry and circuit breaking (phase 9);
 tenant-stream indexes and paged history (phase 10); legal hold, retention,
 consent, GLBA opt-out, reconsideration, contest, and compliance registers
 (phase 11).
+
+Closed by E12 (PR #197): **F-14** (an AI node
+outside the sandbox is answered by a governed release deployed in the decision's environment, and
+a flow version goes live there only on such nodes; a model version without lineage cannot be
+approved; a deployment carries no challenger. What already ran on the retired paths keeps serving
+and is listed for its owner by `GET /v1/legacy-dependencies`). Found and fixed with it: the
+recovery scan judged a decision's lease against the time it reached the decision instead of the
+time it read the log, so a healthy decision that finished mid-scan was claimed and abandoned; and
+`mrm` ignored a failed read of a draft's evaluation cases.
 
 Closed by E11 (PR #195, `ae43669`): **F-8** (organization,
 workspace, and membership status are checked on every authenticated request and by every

@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import ModelSections from '#lib/ModelSections.svelte';
   import { onMount } from 'svelte';
   import EmptyState from '#lib/EmptyState.svelte';
   import Skeleton from '#lib/Skeleton.svelte';
@@ -36,9 +37,9 @@
     }
   }
 
-  // Fetch the report bytes through the app's fetch (so the demo's window.fetch mock can
+  // Fetch the report bytes through the app's fetch (so the demo's fetch bridge can
   // serve them) and offer a Blob download — an <a href="/v1/..."> would be a browser
-  // navigation that escapes the mock and 404s on the static demo host.
+  // navigation that escapes the bridge and 404s on the static demo host.
   async function downloadReport(format: 'csv' | 'md'): Promise<void> {
     try {
       const blob = new Blob([await mrmReportText(key, format)], {
@@ -89,6 +90,7 @@
 </script>
 
 <section>
+  <ModelSections />
   <h1>Model risk</h1>
   <p class="lede">
     SR 11-7 / SS1/23 model inventory — every decision flow, predictive model, and agent, with its

@@ -4,6 +4,7 @@ package client_test
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -68,6 +69,16 @@ func TestGoSDKGovernedAgentPathsAndIdempotency(t *testing.T) {
 			body = "campaign,trial\n"
 		case "/v1/agent-governance/analytics":
 			body = `{"totals":{"assists":1},"groups":[],"segments":[]}`
+		case "/v1/agent-deployments/deployment/1/node-runs":
+			body = `{"totals":{"runs":2,"completed":1,"failed":1},"node_runs":[{"run_id":"run-1","node_id":"explain","status":"completed"}]}`
+		case "/v1/agents/fraud/explainer/release":
+			var terms client.AgentReleaseTerms
+			if err := json.NewDecoder(request.Body).Decode(&terms); err != nil || terms.Version != 3 {
+				t.Fatalf("release terms = %+v err=%v", terms, err)
+			}
+			body = `{"template_id":"fraud/explainer","template_registered":true,"release":1,"spec_hash":"hash","suite_id":"cases","suite_version":1,"cases":2}`
+		case "/v1/legacy-dependencies":
+			body = `{"items":[{"kind":"registry_agent","flow_id":"flow-1","environment":"staging","version":1,"node_id":"explain","agent":"fraud","keeps":"k","stops":"s","step":"t"}]}`
 		default:
 			t.Fatalf("unexpected SDK request %s %s", request.Method, request.URL.Path)
 		}
@@ -167,6 +178,20 @@ func TestGoSDKGovernedAgentPathsAndIdempotency(t *testing.T) {
 	if err != nil || report.Totals.Assists != 1 {
 		t.Fatalf("analytics = %+v err=%v", report, err)
 	}
+	served, err := sdk.ListAgentNodeRuns(ctx, "deployment/1")
+	if err != nil || served.Totals.Runs != 2 || served.Totals.Failed != 1 ||
+		len(served.NodeRuns) != 1 || served.NodeRuns[0].NodeID != "explain" {
+		t.Fatalf("node runs = %+v err=%v", served, err)
+	}
+	released, err := sdk.ReleaseAgentDraft(ctx, "fraud/explainer", client.AgentReleaseTerms{Version: 3})
+	if err != nil || released.Release != 1 || !released.TemplateRegistered || released.Cases != 2 {
+		t.Fatalf("draft released = %+v err=%v", released, err)
+	}
+	legacyItems, err := sdk.ListLegacyDependencies(ctx)
+	if err != nil || len(legacyItems) != 1 || legacyItems[0].Kind != "registry_agent" ||
+		legacyItems[0].Step != "t" {
+		t.Fatalf("legacy dependencies = %+v err=%v", legacyItems, err)
+	}
 	want := []string{
 		"GET /v1/agent-templates",
 		"GET /v1/agent-templates/template%2F1",
@@ -186,6 +211,9 @@ func TestGoSDKGovernedAgentPathsAndIdempotency(t *testing.T) {
 		"GET /v1/agent-eval-comparisons",
 		"GET /v1/agent-eval-campaigns/campaign%2F1/export",
 		"GET /v1/agent-governance/analytics",
+		"GET /v1/agent-deployments/deployment%2F1/node-runs",
+		"POST /v1/agents/fraud%2Fexplainer/release",
+		"GET /v1/legacy-dependencies",
 	}
 	if strings.Join(paths, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("paths = %q, want %q", paths, want)

@@ -43,6 +43,8 @@ type seeder struct {
 	log  *eventlog.MemoryLog
 	clk  *scriptedClock
 	prov *scriptedProvider
+	// artifacts publishes the signed model specs the registry fetches.
+	artifacts *artifactHost
 
 	keys map[string]string // actor -> API key secret
 	ids  map[string]string // seed tag (e.g. "flow:credit-decision") -> real id

@@ -24,6 +24,14 @@ across personas; only the emphasis changes. You switch persona from the account 
 the choice is local to your browser. Persona is orthogonal to light/dark theme and to
 your role — your role still gates what you can actually do (see [Roles](#roles-and-gating)).
 
+The header groups a persona's destinations by job: **Build** (flows, components, policies, data,
+providers, agents, solution packs), **Operate** (decisions, cases, pre-approvals, population jobs,
+deliveries), **Models**, **Measure** (experiments, observability), **Govern** (compliance, fair
+lending, retired paths, audit), and **Admin** (API keys, tenancy). A job with several destinations
+opens a menu; a job with one is a link. **Models** is one entry with three sections — Registry
+(`/models`), Modeling (`/modeling`), and Model risk (`/mrm`, admins only). Every persona reaches the
+page its work happens on in at most two steps from the header.
+
 ---
 
 ## Core journeys
@@ -119,9 +127,9 @@ Spans: **Flow builder** test panel or the decision API → **Decisions** (`/deci
    (`completed`/`failed`, or `suspended` while a manual-review node waits on a human),
    an output payload, reason codes, and — if a policy is bound
    to the flow — a **disposition** (`approve`, `decline`, or `refer`).
-   Outside sandbox, the deployed graph must pin every AI node to a positive,
-   immutable agent version, and the engine uses only the policy version a separate
-   checker approved. A suspended decision records its exact policy selection and reuses it after human review
+   Outside sandbox, every AI node of the deployed graph names a governed agent
+   template and is answered by the reviewed release deployed in that environment,
+   and the engine uses only the policy version a separate checker approved. A suspended decision records its exact policy selection and reuses it after human review
    rather than re-reading whatever is current at resume time.
 2. On Decisions, filter by flow, environment, status, business/correlation
    reference, entity, scalar metadata, or free-text decision id to find the run.
@@ -272,13 +280,15 @@ Spans: a flow's manual-review node → **Case queue** (`/cases`) → **Case**
    attempts with explicit retry/dead-letter history. Analytics and audit export report
    workload/capacity, first action, resolution, ageing, routing, SLA, and QA evidence.
 
-### Configure an AI agent, review its runs, escalate to a case
+### Draft an AI agent, review its runs, and release it
 
-Spans: **Agent Manager** (`/agents`) → **Agent** (`/agents/[name]`) → **Case queue**.
+Spans: **Agent Manager** (`/agents`) → **Agent** (`/agents/[name]`) → **Agent release**
+(`/agents/governance/[templateId]`) → **Case queue**.
 
-This is the low-level registry and direct-run path used for development, interactive
-testing, and flow AI-node dependencies. Production specialist-agent and reviewer-assist
-operations use the governed release journey below.
+This is where an agent is drafted and tried. Nothing reviews a draft, so a flow whose AI
+node names one serves the sandbox only. Everything outside the sandbox — a flow's AI node
+in staging or production, a case assist — runs a governed release (the journey below), and
+step 4 is how a draft becomes one.
 
 1. On Agent Manager, define an agent: a prompt/system, a model, optional tools, and an
    optional structured-output schema. Outcome: an immutable new version with run/cost
@@ -291,13 +301,19 @@ operations use the governed release journey below.
    Cancel requests and explicit retry (with acknowledgement after dead-letter)
    are available in place. Request/response and token streaming remain available
    for interactive use. Every terminal output is recorded in history and token/cost rollups.
-3. Review the **run history** and the offline **eval** pass-rate (the agent scored
-   against a set of eval cases). Outcome: a view of how the agent behaves and where it
-   regresses across versions.
-4. **Escalate** a run to a case for human review. Outcome: a case opens in the queue
+3. Review the **run history**, and keep **draft cases** beside the agent (a prompt and
+   an expectation each). Running them is a check while drafting that records nothing.
+   Outcome: a view of how the draft behaves and where it regresses across versions.
+4. **Release** a version. The release carries that version's instructions, provider,
+   model, output contract, and tool names; you state what a draft does not have: the
+   input contract, the data purposes, an approval mode for each tool, the budget with
+   its reviewed prices, and how the cases are judged. Outcome: a governed template of
+   the agent's name with a draft release that pins the version it came from, and the
+   draft's cases published as an evaluation suite graded by the same grader. The
+   release still needs a campaign, an independent review, and a deployment.
+5. **Escalate** a run to a case for human review. Outcome: a case opens in the queue
    (`agent_review` type) referencing the originating run, and is worked exactly like a
-   manual-review case. (Agents also run inside a flow via an **AI** node, where their
-   output feeds downstream nodes.)
+   manual-review case.
 
 ### Govern, evaluate, and operate a specialist agent
 
@@ -318,28 +334,38 @@ Spans: **Governed agents** (`/agents/governance`) → **Agent release**
 3. Assign and request review. A different approver follows the notification, inspects
    the exact release and evaluation material, and approves or rejects it with a reason.
    Deploy that approved release to one environment immediately or on a schedule; an
-   environment has one active binding for the template. Pause, roll back, retire, and
-   explicit resume preserve the exact lineage and approval constraints.
-4. In a governed case, request or receive a policy-triggered summary, evidence
+   environment has one active binding for the template, and a release is deployed to
+   each environment it serves. Pause, roll back, retire, and explicit resume preserve
+   the exact lineage and approval constraints.
+4. In a flow, an **AI** node names the template. A decision that reaches it is answered
+   by the release deployed in the decision's environment, under that release's
+   instructions, contracts, and budget; the decision's effect evidence names the release.
+   A flow version goes live in staging or production only when every AI node names a
+   template with a release active there. The template page shows, per environment, the
+   decision calls a deployment served, their failures, and their cost at the reviewed
+   prices; those calls count toward the same circuit breaker and period budget as
+   assists. A release that needs a human gate, citations, a remote agent, or a
+   human-approved tool cannot answer a decision in flight and is refused for nodes.
+5. In a governed case, request or receive a policy-triggered summary, evidence
    extraction, prioritisation, next-best action, or draft disposition. The durable
    worker pins the case evidence snapshot and exact release. Every supported claim
    cites evidence visible to the reviewer; stale citations and unsupported claims are
    called out. Human-before-call tools enter an approval queue and continue through the
    same claimed worker path after an authorized decision.
-5. Accept, edit, reject, retry, or escalate the suggestion. The system records the
+6. Accept, edit, reject, retry, or escalate the suggestion. The system records the
    observed evidence head, suggestion/final proofs, value-free differences, time saved,
    reviewer action, later independent QA, and validated outcome. Accepting an assist
    never resolves the case: the accountable reviewer separately performs the governed
    disposition or status command. Provider failure, malformed output, cancellation, or
    dead letter is visible and retryable but never owns queue entry, SLA, or case
    resolution.
-6. Operators follow quality, adoption, edit/reject, QA, outcome, latency, token, and
+7. Operators follow quality, adoption, edit/reject, QA, outcome, latency, token, and
    cost evidence back to the exact release, trial, assist, run, case, and segment.
    A threshold breach latches one critical safety incident across replicas, blocks new
    admission, and pauses the binding. Resolving the incident starts a fresh evidence
    window; a separately authorized explicit resume is still required. There is no
    silent provider/model fallback.
-7. Subject erasure crypto-shreds generated suggestions and reviewer-edited content.
+8. Subject erasure crypto-shreds generated suggestions and reviewer-edited content.
    Immutable hashes, citation identities, stale state, value-free differences,
    reviewer actions, and the final case disposition remain as accountability evidence;
    a missing operational decryption key is an error, not an invented erasure.
@@ -350,33 +376,44 @@ Spans: **Models** (`/models`), referenced from a flow's **predict** node.
 
 1. Define a model from a spec—or train a logistic model from a labelled dataset.
    Supported kinds: **logistic**, **GBM**, **expression**, or an **external**
-   endpoint. Outcome: a versioned model hosted as data.
-2. Request approval. A different actor with the **approver** role follows the shared
+   endpoint. Outcome: a versioned model hosted as data that serves the **sandbox
+   only**. Nothing records where such a model came from, so the Models page shows it
+   as *sandbox only* and offers no approval.
+2. Give the model lineage. Either train it with a governed training job on
+   **Modeling**, or have the build pipeline publish its spec as a signed artifact in
+   the `intraktible-model-spec` format: register the artifact, then choose **Define
+   model from spec** on its card. The platform fetches the bytes, checks them against
+   the registered hash, and reads the spec from them; the artifact becomes the
+   version's recorded source.
+3. Request approval. A different actor with the **approver** role follows the shared
    notification to the exact Governance panel and records independent validation for
    the current version: the holdout dataset, named metrics, pass/fail, and substantive
    notes. Authentication supplies the validator identity; the model owner cannot
    validate their own work. Approval is disabled and the backend refuses it until the
    latest independent record passes, then the checker records an approve/reject
-   reason. A changed definition needs fresh validation and approval; unapproved models
-   are refused outside sandbox.
-3. Expand the model's **Drift** readout on the Models page and **capture a baseline**.
+   reason. For a model with lineage the validation names its artifact, which must be
+   at the validated stage first and at the production stage before the approval. A
+   changed definition needs fresh validation and approval; unapproved models are
+   refused outside sandbox. A version approved before lineage was required keeps
+   serving until it is redefined.
+4. Expand the model's **Drift** readout on the Models page and **capture a baseline**.
    Outcome: the current score distribution is recorded as the reference for drift.
-4. Set a drift monitor: alert when **PSI** (Population Stability Index) exceeds a
+5. Set a drift monitor: alert when **PSI** (Population Stability Index) exceeds a
    threshold. Outcome: the model's drift status shows the current PSI versus the
    baseline and whether the monitor is firing; the drift state surfaces on the model
    list and in the model-risk inventory.
-5. Record the realized business fact on the completed decision or its experiment:
+6. Record the realized business fact on the completed decision or its experiment:
    choose an outcome key, binary or continuous value, event time, source-system
    record, and label version. A later correction supersedes the prior value without
    erasing its history. The backend derives the flow/version/environment, experiment
    arm, and Predict-node/model lineage from immutable execution evidence; callers do
    not author those facts.
-6. On Models, select that outcome key as **Performance evidence** (and the Predict node
+7. On Models, select that outcome key as **Performance evidence** (and the Predict node
    only when the flow invokes the same model more than once). Outcome: current,
    corrected binary outcomes produce calibration, accuracy, Brier score, and realized
    AUC for the exact model-version and experiment cohort. The model-specific actuals
    endpoint remains compatibility-only.
-7. When model logic is redefined, recapture its drift baseline and collect new
+8. When model logic is redefined, recapture its drift baseline and collect new
    current-version outcomes. Outcome: prediction, baseline, and performance evidence
    restart as one homogeneous version cohort instead of blending unlike models.
 
@@ -541,7 +578,8 @@ Spans: **Entity** (`/data/[type]/[id]`) → **Compliance** (`/compliance`).
 
 ### Govern the model data-science lifecycle
 
-Spans: **Modeling cockpit** (`/modeling`) → **Models** (`/models`) → **MRM** (`/mrm`).
+Spans: **Modeling cockpit** (`/modeling`) → **Models** (`/models`) → **MRM** (`/mrm`) — the three
+sections of the **Models** entry.
 
 1. A data owner defines an immutable **entity/event schema version** (fields,
    nullability, identifiers, relationships, classifications, lawful purposes,
@@ -624,9 +662,9 @@ Spans: **Flow builder** (`/engine/[flowId]`), Deploy & versions tab.
    Outcome: champion decisions in that environment also run through the shadow
    version from the same caller input and authoritative entity-feature snapshot. (A
    served experiment arm already has its own observed outcome evidence.) The
-   candidate resolves its own connectors, pinned agents, and models, so these calls can
-   send data or incur cost; consent, sharing, egress, model-approval, and immutable
-   agent-version gates still apply. The shadow's result is recorded and never served
+   candidate resolves its own connectors, agent releases, and models, so these calls can
+   send data or incur cost; consent, sharing, egress, model-approval, and governed-agent
+   gates still apply. The shadow's result is recorded and never served
    to the caller. (A decision suspended for human review has no verdict yet, so nothing
    is compared.)
    The current champion cannot be selected as its own shadow; if a later deployment
@@ -677,8 +715,9 @@ Spans: **Compliance** (`/compliance`) → **Entity**
 Spans: **Model risk** (`/mrm`), **Observability** (`/observability`),
 **Compliance** (`/compliance`), **Audit log** (`/audit`), **API keys** (`/keys`).
 The MRM, compliance governance controls, audit, and API-keys pages are **admin
-only** — they are hidden from a non-admin's navigation and home, and the pages gate
-on the server as well.
+only** — they are hidden from a non-admin's navigation and home (Model risk is a
+section of Models that only an admin is offered), and the pages gate on the server
+as well.
 
 - **Model risk (MRM).** The SR 11-7 / SS1/23 model inventory in one register: every
   flow, predictive model, and agent, each with its validation coverage (assertions for
@@ -701,6 +740,29 @@ on the server as well.
   a key for a member of the workspace, scoped to an environment (sandbox, staging,
   production, or any) and a role no higher than the membership's; rotate it with a grace
   window, or revoke it. _Admin only._
+
+### Move off a retired path
+
+Spans: **Retired paths** (`/legacy`, under Govern) → **Experiments**, an **Agent**, or **Modeling**.
+
+Three older ways of doing things were replaced by governed ones: a percentage split on a
+deployment (by an experiment), an AI node running a registry draft outside the sandbox (by a
+governed release), and a model defined by hand (by one with lineage). Nothing that already ran on
+them stops, and recorded decisions replay unchanged; the stricter rule applies the next time the
+flow is deployed or the model approved.
+
+1. Open **Retired paths**. Entries are grouped by path; each names its flow or model, where it
+   serves, and its owner (who published the version or defined the model).
+2. Read **Keeps working**, **Will be refused**, and **What to do** on your entries.
+3. Follow the link beside the step: **Experiments** to replace a split with an experiment whose
+   arms are the two versions; the **agent** page to release the draft and deploy the release to
+   the environment, then name the template in the node and publish; **Modeling** to train the
+   model in a governed job or register its signed artifact.
+4. Return and click **Reload**. An entry leaves the list when its step is taken — for a flow, when
+   the environment is next deployed.
+
+The same list is `GET /v1/legacy-dependencies`, `ListLegacyDependencies` in the Go SDK,
+`listLegacyDependencies` in the TypeScript SDK, and `intraktible legacy` on the command line.
 
 ### Administer tenants (organizations, workspaces, memberships, quotas)
 

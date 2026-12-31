@@ -601,18 +601,31 @@ func (s *seeder) contextConfigActions(cfg *timeCursor) []action {
 			s.call(actorPriya, http.MethodPost, "/v1/context/features", body, nil)
 		}})
 	}
-	for _, m := range modelSpecs() {
+	for build, m := range modelSpecs() {
 		acts = append(acts, action{at: cfg.step(2 * time.Minute), name: "model " + m.name, run: func() {
-			// Define the model, have a different actor record independent validation,
-			// then run it through four-eyes approval. An unvalidated or unapproved
-			// model is refused outside the sandbox.
-			s.call(m.owner, http.MethodPost, "/v1/models", map[string]any{"name": m.name, "spec": m.spec}, nil)
+			// A model posted by hand serves the sandbox only, so each of these
+			// reaches the registry the way the risk team ships them: the build
+			// pipeline signs the spec, the owner registers that artifact, and the
+			// platform reads the model out of the bytes it fetched and checked.
+			// A different actor then promotes the artifact, records independent
+			// validation, and approves the version.
+			artifactID, registration := s.artifacts.publish(m, 4100+build, s.clk.Now())
+			artifact := "/v1/modeling/artifacts/" + artifactID
+			s.call(m.owner, http.MethodPost, "/v1/modeling/artifacts", registration, nil)
+			s.call(m.owner, http.MethodPost, artifact+"/model", nil, nil)
 			reviewer := modelApprover(m.owner)
+			s.call(reviewer, http.MethodPost, artifact+"/stage", map[string]any{
+				"stage": "validated", "reason": "Publisher signature, provenance, and fetched bytes reviewed.",
+			}, nil)
 			s.call(reviewer, http.MethodPost, "/v1/models/"+m.name+"/validation", map[string]any{
-				"dataset": "backtest_2026Q1",
-				"metrics": map[string]any{"auc": 0.81, "ks": 0.42},
-				"notes":   "Independent Q1 hold-out review; calibration within tolerance.",
-				"passed":  true,
+				"dataset":     "backtest_2026Q1",
+				"metrics":     map[string]any{"auc": 0.81, "ks": 0.42},
+				"notes":       "Independent Q1 hold-out review; calibration within tolerance.",
+				"passed":      true,
+				"artifact_id": artifactID,
+			}, nil)
+			s.call(reviewer, http.MethodPost, artifact+"/stage", map[string]any{
+				"stage": "production", "reason": "Artifact supply-chain gate passed for production use.",
 			}, nil)
 			var req struct {
 				RequestID string `json:"request_id"`

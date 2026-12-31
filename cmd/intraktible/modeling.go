@@ -37,7 +37,7 @@ func modelingCmd(args []string) error {
 			"modeling: command required (schemas|define-schema|request-schema-approval|" +
 				"decide-schema|retire-schema|quality|acknowledge-quality|resolve-quality|health|features|datasets|" +
 				"define-dataset|snapshots|snapshot|rows|export-snapshot|jobs|pause-job|resume-job|retry-job|cancel-job|train|" +
-				"evaluations|evaluate|artifacts|register-artifact|stage-artifact|verify-artifact|backfills|backfill|" +
+				"evaluations|evaluate|artifacts|register-artifact|stage-artifact|verify-artifact|define-model|backfills|backfill|" +
 				"materializations|models|validate-model|request-model-approval|" +
 				"decide-model|retire-model|lineage|compare)",
 		)
@@ -124,6 +124,8 @@ func modelingCmd(args []string) error {
 		return modelingStageArtifact(args[1:])
 	case "verify-artifact":
 		return modelingVerifyArtifact(args[1:])
+	case "define-model":
+		return modelingDefineModel(args[1:])
 	case "backfills", "backfill":
 		return modelingFromFile(
 			"modeling backfill", "backfill request JSON file", args[1:],
@@ -615,6 +617,23 @@ func modelingVerifyArtifact(args []string) error {
 		return err
 	}
 	return printJSON(map[string]bool{"valid": true})
+}
+
+func modelingDefineModel(args []string) error {
+	fs := flag.NewFlagSet("modeling define-model", flag.ContinueOnError)
+	connection := bindModelingConnection(fs)
+	artifactID := fs.String("artifact", "", "id of a registered intraktible-model-spec artifact")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *artifactID == "" {
+		return errors.New("modeling define-model: --artifact is required")
+	}
+	result, err := connection.client().DefineModelFromArtifact(context.Background(), *artifactID)
+	if err != nil {
+		return err
+	}
+	return printJSON(result)
 }
 
 func modelingMaterializations(args []string) error {

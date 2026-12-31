@@ -34,10 +34,11 @@ import (
 // consistent read model, so a mutex serializes the read-modify-append per
 // instance — correct and sufficient for the monolith.
 type Handler struct {
-	log   eventlog.Log
-	mu    sync.Mutex
-	now   func() time.Time
-	newID func() string
+	log           eventlog.Log
+	mu            sync.Mutex
+	now           func() time.Time
+	newID         func() string
+	agentReleases AgentReleases
 }
 
 // NewHandler builds a Handler using the system clock and a random id source.
@@ -309,8 +310,13 @@ func (h *Handler) ImportFlow(ctx context.Context, id identity.Identity, cmd doma
 	}
 }
 
-// Deploy makes a version (and optional challenger) live in an environment. It
-// fails loudly if the flow or a referenced version does not exist.
+// ErrChallengerRetired refuses a new deployment-level traffic split. A deployment
+// that already carries one keeps serving and replaying until the environment is
+// next deployed.
+var ErrChallengerRetired = errors.New("decision-engine: a deployment no longer splits traffic")
+
+// Deploy makes a version live in an environment. It fails loudly if the flow or
+// the version does not exist.
 func (h *Handler) Deploy(ctx context.Context, id identity.Identity, cmd domain.DeployVersion) (eventlog.Envelope, error) {
 	if err := id.Valid(); err != nil {
 		return eventlog.Envelope{}, err
@@ -337,15 +343,13 @@ func (h *Handler) Deploy(ctx context.Context, id identity.Identity, cmd domain.D
 	if cmd.Version > agg.latest {
 		return eventlog.Envelope{}, fmt.Errorf("decision-engine: version %d not published (latest is %d)", cmd.Version, agg.latest)
 	}
-	if cmd.ChallengerVersion > agg.latest {
-		return eventlog.Envelope{}, fmt.Errorf("decision-engine: challenger version %d not published (latest is %d)", cmd.ChallengerVersion, agg.latest)
+	if err := h.RequireGovernedAgents(ctx, id, cmd.FlowID, cmd.Version, cmd.Environment); err != nil {
+		return eventlog.Envelope{}, err
 	}
 	payload, err := json.Marshal(events.FlowVersionDeployed{
-		FlowID:            cmd.FlowID,
-		Environment:       cmd.Environment,
-		Version:           cmd.Version,
-		ChallengerVersion: cmd.ChallengerVersion,
-		ChallengerPct:     cmd.ChallengerPct,
+		FlowID:      cmd.FlowID,
+		Environment: cmd.Environment,
+		Version:     cmd.Version,
 	})
 	if err != nil {
 		return eventlog.Envelope{}, fmt.Errorf("decision-engine: marshal deployed: %w", err)
@@ -384,9 +388,6 @@ func (h *Handler) requestDeployment(ctx context.Context, id identity.Identity, c
 		if until != nil && !until.After(*at) {
 			return "", eventlog.Envelope{}, fmt.Errorf("decision-engine: until must be after at")
 		}
-		if cmd.ChallengerVersion != 0 || cmd.ChallengerPct != 0 {
-			return "", eventlog.Envelope{}, fmt.Errorf("decision-engine: scheduled deployments do not support a challenger")
-		}
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -398,14 +399,16 @@ func (h *Handler) requestDeployment(ctx context.Context, id identity.Identity, c
 	if !ok {
 		return "", eventlog.Envelope{}, fmt.Errorf("decision-engine: unknown flow %q", cmd.FlowID)
 	}
-	if cmd.Version > agg.latest || cmd.ChallengerVersion > agg.latest {
+	if cmd.Version > agg.latest {
 		return "", eventlog.Envelope{}, fmt.Errorf("decision-engine: version not published (latest is %d)", agg.latest)
+	}
+	if err := h.RequireGovernedAgents(ctx, id, cmd.FlowID, cmd.Version, cmd.Environment); err != nil {
+		return "", eventlog.Envelope{}, err
 	}
 	reqID := h.newID()
 	payload, err := json.Marshal(events.DeploymentRequested{
 		RequestID: reqID, FlowID: cmd.FlowID, Environment: cmd.Environment,
-		Version: cmd.Version, ChallengerVersion: cmd.ChallengerVersion, ChallengerPct: cmd.ChallengerPct,
-		At: at, Until: until,
+		Version: cmd.Version, At: at, Until: until,
 	})
 	if err != nil {
 		return "", eventlog.Envelope{}, fmt.Errorf("decision-engine: marshal requested: %w", err)
@@ -447,14 +450,24 @@ func (h *Handler) ApproveDeployment(ctx context.Context, id identity.Identity, f
 		if req.superseded {
 			return eventlog.Envelope{}, fmt.Errorf("decision-engine: deployment request %q is stale — %s has been deployed since it was raised; reject it and request again", reqID, req.env)
 		}
+		// A request raised while a deployment could still split traffic is not
+		// approved into a new split.
+		if req.challengerVersion != 0 {
+			return eventlog.Envelope{}, fmt.Errorf("%w: deployment request %q sends %d%% of traffic to version %d; reject it, request version %d alone, and compare the two in an experiment",
+				ErrChallengerRetired, reqID, req.challengerPct, req.challengerVersion, req.version)
+		}
+		// The agents a version runs are checked as it goes live, not only when
+		// the request was raised: a release can be paused in between.
+		if err := h.RequireGovernedAgents(ctx, id, flowID, req.version, req.env); err != nil {
+			return eventlog.Envelope{}, err
+		}
 		var scheduleID string
 		if req.at != nil {
 			scheduleID = h.newID()
 		}
 		payload, err := json.Marshal(events.DeploymentApproved{
 			RequestID: reqID, FlowID: flowID, Environment: req.env,
-			Version: req.version, ChallengerVersion: req.challengerVersion, ChallengerPct: req.challengerPct,
-			Reason: reason, ScheduleID: scheduleID, At: req.at, Until: req.until,
+			Version: req.version, Reason: reason, ScheduleID: scheduleID, At: req.at, Until: req.until,
 		})
 		if err != nil {
 			return eventlog.Envelope{}, fmt.Errorf("decision-engine: marshal approved: %w", err)
@@ -644,6 +657,9 @@ func (h *Handler) ScheduleDeploy(ctx context.Context, id identity.Identity, flow
 	}
 	if version > agg.latest {
 		return "", eventlog.Envelope{}, fmt.Errorf("%w: version %d not published (latest is %d)", ErrBadRequest, version, agg.latest)
+	}
+	if err := h.RequireGovernedAgents(ctx, id, flowID, version, env); err != nil {
+		return "", eventlog.Envelope{}, fmt.Errorf("%w: %w", ErrBadRequest, err)
 	}
 	scheduleID := h.newID()
 	payload, err := json.Marshal(events.DeployScheduled{
@@ -1017,6 +1033,10 @@ func (h *Handler) SetShadow(ctx context.Context, id identity.Identity, cmd domai
 				cmd.Version, cmd.Environment,
 			)
 		}
+		// A shadow version runs its own effects on live traffic.
+		if err := h.RequireGovernedAgents(ctx, id, cmd.FlowID, cmd.Version, cmd.Environment); err != nil {
+			return eventlog.Envelope{}, err
+		}
 	}
 	payload, err := json.Marshal(events.ShadowSet{FlowID: cmd.FlowID, Environment: cmd.Environment, Version: cmd.Version})
 	if err != nil {
@@ -1127,7 +1147,34 @@ func (h *Handler) foldRequest(ctx context.Context, id identity.Identity, flowID,
 // its spec (kind + kind-specific shape). The spec is stored opaquely on the models
 // stream; the registry projector materializes it for the Predict node to resolve.
 func (h *Handler) DefineModel(ctx context.Context, id identity.Identity, name string, spec json.RawMessage) (eventlog.Envelope, error) {
-	return h.defineModel(ctx, id, name, spec, nil, nil, "")
+	return h.defineModel(ctx, id, name, spec, nil, nil, nil, "")
+}
+
+// ErrModelWithoutLineage refuses to put a model on the path to production when
+// nothing records where it came from. Such a model serves the sandbox only.
+var ErrModelWithoutLineage = errors.New("decision-engine: the model has no lineage")
+
+// DefineModelFromArtifact registers the model whose spec the platform read from
+// a registered external artifact, naming that artifact as its source. An
+// artifact defines one version of one model.
+func (h *Handler) DefineModelFromArtifact(
+	ctx context.Context,
+	id identity.Identity,
+	name string,
+	spec json.RawMessage,
+	source events.ArtifactSource,
+) (eventlog.Envelope, error) {
+	if strings.TrimSpace(source.ArtifactID) == "" ||
+		len(source.ArtifactHash) != 64 ||
+		strings.TrimSpace(source.Publisher) == "" ||
+		strings.TrimSpace(source.StorageRef) == "" ||
+		source.CheckedAt.IsZero() {
+		return eventlog.Envelope{}, errors.New("decision-engine: model artifact source is incomplete")
+	}
+	return h.defineModel(
+		ctx, id, name, spec, nil, nil, &source,
+		"model.artifact\x00"+id.Org+"\x00"+id.Workspace+"\x00"+source.ArtifactID,
+	)
 }
 
 // DefineModelWithLineage registers a trained model and its signed artifact
@@ -1161,7 +1208,7 @@ func (h *Handler) DefineModelWithLineage(
 		return eventlog.Envelope{}, errors.New("decision-engine: training publication is incomplete")
 	}
 	return h.defineModel(
-		ctx, id, name, spec, &lineage, &training,
+		ctx, id, name, spec, &lineage, &training, nil,
 		"modeling.job.final\x00"+id.Org+"\x00"+id.Workspace+"\x00"+lineage.TrainingJobID,
 	)
 }
@@ -1173,6 +1220,7 @@ func (h *Handler) defineModel(
 	spec json.RawMessage,
 	lineage *events.ModelLineage,
 	training *events.TrainingPublication,
+	source *events.ArtifactSource,
 	unique string,
 ) (eventlog.Envelope, error) {
 	if err := id.Valid(); err != nil {
@@ -1189,7 +1237,7 @@ func (h *Handler) defineModel(
 		return eventlog.Envelope{}, err
 	}
 	payload, err := json.Marshal(events.ModelDefined{
-		Name: name, Spec: spec, Lineage: lineage, Training: training,
+		Name: name, Spec: spec, Lineage: lineage, Training: training, Source: source,
 	})
 	if err != nil {
 		return eventlog.Envelope{}, fmt.Errorf("decision-engine: marshal model: %w", err)
@@ -1241,10 +1289,25 @@ type modelGov struct {
 	latestValidationPassed bool
 	exists                 bool
 	trained                bool
-	artifactID             string
-	snapshotID             string
-	evaluationHash         string
-	retiredVersion         int
+	// sourced is set when the version's spec was read from a registered external
+	// artifact. A version that is neither trained nor sourced has no lineage.
+	sourced        bool
+	artifactID     string
+	snapshotID     string
+	evaluationHash string
+	retiredVersion int
+}
+
+// requireLineage refuses a version that nothing traces to a governed training
+// job or a registered artifact.
+func (g modelGov) requireLineage(name string) error {
+	if g.trained || g.sourced {
+		return nil
+	}
+	return fmt.Errorf(
+		"%w: model %q version %d was defined by hand and serves the sandbox only; train it with a governed training job, or publish its spec as a signed artifact and define the model from that",
+		ErrModelWithoutLineage, name, g.version,
+	)
 }
 
 // foldModelGov folds the models stream for one model into its governance state. Like
@@ -1275,11 +1338,16 @@ func (h *Handler) foldModelGov(ctx context.Context, id identity.Identity, name s
 			g.pendingID, g.pendingVersion, g.pendingBy = "", 0, ""
 			g.validationRecorded, g.latestValidationBy, g.latestValidationPassed = false, "", false
 			g.trained, g.artifactID, g.snapshotID, g.evaluationHash = false, "", "", ""
+			g.sourced = false
 			g.retiredVersion = 0
 			if p.Lineage != nil && p.Training != nil {
 				g.trained = true
 				g.artifactID, g.snapshotID = p.Lineage.ArtifactID, p.Lineage.SnapshotID
 				g.evaluationHash = p.Training.EvaluationHash
+			}
+			if p.Source != nil {
+				g.sourced = true
+				g.artifactID = p.Source.ArtifactID
 			}
 		case events.TypeModelApprovalRequested:
 			var p events.ModelApprovalRequested
@@ -1381,6 +1449,9 @@ func (h *Handler) RequestModelApproval(ctx context.Context, id identity.Identity
 	if g.pendingID != "" {
 		return "", eventlog.Envelope{}, fmt.Errorf("decision-engine: model %q already has a pending approval request", name)
 	}
+	if err := g.requireLineage(name); err != nil {
+		return "", eventlog.Envelope{}, err
+	}
 	reqID := h.newID()
 	payload, err := json.Marshal(events.ModelApprovalRequested{RequestID: reqID, Name: name, Version: g.version})
 	if err != nil {
@@ -1473,12 +1544,14 @@ func (h *Handler) decideModelApproval(ctx context.Context, id identity.Identity,
 			if !g.latestValidationPassed {
 				return eventlog.Envelope{}, fmt.Errorf("decision-engine: latest independent validation by %q failed for model %q version %d", g.latestValidationBy, name, g.version)
 			}
-			if g.trained {
-				if err := h.requireTrainedArtifactStage(
-					ctx, id, g.artifactID, modelingdomain.ArtifactProduction,
-				); err != nil {
-					return eventlog.Envelope{}, err
-				}
+			// A request raised before lineage was required is not approved now.
+			if err := g.requireLineage(name); err != nil {
+				return eventlog.Envelope{}, err
+			}
+			if err := h.requireArtifactStage(
+				ctx, id, g.artifactID, modelingdomain.ArtifactProduction,
+			); err != nil {
+				return eventlog.Envelope{}, err
 			}
 		}
 		typ := events.TypeModelApprovalApproved
@@ -1548,8 +1621,8 @@ func (h *Handler) RecordModelValidation(ctx context.Context, id identity.Identit
 	if rec.Notes == "" {
 		return eventlog.Envelope{}, fmt.Errorf("decision-engine: model validation notes are required")
 	}
-	if g.trained {
-		if err := h.requireTrainedArtifactStage(
+	if g.trained || g.sourced {
+		if err := h.requireArtifactStage(
 			ctx, id, g.artifactID, modelingdomain.ArtifactValidated,
 		); err != nil {
 			return eventlog.Envelope{}, err
@@ -1560,6 +1633,8 @@ func (h *Handler) RecordModelValidation(ctx context.Context, id identity.Identit
 				rec.ArtifactID, g.artifactID,
 			)
 		}
+	}
+	if g.trained {
 		if rec.SnapshotID != g.snapshotID {
 			return eventlog.Envelope{}, fmt.Errorf(
 				"decision-engine: validation snapshot_id %q does not match current snapshot %q",

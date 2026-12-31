@@ -140,6 +140,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 		{Method: "POST", Pattern: "/v1/agent-deployments/{deployment_id}/pause", Handler: s.pauseDeployment},
 		{Method: "POST", Pattern: "/v1/agent-deployments/{deployment_id}/resume", Handler: s.resumeDeployment},
 		{Method: "POST", Pattern: "/v1/agent-deployments/{deployment_id}/rollback", Handler: s.rollbackDeployment},
+		{Method: "GET", Pattern: "/v1/agent-deployments/{deployment_id}/node-runs", Handler: s.listNodeRuns},
 		{Method: "POST", Pattern: "/v1/cases/{case_id}/agent-assists", Handler: s.requestAssist},
 		{Method: "GET", Pattern: "/v1/cases/{case_id}/agent-assists", Handler: s.listCaseAssists},
 		{Method: "GET", Pattern: "/v1/agent-assists/{assist_id}", Handler: s.getAssist},

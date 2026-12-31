@@ -13,15 +13,16 @@ Each entry carries the evidence needed to act on it cold; the one-line register 
 ## Queue
 
 The defects below were read from `main` at `d558775` on 2026-12-30; E9 (PR #193, `8ed0804`), E10
-(PR #194, `b2aa8bf`), and E11 (PR #195, `ae43669`) have since closed their share. The build-or-cut
-choices were delegated by the owner and are recorded as decided in PLAN §8b.9a — do not reopen
-them.
+(PR #194, `b2aa8bf`), and E11 (PR #195, `ae43669`) have since closed their share, and E12 (PR #197)
+closes the rest. The build-or-cut choices were delegated by the owner and are recorded as decided
+in PLAN §8b.9a — do not reopen them.
 
-**In flight:** PR #196 (branch `toolchain-oxlint-typescript-7`, cut from `ae43669`): the web lint
-moves from ESLint to oxlint and TypeScript goes to 7. Watch its CI; the owner merges.
+**In flight:** PR #197 (branch `e12-one-of-each`, rebased onto `918748c`): E12, the last corrective
+tranche. Watch its CI; the owner merges.
 
-**When #196 merges:** add its line to `WHAT_WE_DID.md`, `git fetch`, and cut the E12 branch from
-`origin/main`.
+**When #197 merges:** add its line to `WHAT_WE_DID.md`, delete the E12 section below, mark E12
+delivered in PLAN §8b.9a and BUGS with the merge commit, and `git fetch`. The corrective program is
+then complete; the next work is chosen from PLAN §8b.10 and §9 with the owner.
 
 ### Carried over
 
@@ -34,13 +35,79 @@ moves from ESLint to oxlint and TypeScript goes to 7. Watch its CI; the owner me
 
 ### E12 — one of each
 
-22. **[F-14] Concepts modelled twice.** Flow AI nodes call the original agent registry
-    (`decision-engine/domain/nodeconfig.go:86`) while release review, campaigns, circuits, and
-    budgets live in `agent-manager/governance`. Four ways create a servable model
-    (`POST /v1/models`, `POST /v1/models/train`, modeling training jobs, external artifacts); only
-    the last two carry lineage. The deployment-level challenger
-    (`decision-engine/command/decide.go:2646`) coexists with governed experiments. The UI has 21
-    flat navigation entries.
+PR #197, branch `e12-one-of-each`. Spec and exit evidence: PLAN §8b.9a E12. All six parts are built; delete this section
+and add the `WHAT_WE_DID.md` line when the PR merges.
+
+1. **Traffic splitting — done on the branch.** `domain.DeployVersion` and the deploy HTTP body
+   carry no challenger (a body that sends one is a 400); `ApproveDeployment` refuses a pending
+   request that has one (`command.ErrChallengerRetired`); a split already in the log keeps routing
+   until its environment is next deployed and the flow page says so (`web/src/lib/deployments.ts`).
+   The seed's three splits are governed experiments. Evidence:
+   `TestALegacySplitServesUntilTheNextDeploymentAndIsNeverApprovedAgain`
+   (`decision-engine/deploy_test.go`), `TestDecisionsVariantFilterSeparatesArms`. Tests plant
+   pre-change history with `flowtest.LegacySplit` and `testutil.API.Append`.
+2. **Model intake — done on the branch.** `RequestModelApproval` and `decideModelApproval`
+   (`decision-engine/command/command.go`) refuse a version with no lineage
+   (`command.ErrModelWithoutLineage`): one posted to `POST /v1/models` or fitted by
+   `POST /v1/models/train` serves the sandbox only. Lineage is a governed training job or a
+   registered artifact: `POST /v1/modeling/artifacts/{artifact_id}/model`
+   (`modeling/service/artifact_content.go` `DefineModelFromArtifact`) fetches an
+   `intraktible-model-spec` artifact's bytes, checks them against the registered hash, and defines
+   the model with the artifact as its `source`; the artifact's stage then gates validation and
+   approval. A version approved earlier keeps serving until redefined; a request left pending is
+   refused and can be rejected. The seed publishes its seven hand-written models through a
+   scripted build pipeline (`cmd/intraktible-seed/artifacts.go`, `server.Config.ArtifactFetcher`).
+   Evidence: `TestOnlyAModelWithLineageServesOutsideTheSandbox` (`server/model_intake_test.go`),
+   `TestAHandAuthoredModelServesTheSandboxOnly`,
+   `TestAModelApprovedBeforeLineageWasRequiredServesUntilItIsRedefined`
+   (`decision-engine/command/model_governance_test.go`), `web/e2e/models.spec.ts`,
+   `web/e2e-demo/modeling.spec.ts`. Not covered in a browser against the native backend:
+   defining a model from an artifact needs a trusted publisher and a reachable https host, which
+   that harness has not got; the wasm demo covers the result and the Go test covers the path.
+3. **[F-14] Agents — built; CONFIRMED-OK.** An AI node names exactly one of `template` (governed)
+   or `agent` (registry draft). A template node is answered by the release deployed in the
+   decision's environment (`decision-engine/command/decide.go` `prepareEffect`,
+   `agent-manager/governance/node.go` `NodeRunner`), admitted against the deployment, incidents,
+   circuit, and period budget, and recorded as `agents.node_run_*`. A flow version goes live
+   outside the sandbox only on templates with an active release there
+   (`decision-engine/command/agent_gate.go` `RequireGovernedAgents`: deploy, request, approval,
+   promotion, schedule, shadow, experiment arm); a version already live keeps its pinned registry
+   agent and can be rolled back to. A draft is released with `POST /v1/agents/{name}/release`
+   (`agent-manager/command/release.go`), which carries its cases into a governed suite; draft
+   checks and campaigns share one grader (`governance.Grade`). The seed's seven flow agents go
+   through that path. Evidence: `server/agent_node_test.go`, `server/agent_release_test.go`,
+   `agent-manager/governance/node_test.go`, `decision-engine/ai_decide_test.go`,
+   `web/e2e/agent-node.spec.ts`. Found on the way and fixed: the recovery scan judged a
+   decision's lease against the time it reached the decision, not the time it read the log, so a
+   healthy decision that finished mid-scan was claimed and abandoned
+   (`TestRecoveryJudgesALeaseAgainstTheTimeItReadTheLog`).
+4. **Migration list — done on the branch.** `GET /v1/legacy-dependencies`
+   (`decision-engine/legacy/legacy.go`) lists each deployment split, each live AI node on a
+   registry draft (live, challenger, shadow, or experiment arm), and each model approved or
+   pending without lineage, with its owner, what keeps working, what will be refused, and the
+   step. The Retired paths page (`web/src/routes/legacy/`, under Govern) shows it grouped by
+   path; the Go and TypeScript SDKs and `intraktible legacy` return it. Evidence:
+   `TestEveryDependencyOnARetiredPathIsListedUntilItsStepIsTaken`
+   (`decision-engine/legacy_e2e_test.go`), `web/src/lib/legacy.test.ts`, `web/e2e/legacy.spec.ts`.
+   The browser test reads the real, empty list and then shows the page a stubbed answer with one
+   entry of each kind: nothing can be put on a retired path through the API any more, so the
+   native harness cannot plant one.
+5. **Surface — done on the branch.** The header groups a persona's destinations by job
+   (`navGroupsFor` in `web/src/lib/persona.ts`, `web/src/lib/NavMenu.svelte`, a native popover);
+   Models is one entry with Registry, Modeling, and Model risk as sections
+   (`web/src/lib/ModelSections.svelte`). `hello` runs only when named (`enabled` in
+   `server/server.go`, `server/modules_test.go`); its orphan page and client calls are gone.
+   `web/src/lib/api.ts` only re-exports; the calls are one module per job under
+   `web/src/lib/api/` with the same 653 exported names. The flow page went from 7,145 lines to
+   3,947: `MonitorPanel`, `TestBench`, `DeployPanel`, `NodeConfig`, and `CopilotPanel` sit beside
+   it, stay mounted while hidden, and share `shared.ts`. Evidence: `web/e2e/navigation.spec.ts`
+   (one journey per persona in at most two steps), `web/src/lib/persona.test.ts`,
+   `web/src/lib/api-first.test.ts`, and the unchanged flow-builder specs.
+   Left in the page by choice: the canvas, the draft and review queue, the test run, and
+   export/import, which all read and write the graph being edited.
+6. **Product statement — done on the branch.** `README.md` and PLAN §1 state a governed decision
+   platform with a lending compliance vertical; §1 names core contexts, ecosystem contexts, the
+   vertical, and scaffolding.
 
 ---
 
@@ -89,9 +156,9 @@ moves from ESLint to oxlint and TypeScript goes to 7. Watch its CI; the owner me
   and the ECS module use `--log=postgres`.
 - **The swallowed-error sweep is complete** across Go and `web/src/`. The connector retry loop and
   the multi-key decrypt in `platform/secretbox` fail loudly when every attempt is exhausted.
-- **`api.ts` normalizations are not fallbacks.** `normalizeFlow`'s `f.versions ?? []` absorbs Go
+- **The API client's normalizations are not fallbacks.** `normalizeFlow`'s `f.versions ?? []` absorbs Go
   `omitempty` on a 200; `res.json().catch(() => ({}))` in `errorOrStatus` parses an error body on a
   path that then throws.
-- **The UI is wired to the real `/v1` API**; `mock` under `web/src/routes/` refers to the wasm
-  demo's fetch bridge.
+- **The UI is wired to the real `/v1` API**; the wasm demo reaches the same backend through a
+  fetch bridge (`web/src/lib/backend/`).
 - **The `shauth-sso` CI job passes with the browser gate in place.**

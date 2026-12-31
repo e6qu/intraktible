@@ -43,6 +43,9 @@ const (
 	TypeToolApprovalExpired      = "agents.tool_approval_expired"
 	TypeSafetyIncidentOpened     = "agents.safety_incident_opened"
 	TypeSafetyIncidentResolved   = "agents.safety_incident_resolved"
+	TypeNodeRunRequested         = "agents.node_run_requested"
+	TypeNodeRunCompleted         = "agents.node_run_completed"
+	TypeNodeRunFailed            = "agents.node_run_failed"
 )
 
 type TemplateRegistered struct {

@@ -97,6 +97,15 @@ func StartAPIScoped(t *testing.T, log eventlog.Log, st store.Store, key string, 
 // Settle waits until the read model reflects every event appended so far, so
 // a test that calls a handler directly after a write reads what it wrote. It
 // fails the test when the projection does not catch up.
+// Append writes an event straight to the server's log, for a test that needs
+// history no command writes any more.
+func (a *API) Append(t *testing.T, e eventlog.Envelope) {
+	t.Helper()
+	if _, err := a.log.Append(context.Background(), e); err != nil {
+		t.Fatalf("append %s: %v", e.Type, err)
+	}
+}
+
 func (a *API) Settle(t *testing.T) {
 	t.Helper()
 	if a.rt == nil || a.log == nil {

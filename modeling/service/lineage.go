@@ -16,16 +16,19 @@ import (
 	"github.com/e6qu/intraktible/platform/identity"
 )
 
-// ModelLineageView is the complete source-to-serving chain.
+// ModelLineageView is the complete source-to-serving chain. A model trained by
+// the platform has all of it. A model read from a signed artifact has the model
+// and the artifact: what it was built from is the publisher's record, named by
+// the artifact's source revision and build.
 type ModelLineageView struct {
-	Model           decisionmodels.ModelView     `json:"model"`
-	Artifact        modelprojection.ArtifactView `json:"artifact"`
-	Snapshot        modelprojection.SnapshotView `json:"snapshot"`
-	Dataset         modelprojection.DatasetView  `json:"dataset"`
-	TrainingJob     modelprojection.JobView      `json:"training_job"`
-	SnapshotJob     modelprojection.JobView      `json:"snapshot_job"`
-	FeatureVersions map[string]int               `json:"feature_versions"`
-	SchemaVersions  map[string][]int             `json:"schema_versions"`
+	Model           decisionmodels.ModelView      `json:"model"`
+	Artifact        modelprojection.ArtifactView  `json:"artifact"`
+	Snapshot        *modelprojection.SnapshotView `json:"snapshot,omitempty"`
+	Dataset         *modelprojection.DatasetView  `json:"dataset,omitempty"`
+	TrainingJob     *modelprojection.JobView      `json:"training_job,omitempty"`
+	SnapshotJob     *modelprojection.JobView      `json:"snapshot_job,omitempty"`
+	FeatureVersions map[string]int                `json:"feature_versions,omitempty"`
+	SchemaVersions  map[string][]int              `json:"schema_versions,omitempty"`
 }
 
 func (s *Service) modelLineage(w http.ResponseWriter, r *http.Request) {
@@ -53,8 +56,20 @@ func (s *Service) readModelLineage(
 	if !found {
 		return ModelLineageView{}, fmt.Errorf("modeling: unknown model %q", modelName)
 	}
+	if model.Source != nil {
+		artifact, found, err := modelprojection.ReadArtifact(ctx, s.store, id, model.Source.ArtifactID)
+		if err != nil || !found {
+			if err == nil {
+				err = errors.New("artifact lineage is missing")
+			}
+			return ModelLineageView{}, err
+		}
+		return ModelLineageView{Model: model, Artifact: artifact}, nil
+	}
 	if model.Lineage == nil {
-		return ModelLineageView{}, fmt.Errorf("modeling: model %q was not produced by a governed training job", modelName)
+		return ModelLineageView{}, fmt.Errorf(
+			"modeling: model %q has no lineage: its current version was defined by hand", modelName,
+		)
 	}
 	artifact, found, err := modelprojection.ReadArtifact(ctx, s.store, id, model.Lineage.ArtifactID)
 	if err != nil || !found {
@@ -92,8 +107,8 @@ func (s *Service) readModelLineage(
 		return ModelLineageView{}, err
 	}
 	return ModelLineageView{
-		Model: model, Artifact: artifact, Snapshot: snapshot, Dataset: dataset,
-		TrainingJob: trainingJob, SnapshotJob: snapshotJob,
+		Model: model, Artifact: artifact, Snapshot: &snapshot, Dataset: &dataset,
+		TrainingJob: &trainingJob, SnapshotJob: &snapshotJob,
 		FeatureVersions: snapshot.Manifest.FeatureVersions,
 		SchemaVersions:  snapshot.Manifest.SchemaVersions,
 	}, nil
@@ -132,6 +147,12 @@ func (s *Service) compareModels(w http.ResponseWriter, r *http.Request) {
 	right, err := s.readModelLineage(r.Context(), id, challenger)
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, err)
+		return
+	}
+	if left.Snapshot == nil || right.Snapshot == nil {
+		httpx.Error(w, http.StatusBadRequest, errors.New(
+			"modeling: only models trained by the platform carry the evaluation a comparison needs",
+		))
 		return
 	}
 	var leftEvaluation, rightEvaluation domain.BinaryEvaluation

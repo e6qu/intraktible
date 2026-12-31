@@ -11,10 +11,13 @@ than forks, and it underpins the external-API compatibility surface.
 
 ## The invariants
 
-1. **All network calls go through `web/src/lib/api.ts`.** Every endpoint is reached
-   via the module's injectable `fetcher` (defaulting to `fetch`); no component, store,
-   or route issues a raw `fetch(...)` of its own. `api.ts` is the single, typed,
-   documented seam to the backend.
+1. **All network calls go through the API client**, imported as `#lib/api`.
+   `web/src/lib/api.ts` is the entry point and only re-exports; the calls live in one
+   module per job under `web/src/lib/api/` (flows, authoring, deployment, decisions,
+   cases, agents, models, modeling, compliance, tenancy, …) over a shared transport in
+   `api/core.ts`. Every endpoint is reached via an injectable `fetcher` (defaulting to
+   the recording fetcher); no component, store, or route issues a raw `fetch(...)` of
+   its own.
 2. **Every endpoint is under `/v1`.** The only non-`/v1` URLs the UI references are
    links (not data calls): the generated API reference at `/docs` and a flow's
    contract at `/v1/flows/{slug}/openapi.json`.
@@ -28,6 +31,7 @@ than forks, and it underpins the external-API compatibility surface.
 ## Enforcement
 
 These invariants are not just documented — `web/src/lib/api-first.test.ts` asserts
-them in CI: no raw `fetch(` outside `api.ts`, no server-route files, and every inline
-endpoint string in `api.ts` beginning with `/v1`. A change that adds a UI-only data
+them in CI: no raw `fetch(` outside the client's transport, no server-route files, every
+inline endpoint string in the client beginning with `/v1`, and the entry point holding
+nothing but re-exports. A change that adds a UI-only data
 path fails the test.

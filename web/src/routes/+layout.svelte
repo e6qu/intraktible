@@ -15,8 +15,11 @@
     persona as personaStore,
     PERSONAS,
     personaConfig,
-    navFor
+    navGroupsFor,
+    type NavGroup,
+    type NavItem
   } from '#lib/persona';
+  import NavMenu from '#lib/NavMenu.svelte';
   import { user, refreshUser, signOut } from '#lib/session';
   import { accessRefusal } from '#lib/access';
   import { listSsoProviders } from '#lib/api';
@@ -130,7 +133,7 @@
   // Navigation is the current persona's ordered (and optionally relabelled) subset
   // of the shared catalog. The signed-in role (from /v1/me) also drops admin-only
   // surfaces for non-admins, so a manager/executive never lands on a 403 dead-end.
-  const nav = $derived(navFor(persona, $user?.role));
+  const nav = $derived(navGroupsFor(persona, $user?.role));
 
   const path = $derived(page.url.pathname);
   // A per-page browser title from the help registry (which already names every page),
@@ -147,6 +150,13 @@
   // comparing the raw "/engine" would never match and no item would read as current.
   function active(prefixedHref: string): boolean {
     return path === prefixedHref || path.startsWith(prefixedHref + '/');
+  }
+  // An entry is current on its own page and on any page that is part of it.
+  function current(item: NavItem): boolean {
+    return [item.href, ...(item.within ?? [])].some((href) => active(appHref(href)));
+  }
+  function currentHref(group: NavGroup): (href: string) => boolean {
+    return (href) => group.items.some((item) => item.href === href && current(item));
   }
 
   const currentPersona = $derived(personaConfig(persona));
@@ -227,16 +237,23 @@
   </a>
   {#if !isLogin && authReady && !authError && $user}
     <nav aria-label="Primary">
-      {#each nav as item (item.href)}
-        <a
-          href={appHref(item.href)}
-          class={['navlink', { active: active(appHref(item.href)) }]}
-          aria-current={active(appHref(item.href)) ? 'page' : undefined}
-          title={item.label}
-        >
-          <Icon name={item.icon} size={16} />
-          <span class="navlabel">{item.label}</span>
-        </a>
+      <!-- A job with one destination is that destination; a job with several
+           opens a menu of them. -->
+      {#each nav as group (group.id)}
+        {#if group.items.length === 1}
+          {const item = $derived(group.items[0])}
+          <a
+            href={appHref(item.href)}
+            class={['navlink', { active: current(item) }]}
+            aria-current={current(item) ? 'page' : undefined}
+            title={item.label}
+          >
+            <Icon name={item.icon} size={16} />
+            <span class="navlabel">{item.label}</span>
+          </a>
+        {:else}
+          <NavMenu {group} current={currentHref(group)} />
+        {/if}
       {/each}
     </nav>
     <button
@@ -445,10 +462,10 @@
       gap: 0.6rem;
       padding: 0.55rem 0.75rem;
     }
-    .navlabel {
+    header :global(.navlabel) {
       display: none;
     }
-    .navlink {
+    header :global(.navlink) {
       padding: 0.4rem 0.5rem;
     }
     nav {
@@ -485,7 +502,7 @@
     nav::-webkit-scrollbar {
       display: none;
     }
-    .navlink {
+    header :global(.navlink) {
       padding: 0.35rem 0.32rem;
       flex: 0 0 auto;
     }
@@ -539,7 +556,7 @@
   nav::-webkit-scrollbar {
     display: none;
   }
-  .navlink {
+  header :global(.navlink) {
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
@@ -550,12 +567,12 @@
     font-weight: 500;
     white-space: nowrap;
   }
-  .navlink:hover {
+  header :global(.navlink:hover) {
     background: var(--surface-2);
     color: var(--fg);
     text-decoration: none;
   }
-  .navlink.active {
+  header :global(.navlink.active) {
     background: color-mix(in srgb, var(--accent) 14%, transparent);
     /* --accent-ink (not raw --accent) is the text-safe accent — some personas' --accent
        is a low-contrast colour (e.g. evaluator's slate) that fails WCAG AA as text. */

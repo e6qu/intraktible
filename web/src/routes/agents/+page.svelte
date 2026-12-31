@@ -112,9 +112,10 @@
     <div>
       <h1>Agents</h1>
       <p class="lede">
-        LLM task-agents — each a prompt, a model, optional tools, and a structured-output schema. A
-        flow's AI node references one by name; here you author, version, run, and monitor them
-        (latency, token cost, guardrail blocks).
+        Draft LLM task-agents — each a prompt, a model, optional tools, and a structured-output
+        schema. Here you author, version, run, and check them. A draft serves the sandbox only:
+        release a version as a governed agent for a flow's AI node to run it in staging or
+        production.
       </p>
     </div>
     <button onclick={load} title="Re-fetch agents and the run summary">

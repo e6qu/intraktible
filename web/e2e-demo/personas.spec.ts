@@ -10,8 +10,11 @@ import { forcePersona, switchRole, trackPageErrors } from './helpers';
 function nav(page: Page) {
   return page.getByRole('navigation', { name: 'Primary' });
 }
+// A destination is offered when its link is in the header. Destinations under a
+// job stay closed until the job is opened, so presence is counted, not visibility,
+// and the query has to include what a closed menu hides.
 function navLink(page: Page, label: string) {
-  return nav(page).getByRole('link', { name: label, exact: true });
+  return nav(page).getByRole('link', { name: label, exact: true, includeHidden: true });
 }
 
 // Each persona lands on its own home composition. Assert the distinguishing signal
@@ -79,7 +82,7 @@ test('each persona reprioritises the same nav catalog', async ({ page }) => {
     await page.goto('');
     await expect(nav(page)).toBeVisible();
     for (const label of shows) {
-      await expect(navLink(page, label), `${persona} should show ${label}`).toBeVisible();
+      await expect(navLink(page, label), `${persona} should show ${label}`).toHaveCount(1);
     }
     for (const label of hides) {
       await expect(navLink(page, label), `${persona} should hide ${label}`).toHaveCount(0);
@@ -92,6 +95,7 @@ test('each persona reprioritises the same nav catalog', async ({ page }) => {
 test('the developer persona relabels Decisions as Traces', async ({ page }) => {
   await forcePersona(page, 'developer');
   await page.goto('');
+  await nav(page).getByRole('button', { name: 'Operate', exact: true }).click();
   await expect(navLink(page, 'Traces')).toBeVisible();
   await expect(navLink(page, 'Decisions')).toHaveCount(0);
 });
@@ -118,19 +122,29 @@ test('product lands on the challenger-variant lens', async ({ page }) => {
 
 // --- Role gating ---------------------------------------------------------------
 
-// admin-only pages (Model risk, Audit, API keys) are dropped from the nav for any
+// admin-only pages (Fair lending, Audit, API keys) are dropped from the nav for any
 // non-admin role. The demo boots as admin (Ava), so switching to a lower role must
 // make them vanish live, without navigating.
 test('admin-only nav items disappear the moment the role drops below admin', async ({ page }) => {
   // manager is one of the personas whose nav includes admin-only items.
   await forcePersona(page, 'manager');
   await page.goto('');
-  await expect(navLink(page, 'Model risk')).toBeVisible();
+  await nav(page).getByRole('button', { name: 'Govern', exact: true }).click();
+  await expect(navLink(page, 'Fair lending')).toBeVisible();
   await expect(navLink(page, 'Audit')).toBeVisible();
+  await page.keyboard.press('Escape');
 
   await switchRole(page, 'viewer');
-  await expect(navLink(page, 'Model risk')).toHaveCount(0);
+  await expect(navLink(page, 'Fair lending')).toHaveCount(0);
   await expect(navLink(page, 'Audit')).toHaveCount(0);
+
+  // The Models entry offers Model risk to an admin only.
+  await navLink(page, 'Models').click();
+  const sections = page.getByRole('navigation', { name: 'Models' });
+  await expect(sections.getByRole('link', { name: 'Modeling' })).toBeVisible();
+  await expect(sections.getByRole('link', { name: 'Model risk' })).toHaveCount(0);
+  await switchRole(page, 'admin');
+  await expect(sections.getByRole('link', { name: 'Model risk' })).toBeVisible();
 });
 
 // Defence in depth: the admin pages gate server-side too, so a non-admin who types

@@ -4,6 +4,8 @@ import {
   PERSONAS,
   NAV,
   navFor,
+  navGroupsFor,
+  modelSectionsFor,
   actionsFor,
   isAdminOnlyRoute,
   personaConfig,
@@ -62,17 +64,58 @@ describe('persona config', () => {
   });
 
   it('drops admin-only nav items for a non-admin role', () => {
-    // Manager nav includes the admin-gated mrm + audit.
+    // Manager nav includes the admin-gated fair lending + audit.
     const asAdmin = navFor('manager', 'admin').map((n) => n.id);
-    expect(asAdmin).toContain('mrm');
+    expect(asAdmin).toContain('fairlending');
     expect(asAdmin).toContain('audit');
     // A non-admin manager must not see admin-only surfaces (avoids a 403 dead-end).
     const asOperator = navFor('manager', 'operator').map((n) => n.id);
-    expect(asOperator).not.toContain('mrm');
+    expect(asOperator).not.toContain('fairlending');
     expect(asOperator).not.toContain('audit');
     expect(asOperator).toContain('cases'); // non-admin items remain
     // Omitting role (pre-/v1/me) shows the full set, matching prior behavior.
-    expect(navFor('manager').map((n) => n.id)).toContain('mrm');
+    expect(navFor('manager').map((n) => n.id)).toContain('audit');
+  });
+
+  it('groups a persona navigation by job, in the order the persona meets each job', () => {
+    const groups = navGroupsFor('builder');
+    expect(groups.map((g) => g.id)).toEqual(['build', 'measure', 'operate', 'models', 'govern']);
+    expect(groups[0].items.map((i) => i.id)).toEqual([
+      'engine',
+      'components',
+      'policies',
+      'data',
+      'providers',
+      'packs',
+      'agents'
+    ]);
+    // Every destination a persona has is under exactly one job.
+    for (const p of PERSONAS) {
+      const grouped = navGroupsFor(p.id).flatMap((g) => g.items.map((i) => i.id));
+      expect(grouped.toSorted()).toEqual(
+        navFor(p.id)
+          .map((n) => n.id)
+          .toSorted()
+      );
+    }
+    // A job a non-admin has nothing in is not offered.
+    expect(navGroupsFor('developer', 'admin').map((g) => g.id)).toContain('admin');
+    expect(navGroupsFor('developer', 'operator').map((g) => g.id)).not.toContain('admin');
+  });
+
+  it('keeps the header to a handful of entries for every persona', () => {
+    for (const p of PERSONAS) {
+      expect(navGroupsFor(p.id).length, p.id).toBeLessThanOrEqual(6);
+    }
+  });
+
+  it('gives the registry, training, and model risk one entry', () => {
+    const models = NAV.get('models');
+    expect(models?.within).toEqual(['/models', '/modeling', '/mrm']);
+    expect([...NAV.values()].filter((item) => item.group === 'models')).toHaveLength(1);
+    expect(modelSectionsFor('admin').map((s) => s.href)).toEqual(['/models', '/modeling', '/mrm']);
+    // Model risk is admin-gated at the API, so a lower role is not offered it.
+    expect(modelSectionsFor('editor').map((s) => s.href)).toEqual(['/models', '/modeling']);
   });
 
   it('actionsFor gates admin-only home actions by role, like navFor', () => {

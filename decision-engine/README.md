@@ -65,7 +65,12 @@ Flow model and versioning:
     `expression` score, or an `external` BYO model served over an egress-guarded HTTP endpoint).
     `POST /v1/models/train` **fits** a logistic model from a labelled dataset (deterministic gradient
     descent + k-fold cross-validation + feature importance) and defines it — a servable model from data,
-    not hand-authored coefficients. A
+    not hand-authored coefficients. Both doors produce a model with **no lineage**: it serves the
+    sandbox only, and requesting or granting its approval is refused. A model reaches other
+    environments from a governed training job (`POST /v1/modeling/training-jobs`) or from a signed
+    artifact in the `intraktible-model-spec` format, whose bytes the platform fetches, checks against
+    the registered hash, and reads the spec from (`POST /v1/modeling/artifacts/{artifact_id}/model`).
+    A version approved before this rule keeps serving until it is redefined. A
     **Predict** node references one by name; when graph traversal reaches it, the
     interpreter yields the exact current record to the shell, which evaluates
     (or, for `external`, calls) it and records the result before resuming under
@@ -125,10 +130,11 @@ Execution runtime, decide API, and decision history (the decision event stream, 
   stable effect idempotency key where supported, and an indeterminate
   at-least-once effect is explicitly abandoned rather than silently duplicated.
 - **Versioning / rollout:** `POST /v1/flows/{flow_id}/deployments` pins which
-  version is live per environment. Its optional legacy `challenger_pct` routing is
-  retained for wire compatibility; new controlled tests use the first-class
-  experiment aggregate below. With no deployment, decide falls back to the latest
-  version.
+  version is live per environment. A deployment carries no challenger: a body
+  that sends `challenger_version` or `challenger_pct` is a 400, and versions are
+  compared in the experiment aggregate below. A split recorded before that keeps
+  routing until its environment is next deployed (`GET /v1/legacy-dependencies`
+  lists it). With no deployment, decide falls back to the latest version.
 - **Governed experiments (`decision-engine/experiments`):** `/v1/experiments`
   owns hypothesis, owner, stable subject-key/eligibility expressions, exact version
   arms and basis-point allocation, salt, primary KPI, minimum sample/effect,
@@ -299,7 +305,8 @@ Execution runtime, decide API, and decision history (the decision event stream, 
   read `features.txn_count_24h`). When traversal reaches a **Connect** node, the
   shell invokes its named connector with the record at that exact point and
   resumes with the response under `connect.<output>`; an **AI** node similarly
-  runs its pinned Agent Manager version and resumes under `ai.<output>`. The
+  runs the governed agent release deployed in the decision's environment (or, in
+  the sandbox, a registry draft) and resumes under `ai.<output>`. The
   request and result are separate durable effect events, and the pure core
   performs no I/O. The engine reaches the Context Layer / Agent Manager only
   through `FeatureProvider` / `ConnectorProvider` / `AgentProvider` **ports** in `command/`, satisfied

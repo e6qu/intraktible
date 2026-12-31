@@ -5,6 +5,7 @@
   import Badge from '#lib/Badge.svelte';
   import Skeleton from '#lib/Skeleton.svelte';
   import RelativeTime from '#lib/RelativeTime.svelte';
+  import AgentNodeRuns from '#lib/AgentNodeRuns.svelte';
   import { roleAtLeast } from '#lib/roles';
   import { user } from '#lib/session';
   import { toast } from '#lib/toast';
@@ -295,10 +296,11 @@
     }
     busy = `deploy-${release.release}`;
     try {
+      const open = unbound(release.release);
       const deployment = await deployAgentRelease(key, {
         template_id: templateID,
         release: release.release,
-        environment,
+        environment: open.includes(environment) ? environment : open[0],
         at: activateAt ? new Date(activateAt).toISOString() : undefined,
         expires_at: expiresAt ? new Date(expiresAt).toISOString() : undefined,
         reason: deployReason.trim()
@@ -363,10 +365,25 @@
     }
   }
 
-  function binding(release: number): AgentDeployment | undefined {
-    return deployments.find(
-      (deployment) => deployment.template_id === templateID && deployment.release === release
-    );
+  const ENVIRONMENTS: Environment[] = ['sandbox', 'staging', 'production'];
+
+  // A release serves each environment through its own deployment, so one
+  // release usually has several: one per environment its flows run in.
+  function bindings(release: number): AgentDeployment[] {
+    return deployments
+      .filter(
+        (deployment) =>
+          deployment.template_id === templateID &&
+          deployment.release === release &&
+          deployment.status !== 'retired'
+      )
+      .sort((a, b) => ENVIRONMENTS.indexOf(a.environment) - ENVIRONMENTS.indexOf(b.environment));
+  }
+
+  // The environments this release is not bound in yet.
+  function unbound(release: number): Environment[] {
+    const bound = new Set(bindings(release).map((deployment) => deployment.environment));
+    return ENVIRONMENTS.filter((candidate) => !bound.has(candidate));
   }
 
   $effect(() => {
@@ -442,7 +459,8 @@
 
     <h2>Release history</h2>
     {#each releases as release (release.release)}
-      {const deployed = $derived(binding(release.release))}
+      {const deployed = $derived(bindings(release.release))}
+      {const open = $derived(unbound(release.release))}
       <article class="release">
         <div class="release-head">
           <div>
@@ -461,9 +479,11 @@
             >
               {release.status.replace('_', ' ')}
             </Badge>
-            {#if deployed}<Badge tone={deployed.status === 'active' ? 'ok' : 'warn'}>
-                {deployed.environment} · {deployed.status}
-              </Badge>{/if}
+            {#each deployed as deployment (deployment.deployment_id)}
+              <Badge tone={deployment.status === 'active' ? 'ok' : 'warn'}>
+                {deployment.environment} · {deployment.status}
+              </Badge>
+            {/each}
           </div>
         </div>
         <div class="facts">
@@ -593,23 +613,39 @@
             </div>
           </details>
         {/each}
+        {#if deployed.length > 0}
+          <ul class="bindings" data-testid="release-bindings">
+            {#each deployed as deployment (deployment.deployment_id)}
+              <li data-environment={deployment.environment}>
+                <div class="binding-head">
+                  <b>{deployment.environment}</b>
+                  <Badge tone={deployment.status === 'active' ? 'ok' : 'warn'}>
+                    {deployment.status}
+                  </Badge>
+                  <code>{deployment.deployment_id}</code>
+                  {#if deployment.status === 'active' || deployment.status === 'scheduled'}
+                    <button
+                      onclick={() => pause(deployment)}
+                      disabled={busy !== '' || !roleAtLeast($user?.role, 'approver')}
+                    >
+                      Pause deployment
+                    </button>
+                  {/if}
+                  {#if deployment.status === 'paused'}
+                    <button
+                      onclick={() => resume(deployment)}
+                      disabled={busy !== '' || !roleAtLeast($user?.role, 'approver')}
+                    >
+                      Resume after incident resolution
+                    </button>
+                  {/if}
+                </div>
+                <AgentNodeRuns deploymentID={deployment.deployment_id} apiKey={key} />
+              </li>
+            {/each}
+          </ul>
+        {/if}
         <div class="actions">
-          {#if deployed && (deployed.status === 'active' || deployed.status === 'scheduled')}
-            <button
-              onclick={() => pause(deployed)}
-              disabled={busy !== '' || !roleAtLeast($user?.role, 'approver')}
-            >
-              Pause deployment
-            </button>
-          {/if}
-          {#if deployed?.status === 'paused'}
-            <button
-              onclick={() => resume(deployed)}
-              disabled={busy !== '' || !roleAtLeast($user?.role, 'approver')}
-            >
-              Resume after incident resolution
-            </button>
-          {/if}
           {#if release.status === 'draft' || release.status === 'evaluated'}
             <button
               onclick={() => evaluate(release)}
@@ -641,7 +677,7 @@
               Reject
             </button>
           {/if}
-          {#if release.status !== 'retired' && (!deployed || deployed.status === 'paused')}
+          {#if release.status !== 'retired' && deployed.every((d) => d.status === 'paused')}
             <button
               class="danger"
               onclick={() => retire(release)}
@@ -651,11 +687,14 @@
             </button>
           {/if}
         </div>
-        {#if release.status === 'approved' && !deployed}
+        {#if release.status === 'approved' && open.length > 0}
           <div class="deploy">
             <label>
-              Environment <select bind:value={environment}>
-                <option>sandbox</option><option>staging</option><option>production</option>
+              Environment <select
+                value={open.includes(environment) ? environment : open[0]}
+                onchange={(e) => (environment = e.currentTarget.value as Environment)}
+              >
+                {#each open as candidate (candidate)}<option>{candidate}</option>{/each}
               </select>
             </label>
             <label>Activate at <input type="datetime-local" bind:value={activateAt} /></label>
@@ -872,6 +911,31 @@
   .actions {
     justify-content: flex-start;
     margin-top: 1rem;
+  }
+  .bindings {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0.6rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .bindings li {
+    padding: 0.5rem 0.65rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .binding-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .binding-head code {
+    color: var(--fg-muted);
+    font-size: 0.78rem;
+  }
+  .binding-head button {
+    margin-left: auto;
   }
   .deploy {
     display: grid;

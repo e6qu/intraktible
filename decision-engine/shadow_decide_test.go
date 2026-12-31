@@ -290,10 +290,7 @@ func TestShadowSkipsABChallengerTraffic(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := h.Deploy(ctx, id, domain.DeployVersion{
-		FlowID: flowID, Environment: "sandbox", Version: 1,
-		ChallengerVersion: 2, ChallengerPct: 100,
-	}); err != nil {
+	if _, err := log.Append(ctx, flowtest.LegacySplit(id, flowID, "sandbox", 1, 2, 100)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.SetShadow(ctx, id, domain.SetShadow{

@@ -15,10 +15,23 @@ eval/ tools/ # evaluation cases and the tool (connector) loop
 service/     # HTTP handlers + wiring (imperative shell)
 ```
 
-Two layers live here. The **agent registry** below is what flow AI nodes use. The **governed
-layer** (`governance/`: templates, immutable releases, evaluation campaigns, reviewed deployments)
-is used by case assists and the model-risk inventory; flow AI nodes do not use it yet
-([../PLAN.md](../PLAN.md) §8b.9a, E12).
+Two layers live here, and an agent moves from the first to the second.
+
+- The **agent registry** below is where an agent is **drafted**: defined, versioned, run, and
+  checked against the cases its author keeps beside it. Nothing reviews a draft, so a flow whose AI
+  node names one serves the sandbox only.
+- The **governed layer** (`governance/`: templates, immutable releases, evaluation campaigns,
+  reviewed deployments) is what runs everywhere else: case assists, and every flow AI node outside
+  the sandbox. A node names a template, and the release deployed in the decision's environment
+  answers it.
+
+`POST /v1/agents/{name}/release` carries one draft version across. The release takes the version's
+instructions, provider, model, output contract, and tool names from the draft itself and pins the
+version it came from; the caller states only what a draft does not have (input contract, data
+purposes, an approval mode per tool, budget and reviewed prices, how the cases are judged). The
+draft's cases become the next version of the suite `<name>-draft-cases`. There is one grader
+(`governance.Grade`): running a draft's cases records nothing and is a check while drafting; a
+campaign on the release runs the same cases the same way and is recorded evidence for its review.
 
 Agent definitions and runs:
 - An **agent** is a configuration over the pluggable AI provider (`platform/ai`): a `name`, an
@@ -100,14 +113,27 @@ in `/cases/{case_id}` rather than creating a second work queue. All lifecycle
 contracts are also exposed through OpenAPI, the Go and TypeScript SDKs, and
 `intraktible agents`.
 
-Consumed by the decision engine: when traversal reaches a flow's **AI node**,
-the shell invokes the `agents.Provider` adapter with the exact current record
-and records the effect before resuming with structured output (or
-`{"text": …}`) under `ai.<output>`. The `AgentProvider` port keeps the engine
-from importing this layer. The node can name an immutable agent `version`: `0` follows latest for sandbox iteration, while
-staging and production decisions and previews require a positive version and invoke exactly that
-historical config. Updating an agent therefore cannot change governed flow behavior until an author
-publishes and deploys a reviewed flow version that pins the new agent version.
+Consumed by the decision engine: when traversal reaches a flow's **AI node**, the shell records the
+effect, calls the agent with the exact current record, and resumes with the structured output under
+`ai.<output>`. A node names exactly one of two things:
+
+- `template` — a governed agent template. The engine resolves the release deployed in the
+  decision's environment before it records the effect, so the decision names the release that
+  answered. `governance.NodeRunner` admits each call (the release is still the one deployed, no
+  open critical incident, the circuit is closed, the period budget has room), runs it under the
+  release's instructions, model, input and output contracts, and budget, and records
+  `agents.node_run_*` events that count toward the deployment's circuit breaker and budget.
+  `GET /v1/agent-deployments/{deployment_id}/node-runs` lists what a deployment served. A release
+  that needs a human gate, citations, a remote agent, or a human-approved tool cannot answer a
+  decision in flight and is refused with that reason.
+- `agent` — a registry draft, with an optional pinned `version` (`0` follows the latest). It runs in
+  the sandbox.
+
+A flow version goes live outside the sandbox (deploy, promotion, deployment request and approval,
+schedule, shadow, experiment arm) only if every AI node names a template with a release active in
+that environment. A version that was already live with a pinned registry agent keeps serving it and
+can be rolled back to; the rule applies at the next go-live. The `AgentProvider` and
+`GovernedAgentProvider` ports keep the engine from importing this layer.
 
 A schema-constrained agent's structured output is validated against its schema (a mismatch is a
 recorded failed run). A real OpenAI-compatible HTTP provider exists (`ai.NewHTTP`, configured via

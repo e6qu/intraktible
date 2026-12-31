@@ -12,8 +12,10 @@ test('a persona composes its own navigation and landing', async ({ page, context
   await page.evaluate(() => localStorage.setItem('intraktible-persona', 'developer'));
   await page.reload();
   const primary = page.getByRole('navigation', { name: 'Primary' });
-  await expect(primary.getByText('Traces')).toBeVisible();
+  await primary.getByRole('button', { name: 'Operate', exact: true }).click();
+  await expect(primary.getByRole('link', { name: 'Traces', exact: true })).toBeVisible();
   await expect(primary.getByText('Cases')).toHaveCount(0);
+  await page.keyboard.press('Escape');
   const home = page.getByTestId('persona-home');
   await expect(home).toBeVisible();
   await expect(home).toContainText('Developer / Integrator');
@@ -23,8 +25,10 @@ test('a persona composes its own navigation and landing', async ({ page, context
   await page.evaluate(() => localStorage.setItem('intraktible-persona', 'builder'));
   await page.reload();
   const designerNav = page.getByRole('navigation', { name: 'Primary' });
-  await expect(designerNav.getByText('Flows')).toBeVisible();
+  await designerNav.getByRole('button', { name: 'Build', exact: true }).click();
+  await expect(designerNav.getByRole('link', { name: 'Flows', exact: true })).toBeVisible();
   await expect(designerNav.getByText('Traces')).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await expect(page.getByTestId('persona-home')).toHaveCount(0);
 });
 

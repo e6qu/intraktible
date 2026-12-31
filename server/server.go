@@ -164,6 +164,11 @@ type Config struct {
 	// INTRAKTIBLE_AI_STUB). The demo seeder injects a scripted provider here so
 	// seeded agent runs record real provider round-trips. Nil keeps env behavior.
 	AIProvider ai.Provider
+	// ArtifactFetcher, when non-nil, fetches an external model artifact's bytes
+	// in place of the client that carries the deployment's egress policy. Tests
+	// and the demo seeder serve artifacts from inside the process with it. Which
+	// publishers are trusted is still the operator's setting.
+	ArtifactFetcher *http.Client
 }
 
 // Server is the assembled backend: the full HTTP handler (middleware included)
@@ -415,6 +420,10 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 		if err != nil {
 			return nil, err
 		}
+		artifactFetcher := cfg.ArtifactFetcher
+		if artifactFetcher == nil {
+			artifactFetcher = egress.Client(10 * time.Minute)
+		}
 		modelingHandler := modelingcmd.NewHandler(log).WithNow(now).WithQuotas(quotas).
 			WithTrustedPublishers(trustedPublishers)
 		modelingOptions := []modelingservice.Option{
@@ -423,7 +432,7 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 			modelingservice.WithTenants(tenants),
 			// An external artifact's bytes are fetched through the deployment's
 			// egress policy to check their hash before it can be validated.
-			modelingservice.WithArtifactFetcher(egress.Client(10 * time.Minute)),
+			modelingservice.WithArtifactFetcher(artifactFetcher),
 		}
 		if artifactSigningKey != nil {
 			modelingOptions = append(
@@ -446,7 +455,10 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 		modelingScheduler = modelingservice.NewScheduler(modelingHandler, st).WithNow(now).WithLeader(schedulerLeader).WithTenants(tenants)
 		modelingService.Routes(api)
 	}
-	if enabled(cfg.Modules, "case-manager") || enabled(cfg.Modules, "agent-manager") {
+	// Agent governance commands fold the shared log, so a process that runs only
+	// the decision engine still admits its AI nodes against deployed releases.
+	if enabled(cfg.Modules, "case-manager") || enabled(cfg.Modules, "agent-manager") ||
+		enabled(cfg.Modules, "decision-engine") {
 		governanceHandler = agentgovernance.NewHandler(log).
 			WithNow(now).
 			WithContentSealer(erasureVault)
@@ -475,6 +487,9 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 			enginecmd.WithFeatures(features.Provider{Store: st}),
 			enginecmd.WithConnectors(fetchGateway.Decisions()),
 			enginecmd.WithAgents(agents.Provider{Store: st, Registry: aiRegistry, Tools: toolbox}),
+			enginecmd.WithGovernedAgents(
+				agentgovernance.NewNodeRunner(governanceHandler, aiRegistry).WithToolbox(toolbox),
+			),
 			enginecmd.WithModels(enginemodels.Provider{Store: st, HTTP: egress.Client(10 * time.Second)}),
 			enginecmd.WithConsent(consentGate{store: st, cmd: consentHandler, now: now}),
 			enginecmd.WithSharing(sharingGate{store: st}),
@@ -500,7 +515,8 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 		// promote an approved batch into grants; the pre-approval service exposes
 		// the standalone grant/list/revoke surface.
 		paCmd := preapproval.NewHandler(log).WithNow(now)
-		engineCmd := enginecmd.NewHandler(log).WithNow(now)
+		engineCmd := enginecmd.NewHandler(log).WithNow(now).WithAgentReleases(governanceHandler)
+		experimentHandler.WithLaunchGate(engineCmd.RequireGovernedAgents)
 		engineHandler = engineCmd
 		engineSvc := engineservice.New(engineCmd, decide, paCmd, st)
 		if len(erasurePIIFields) > 0 {
@@ -662,6 +678,7 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 			agentcmd.WithNow(now),
 			agentcmd.WithTenants(tenants),
 			agentcmd.WithEnqueueOnStart(runWorkers),
+			agentcmd.WithGovernance(governanceHandler),
 		)
 		if runWorkers {
 			srv.agents = agentHandler
@@ -1586,14 +1603,22 @@ func newSchedulerHolder() string {
 	return host + "-" + hex.EncodeToString(b[:])
 }
 
+// scaffolding names the modules "all" leaves out: example slices that are not
+// product surfaces and run only when named.
+var scaffolding = map[string]bool{"hello": true}
+
+// enabled reports whether a module runs under a selection. "all" (the default)
+// is every product module; a scaffolding module runs only when the selection
+// names it, alone or beside "all".
 func enabled(modules, m string) bool {
-	if modules == "all" || modules == "" {
-		return true
-	}
 	// splitCSV trims each part + drops empties, so `--modules="a, b"` or a trailing
 	// comma can't silently leave a module's routes/projectors unmounted.
-	for _, part := range splitCSV(modules) {
-		if part == m {
+	parts := splitCSV(modules)
+	if len(parts) == 0 {
+		parts = []string{"all"}
+	}
+	for _, part := range parts {
+		if part == m || (part == "all" && !scaffolding[m]) {
 			return true
 		}
 	}

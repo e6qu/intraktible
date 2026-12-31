@@ -7,9 +7,99 @@ package flowtest
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/e6qu/intraktible/decision-engine/events"
+	modelingdomain "github.com/e6qu/intraktible/modeling/domain"
+	modelingevents "github.com/e6qu/intraktible/modeling/events"
+	"github.com/e6qu/intraktible/platform/eventlog"
+	"github.com/e6qu/intraktible/platform/identity"
 )
+
+// LegacySplit is the event a deployment recorded while it could still send a
+// percentage of traffic to a second version. No command writes it any more; a
+// test appends it to stand in for a log written before that was retired.
+func LegacySplit(id identity.Identity, flowID, environment string, version, challenger, pct int) eventlog.Envelope {
+	payload, err := json.Marshal(events.FlowVersionDeployed{
+		FlowID: flowID, Environment: environment, Version: version,
+		ChallengerVersion: challenger, ChallengerPct: pct,
+	})
+	if err != nil {
+		panic(fmt.Sprintf("flowtest: marshal legacy split: %v", err))
+	}
+	return eventlog.Envelope{
+		Org: id.Org, Workspace: id.Workspace, Actor: id.Actor,
+		Stream: events.StreamFlows, Type: events.TypeFlowVersionDeployed,
+		Time: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), Payload: payload,
+	}
+}
+
+// LegacyDeployment is the event a deployment recorded before a version's AI
+// nodes had to name governed agents. No command writes it for such a version
+// any more; a test appends it to stand in for a log written before then.
+func LegacyDeployment(id identity.Identity, flowID, environment string, version int) eventlog.Envelope {
+	return LegacySplit(id, flowID, environment, version, 0, 0)
+}
+
+// LegacySplitRequest is the request for such a deployment, left pending in a
+// log written before the split was retired.
+func LegacySplitRequest(id identity.Identity, requestID, flowID, environment string, version, challenger, pct int) eventlog.Envelope {
+	payload, err := json.Marshal(events.DeploymentRequested{
+		RequestID: requestID, FlowID: flowID, Environment: environment, Version: version,
+		ChallengerVersion: challenger, ChallengerPct: pct,
+	})
+	if err != nil {
+		panic(fmt.Sprintf("flowtest: marshal legacy split request: %v", err))
+	}
+	return eventlog.Envelope{
+		Org: id.Org, Workspace: id.Workspace, Actor: id.Actor,
+		Stream: events.StreamFlows, Type: events.TypeDeploymentRequested,
+		Time: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), Payload: payload,
+	}
+}
+
+// ArtifactModel is the definition the modeling registry records when it reads
+// a model's spec from a registered artifact. A decision-engine test that runs
+// without that registry appends it to stand in for the registry's work.
+func ArtifactModel(id identity.Identity, name, artifactID string, spec json.RawMessage) eventlog.Envelope {
+	payload, err := json.Marshal(events.ModelDefined{
+		Name: name, Spec: spec,
+		Source: &events.ArtifactSource{
+			ArtifactID: artifactID, ArtifactHash: strings.Repeat("a", 64), Publisher: "model-ci",
+			StorageRef: "https://models.example.test/" + artifactID,
+			CheckedAt:  time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		},
+	})
+	if err != nil {
+		panic(fmt.Sprintf("flowtest: marshal artifact model: %v", err))
+	}
+	return eventlog.Envelope{
+		Org: id.Org, Workspace: id.Workspace, Actor: id.Actor,
+		Stream: events.StreamModels, Type: events.TypeModelDefined,
+		Time: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), Payload: payload,
+	}
+}
+
+// ArtifactPromoted is the modeling registry's record of an artifact reaching
+// the stage, from the one before it.
+func ArtifactPromoted(id identity.Identity, artifactID string, to modelingdomain.ArtifactStage) eventlog.Envelope {
+	from := modelingdomain.ArtifactRegistered
+	if to == modelingdomain.ArtifactProduction {
+		from = modelingdomain.ArtifactValidated
+	}
+	payload, err := json.Marshal(modelingevents.ArtifactStageChanged{
+		ArtifactID: artifactID, From: from, To: to, Reason: "review passed",
+	})
+	if err != nil {
+		panic(fmt.Sprintf("flowtest: marshal artifact stage: %v", err))
+	}
+	return eventlog.Envelope{
+		Org: id.Org, Workspace: id.Workspace, Actor: id.Actor,
+		Stream: modelingevents.StreamModeling, Type: modelingevents.TypeArtifactStageChanged,
+		Time: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), Payload: payload,
+	}
+}
 
 // FailingGraph is a valid graph whose Assignment references an undefined field,
 // so every decision through it fails loudly at node "a".
@@ -119,6 +209,29 @@ func AIGraph() events.Graph {
 		{ID: "a", Type: events.NodeAI, Config: json.RawMessage(`{"agent":"assess","output":"assess"}`)},
 	}, g.Nodes...)
 	g.Edges = append([]events.Edge{{From: "in", To: "a"}}, g.Edges...)
+	return g
+}
+
+// GovernedAIGraph is AIGraph with its AI node naming a governed agent template
+// instead of an agent in the drafting registry.
+func GovernedAIGraph() events.Graph {
+	g := AIGraph()
+	for i := range g.Nodes {
+		if g.Nodes[i].Type == events.NodeAI {
+			g.Nodes[i].Config = json.RawMessage(`{"template":"assess","output":"assess"}`)
+		}
+	}
+	return g
+}
+
+// PinnedAIGraph is AIGraph with its registry agent pinned to version 1.
+func PinnedAIGraph() events.Graph {
+	g := AIGraph()
+	for i := range g.Nodes {
+		if g.Nodes[i].Type == events.NodeAI {
+			g.Nodes[i].Config = json.RawMessage(`{"agent":"assess","version":1,"output":"assess"}`)
+		}
+	}
 	return g
 }
 

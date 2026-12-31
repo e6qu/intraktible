@@ -76,6 +76,42 @@ describe('sdk Client', () => {
     });
   });
 
+  it('reads the decision calls a deployment served', async () => {
+    const fetcher = fetcherReturning(200, { totals: { runs: 2, failed: 1 }, node_runs: [] });
+    const c = new Client({ apiKey: 'k', fetch: fetcher });
+    const served = await c.listAgentNodeRuns('deployment/1');
+    expect(served.totals.runs).toBe(2);
+    expect(fetcher.mock.calls[0][0]).toBe('/v1/agent-deployments/deployment%2F1/node-runs');
+  });
+
+  it('releases a draft version with the terms the draft does not carry', async () => {
+    const fetcher = fetcherReturning(201, { template_id: 'fraud', release: 1, cases: 2 });
+    const c = new Client({ apiKey: 'k', fetch: fetcher });
+    const released = await c.releaseAgentDraft('fraud/explainer', {
+      version: 3,
+      data_purposes: ['fraud_screening']
+    });
+    expect(released.release).toBe(1);
+    const [url, init] = fetcher.mock.calls[0];
+    expect(url).toBe('/v1/agents/fraud%2Fexplainer/release');
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(String(init?.body))).toEqual({
+      version: 3,
+      data_purposes: ['fraud_screening']
+    });
+  });
+
+  it('lists what still runs on a retired path', async () => {
+    const fetcher = fetcherReturning(200, {
+      items: [{ kind: 'registry_agent', keeps: 'k', stops: 's', step: 't' }]
+    });
+    const c = new Client({ apiKey: 'k', fetch: fetcher });
+    const items = await c.listLegacyDependencies();
+    expect(items).toHaveLength(1);
+    expect(items[0].step).toBe('t');
+    expect(fetcher.mock.calls[0][0]).toBe('/v1/legacy-dependencies');
+  });
+
   it('decideBatch wraps the dataset', async () => {
     const fetcher = fetcherReturning(200, { summary: { total: 2 }, results: [{}, {}] });
     const c = new Client({ apiKey: 'k', fetch: fetcher });

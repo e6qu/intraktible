@@ -23,6 +23,12 @@ const (
 	ArtifactExternal        ArtifactOrigin = "external"
 )
 
+// ModelSpecFormat is the artifact format whose bytes are a model spec the
+// platform evaluates itself (logistic, gbm, expression, or an external
+// endpoint). It is declarative JSON, so the platform parses it; an artifact in
+// any other format is hashed and never read.
+const ModelSpecFormat = "intraktible-model-spec"
+
 // ArtifactStage is the governed artifact supply-chain state.
 type ArtifactStage string
 

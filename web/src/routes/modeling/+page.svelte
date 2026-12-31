@@ -1,11 +1,14 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import ModelSections from '#lib/ModelSections.svelte';
   import { onMount } from 'svelte';
   import Badge from '#lib/Badge.svelte';
   import EmptyState from '#lib/EmptyState.svelte';
   import RelativeTime from '#lib/RelativeTime.svelte';
   import Skeleton from '#lib/Skeleton.svelte';
   import { toast } from '#lib/toast';
+  import { canDefineModel, MODEL_SPEC_FORMAT } from '#lib/model-intake';
+  import { appHref } from '#lib/paths';
   import { roleAtLeast } from '#lib/roles';
   import { user } from '#lib/session';
   import {
@@ -35,6 +38,7 @@
     registerExternalArtifact,
     changeModelArtifactStage,
     verifyModelArtifact,
+    defineModelFromArtifact,
     listModelEvaluations,
     requestFeatureBackfill,
     listMaterializations,
@@ -289,6 +293,7 @@
 </svelte:head>
 
 <main class="page-shell" data-testid="modeling-page">
+  <ModelSections />
   <header class="page-head">
     <div>
       <p class="eyebrow">Model data science</p>
@@ -968,6 +973,24 @@
                     {artifact.vulnerability.scanner_version} · {artifact.vulnerability.high} high
                   </small>
                 {/if}
+                {#if artifact.defined_model}
+                  <small data-testid="artifact-model">
+                    Defines model <a href={appHref('/models')}>{artifact.defined_model.name}</a>,
+                    read from these bytes by {artifact.defined_model.defined_by}
+                  </small>
+                {:else if canDefineModel(artifact) && roleAtLeast($user?.role, 'editor')}
+                  <button
+                    class="text-btn"
+                    disabled={!!busy}
+                    title="The platform fetches the bytes, checks the hash, and reads the model's spec from them"
+                    onclick={() =>
+                      void act(`Model ${artifact.model_name} defined from the artifact`, () =>
+                        defineModelFromArtifact(key, artifact.artifact_id)
+                      )}
+                  >
+                    Define model from spec
+                  </button>
+                {/if}
                 <button
                   class="text-btn"
                   disabled={!!busy}
@@ -1048,8 +1071,10 @@
               <h3>Register signed external artifact</h3>
               <p class="muted">
                 The signature must be by a publisher this deployment trusts. The bytes are fetched
-                from the https location and hashed when the artifact is validated or promoted, never
-                deserialized. Scan results are recorded as the registrant's declaration.
+                from the https location and hashed when the artifact is validated or promoted. An
+                artifact in the <code>{MODEL_SPEC_FORMAT}</code> format holds a model spec, which the
+                platform reads to define the model; bytes in any other format are never deserialized.
+                Scan results are recorded as the registrant's declaration.
               </p>
               <label>
                 Registration JSON<textarea rows="14" bind:value={externalArtifactJSON}></textarea>

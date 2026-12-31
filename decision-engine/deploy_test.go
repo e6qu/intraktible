@@ -4,6 +4,7 @@ package decisionengine_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -97,15 +98,22 @@ func TestVersionPinningAndABRouting(t *testing.T) {
 		t.Fatalf("pinned: got %q, want v1", got)
 	}
 
-	// A/B with 100% challenger -> always the challenger (v2).
-	deploy(domain.DeployVersion{Version: 1, ChallengerVersion: 2, ChallengerPct: 100})
+	// A split deployed before deployments stopped taking one keeps routing: 100%
+	// to the challenger is always the challenger (v2).
+	legacy := func(pct int) {
+		t.Helper()
+		if _, err := log.Append(ctx, flowtest.LegacySplit(id, flowID, "production", 1, 2, pct)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	legacy(100)
 	s := readModel()
 	if got := decide(s, 0); got != "v2" {
 		t.Fatalf("100%% challenger: got %q, want v2", got)
 	}
 
-	// A/B split at 50%: the draw decides champion vs challenger.
-	deploy(domain.DeployVersion{Version: 1, ChallengerVersion: 2, ChallengerPct: 50})
+	// At 50% the draw decides champion vs challenger.
+	legacy(50)
 	s = readModel()
 	if got := decide(s, 10); got != "v2" { // 10 < 50 -> challenger
 		t.Fatalf("split (roll 10): got %q, want v2", got)
@@ -134,6 +142,79 @@ func TestVersionPinningAndABRouting(t *testing.T) {
 	}
 	if !sawChampion || !sawChallenger {
 		t.Fatalf("history should record both variants: champion=%v challenger=%v", sawChampion, sawChallenger)
+	}
+}
+
+// A deployment no longer splits traffic. What was deployed with a split keeps
+// serving it; the stricter rule applies at the next approval or deployment.
+func TestALegacySplitServesUntilTheNextDeploymentAndIsNeverApprovedAgain(t *testing.T) {
+	ctx := context.Background()
+	log, err := eventlog.OpenWAL(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = log.Close() }()
+	id := identity.Identity{Org: "demo", Workspace: "main", Actor: "author"}
+	approver := identity.Identity{Org: "demo", Workspace: "main", Actor: "approver"}
+	h := command.NewHandler(log)
+	flowID, _, err := h.CreateFlow(ctx, id, domain.CreateFlow{Slug: "split", Name: "Split"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []string{"v1", "v2"} {
+		if _, _, _, err := h.PublishVersion(ctx, id, domain.PublishVersion{FlowID: flowID, Graph: flowtest.ConstGraph(v)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	decide := func() string {
+		t.Helper()
+		rm := store.NewMemory()
+		if err := projection.New(log, rm, flows.Projector{}).Start(ctx); err != nil {
+			t.Fatal(err)
+		}
+		dh := command.NewDecideHandler(log, rm, command.WithRoll(func() int { return 0 }))
+		res, err := dh.Decide(ctx, id, "split", "production", nil, command.EntityRef{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Output["decision"].(string)
+	}
+
+	// The log holds a live split and a request for another, both from before.
+	for _, e := range []eventlog.Envelope{
+		flowtest.LegacySplit(id, flowID, "production", 1, 2, 100),
+		flowtest.LegacySplitRequest(id, "req-legacy", flowID, "production", 1, 2, 25),
+	} {
+		if _, err := log.Append(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := decide(); got != "v2" {
+		t.Fatalf("the live split stopped routing: got %q, want v2", got)
+	}
+
+	// The pending request cannot be approved into a new split.
+	_, err = h.ApproveDeployment(ctx, approver, flowID, "req-legacy", "")
+	if !errors.Is(err, command.ErrChallengerRetired) {
+		t.Fatalf("approving a legacy split request: got %v, want ErrChallengerRetired", err)
+	}
+	if got := decide(); got != "v2" {
+		t.Fatalf("a refused approval changed routing: got %q, want v2", got)
+	}
+	if _, err := h.RejectDeployment(ctx, approver, flowID, "req-legacy", "compare in an experiment"); err != nil {
+		t.Fatalf("rejecting the legacy request: %v", err)
+	}
+
+	// The next deployment to the environment ends the split.
+	reqID, _, err := h.RequestDeployment(ctx, id, domain.DeployVersion{FlowID: flowID, Environment: "production", Version: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.ApproveDeployment(ctx, approver, flowID, reqID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := decide(); got != "v1" {
+		t.Fatalf("after a plain deployment: got %q, want v1", got)
 	}
 }
 

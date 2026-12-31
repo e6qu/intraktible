@@ -2,9 +2,11 @@
 
 # intraktible
 
-An open-source, self-hostable **decision platform with a governance layer**: build decision flows
-visually, run them deterministically, and keep every decision replayable from an append-only event
-log.
+An open-source, self-hostable **governed decision platform**, with a credit-lending compliance
+vertical: build decision flows visually, run them deterministically, and keep every decision
+replayable from an append-only event log. Each thing that reaches production has one path there: a
+flow through reviewed changes, a model through recorded lineage, an AI agent through a reviewed
+release, a traffic split through a governed experiment.
 
 - **decision-engine/** — visual flow builder and execution runtime; governed authoring and
   four-eyes deployment; experiments with decision-linked outcomes; durable batch and backtest jobs;
@@ -12,8 +14,8 @@ log.
 - **case-manager/** — governed case types, routing and queues, bulk review, evidence, independent
   QA, SLA operations, analytics, and exact resume of a decision suspended for human review
 - **context-layer/** — entities, events, point-in-time features, and connectors to outside data
-- **agent-manager/** — LLM task agents inside flows and case work: runs, evaluation, governed
-  releases and deployments
+- **agent-manager/** — LLM task agents inside flows and case work: drafts for the sandbox, and
+  governed releases, evaluations, and deployments for everywhere else
 
 Around those: a modeling pipeline (dataset snapshots, training and evaluation jobs), a model-risk
 inventory, and a credit-lending compliance set (fair-lending screening, adverse-action notices,
@@ -26,9 +28,11 @@ OIDC/SAML SSO, SCIM, RBAC · a pluggable AI provider.
 
 **Honest status.** Everything above is implemented and tested, including the tenancy control
 plane: organization, workspace, and membership status govern every request and every background
-job, and quotas refuse the work they meter. What is still open is in [BUGS.md](BUGS.md) and
-[PLAN.md](PLAN.md) §8b.9a (three concepts are modelled twice and are being converged). Where
-intraktible is thin compared with commercial platforms is in [docs/GAPS.md](docs/GAPS.md).
+job, and quotas refuse the work they meter. Three older paths have been retired in favour of the
+governed ones (deployment-level traffic splits, registry agents outside the sandbox, models without
+lineage); what a workspace still runs on them is listed on its **Retired paths** page with the step
+for each. What is still open is in [BUGS.md](BUGS.md). Where intraktible is thin compared with
+commercial platforms is in [docs/GAPS.md](docs/GAPS.md).
 
 Start at **[AGENTS.md](AGENTS.md)** to contribute; **[PLAN.md](PLAN.md)** has the architecture and
 roadmap; a runnable walkthrough is in **[docs/EXAMPLE.md](docs/EXAMPLE.md)**.
@@ -78,7 +82,7 @@ These serve the embedded SPA on **:8080** — no Node needed at runtime.
 
 | Flag | Default | What it does |
 | --- | --- | --- |
-| `--modules` | `all` | Which modules run — `all`, or a comma list of `decision-engine,case-manager,context-layer,agent-manager,hello` |
+| `--modules` | `all` | Which modules run — `all` (every product module), or a comma list of `decision-engine,case-manager,context-layer,agent-manager`. The `hello` example slice is not part of `all`; name it to run it (`all,hello`) |
 | `--store` | `memory` | Projection store: `memory` (ephemeral, rebuilt from the log) · `sqlite` (durable, `<data-dir>/projections.db`) · `postgres` (`INTRAKTIBLE_POSTGRES_DSN`) |
 | `--log` | `file` | Event log: `file` (single-process WAL) · `sqlite` (shared across processes — used by the split profile) · `postgres` (`INTRAKTIBLE_POSTGRES_DSN`) · `nats` (JetStream HA, `INTRAKTIBLE_NATS_URL`) |
 | `--addr` | `:8080` | Listen address |
@@ -102,6 +106,7 @@ intraktible replay                    # rebuild projections from the log into a 
 intraktible replay --as-of 42         # time-travel: rebuild as of seq 42 (read-only rollback)
 intraktible export --flow credit --format mermaid   # export a flow: mermaid | mermaid-state | bpmn | dot | json
 intraktible export --decision <id> --format dot      # export a recorded run: mermaid | dot | json
+intraktible legacy                    # against a running server: what still runs on a retired path, and the step for each
 ```
 
 ### Docker (no Go/Node toolchain needed)
@@ -130,7 +135,7 @@ runbook: [docs/DEPLOY.md](docs/DEPLOY.md); backups/DR: [docs/DR.md](docs/DR.md).
 | `INTRAKTIBLE_AI_STUB` | Opt in to the deterministic canned Stub provider (dev/tests only — never silently substituted) |
 | `INTRAKTIBLE_AI_PRICES` | Per-model token prices (e.g. `gpt-4o=2.5/10`, USD per million input/output tokens) to derive AI run cost on the Observability page |
 | `INTRAKTIBLE_SOURCE_URL` | Where the source of **your** build is published, if you run a modified version. `GET /source` and the page footer offer it to every user, as AGPL §13 requires; unset, they point at this build's commit in the upstream repository |
-| `INTRAKTIBLE_ARTIFACT_TRUSTED_PUBLISHERS` | The publishers whose signatures an external model artifact may carry, as `name=key,name=key` with base64url Ed25519 public keys. Unset, no external artifact can be registered. An artifact is promoted only after the platform fetches its bytes from the `https` location it was registered with and finds the registered hash |
+| `INTRAKTIBLE_ARTIFACT_TRUSTED_PUBLISHERS` | The publishers whose signatures an external model artifact may carry, as `name=key,name=key` with base64url Ed25519 public keys. Unset, no external artifact can be registered. An artifact is promoted only after the platform fetches its bytes from the `https` location it was registered with and finds the registered hash. An artifact in the `intraktible-model-spec` format is also how a model that was not trained by a governed job gets the lineage an approval requires: the platform reads the model's spec from those bytes |
 | `INTRAKTIBLE_MODELING_COMPUTE_UNIT_USD` | What you pay for one modeling compute unit, in USD. Without it the feature catalogue reports compute units and no cost |
 | `INTRAKTIBLE_POSTGRES_DSN` | Postgres DSN for `--store=postgres` / `--log=postgres` |
 | `INTRAKTIBLE_MONITORING_TOKEN` | Optional deployment-only bearer credential (at least 32 non-whitespace characters) for `GET /monitoring/observation`. The endpoint reports projection, event-log, scheduler/worker, and process evidence using `e6qu.monitoring/v2`; without a token it refuses every caller |

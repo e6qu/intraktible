@@ -83,8 +83,8 @@
   // The CSV export must match the rows on screen, which are driven by the applied
   // (URL) filter — not the inputs the user may have edited but not yet applied.
   let applied = $state<AuditFilter>({});
-  // Fetch the CSV via api.ts (so the demo's window.fetch mock serves it) and download
-  // it as a Blob — an <a href="/v1/..."> would navigate past the mock and 404 on the
+  // Fetch the CSV via api.ts (so the demo's fetch bridge serves it) and download
+  // it as a Blob — an <a href="/v1/..."> would navigate past the bridge and 404 on the
   // static demo host.
   async function downloadCsv(): Promise<void> {
     try {

@@ -59,8 +59,8 @@ func agentsCmd(args []string) error {
 		return errors.New(
 			"agents: command required (templates|register|releases|create-release|suites|" +
 				"publish-suite|evaluate|campaigns|adjudicate|compare|export-campaign|" +
-				"request-review|review|deployments|deploy|activate|" +
-				"pause|resume|rollback|assists|assist|retry-assist|cancel-assist|feedback|" +
+				"request-review|review|release-draft|deployments|deploy|activate|" +
+				"pause|resume|rollback|node-runs|assists|assist|retry-assist|cancel-assist|feedback|" +
 				"approvals|tool-decision|incidents|" +
 				"open-incident|resolve-incident|analytics)",
 		)
@@ -94,6 +94,10 @@ func agentsCmd(args []string) error {
 		return agentReview(args[1:])
 	case "deployments":
 		return agentListDeployments(args[1:])
+	case "release-draft":
+		return agentReleaseDraft(args[1:])
+	case "node-runs":
+		return agentNodeRuns(args[1:])
 	case "deploy":
 		return agentDeploy(args[1:])
 	case "activate", "pause", "resume", "rollback":
@@ -384,6 +388,63 @@ func agentListDeployments(args []string) error {
 		return err
 	}
 	items, err := connection.client().ListAgentDeployments(context.Background())
+	if err != nil {
+		return err
+	}
+	return printJSON(items)
+}
+
+// agentReleaseDraft releases one version of a registry draft into governance.
+func agentReleaseDraft(args []string) error {
+	fs := flag.NewFlagSet("agents release-draft", flag.ContinueOnError)
+	connection := bindAgentConnection(fs)
+	agent := fs.String("agent", "", "registry agent name")
+	file := fs.String("file", "", "release terms JSON file: what the draft does not carry")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *agent == "" {
+		return errors.New("agents release-draft: --agent is required")
+	}
+	terms, err := readAgentJSON[client.AgentReleaseTerms](*file)
+	if err != nil {
+		return err
+	}
+	released, err := connection.client().ReleaseAgentDraft(context.Background(), *agent, terms)
+	if err != nil {
+		return err
+	}
+	return printJSON(released)
+}
+
+// agentNodeRuns prints the decision calls one deployment served.
+func agentNodeRuns(args []string) error {
+	fs := flag.NewFlagSet("agents node-runs", flag.ContinueOnError)
+	connection := bindAgentConnection(fs)
+	deployment := fs.String("deployment", "", "agent deployment id")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *deployment == "" {
+		return errors.New("agents node-runs: --deployment is required")
+	}
+	runs, err := connection.client().ListAgentNodeRuns(context.Background(), *deployment)
+	if err != nil {
+		return err
+	}
+	return printJSON(runs)
+}
+
+// legacyCmd prints what the workspace still runs on a retired path, with the
+// step that replaces each: deployment splits, flows whose AI nodes run a
+// registry draft, and models without lineage.
+func legacyCmd(args []string) error {
+	fs := flag.NewFlagSet("legacy", flag.ContinueOnError)
+	connection := bindAgentConnection(fs)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	items, err := connection.client().ListLegacyDependencies(context.Background())
 	if err != nil {
 		return err
 	}

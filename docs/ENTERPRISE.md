@@ -58,9 +58,9 @@ engine, and its data and connector layers are thinner than commercial decisionin
 | Assertions | Input-to-expected cases stored with the flow; they gate promotion. | — |
 | Backtest and what-if | Replay a dataset through any version with nothing recorded; sweep one input to find where the outcome changes. | — |
 | Shadow evaluation | A candidate version runs beside the live one on the same input; its result is never served. | The candidate makes its own connector, model, and AI calls, which can cost money. |
-| Experiments | Exact-version arms, stable subject assignment, exposure only when reached, outcomes with corrections, guarded statistics, reviewed production launch. | A legacy deployment-level challenger still exists beside this (PLAN §8b.9a, E12). |
+| Experiments | Exact-version arms, stable subject assignment, exposure only when reached, outcomes with corrections, guarded statistics, reviewed production launch. | A percentage split deployed before experiments replaced it keeps routing until its environment is next deployed; it is listed under Retired paths. |
 | AI guardrails | Rate limits, PII redaction of prompts and outputs, prompt-injection blocking, per-run token and cost accounting from an operator-supplied price table. | Off by default. |
-| Governed agents | Immutable releases, repeated and adversarial evaluation, reviewed deployments, failure circuits, safety incidents. | Flow AI nodes do not use this layer yet (PLAN §8b.9a, E12). |
+| Governed agents | Immutable releases, repeated and adversarial evaluation, reviewed deployments, failure circuits, safety incidents. | A release that needs a human gate, citations, a remote agent, or a human-approved tool cannot back a flow's AI node; those serve case assists only. |
 
 ### Operations
 

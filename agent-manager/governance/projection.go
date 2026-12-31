@@ -198,6 +198,7 @@ func (Projector) Collections() []string {
 	return []string{
 		CollectionTemplates, CollectionReleases, CollectionSuites, CollectionCampaigns,
 		CollectionDeployments, CollectionAssists, CollectionToolApprovals, CollectionIncidents,
+		CollectionNodeRuns,
 	}
 }
 
@@ -259,6 +260,12 @@ func (Projector) Apply(ctx context.Context, event eventlog.Envelope, st store.St
 		return applyIncidentOpened(ctx, event, st)
 	case TypeSafetyIncidentResolved:
 		return applyIncidentResolved(ctx, event, st)
+	case TypeNodeRunRequested:
+		return applyNodeRunRequested(ctx, event, st)
+	case TypeNodeRunCompleted:
+		return applyNodeRunCompleted(ctx, event, st)
+	case TypeNodeRunFailed:
+		return applyNodeRunFailed(ctx, event, st)
 	default:
 		return nil
 	}

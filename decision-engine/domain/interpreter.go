@@ -24,10 +24,15 @@ const (
 // Input is the record as it exists at this graph position, including every upstream
 // assignment/rule/code/effect result. It is data for the shell, never executable I/O.
 type EffectRequest struct {
-	Kind            EffectKind
-	NodeID          string
-	Reference       string
-	Version         int
+	Kind      EffectKind
+	NodeID    string
+	Reference string
+	Version   int
+	// Governed is set for an AI node that names a governed template: Reference
+	// is the template. Version is zero as the interpreter yields the request;
+	// the shell sets it to the release deployed in the decision's environment
+	// before it records and performs the call.
+	Governed        bool
 	Output          string
 	Prompt          string
 	RequiresConsent string
@@ -233,10 +238,14 @@ func requestEffect(n events.Node, record map[string]any) (EffectRequest, error) 
 		if err := decodeConfig(n, &cfg); err != nil {
 			return EffectRequest{}, err
 		}
-		if cfg.Agent == "" || cfg.Output == "" {
-			return EffectRequest{}, fmt.Errorf("decision-engine: ai node %q needs an agent and an output", n.ID)
+		if cfg.reference() == "" || cfg.Output == "" {
+			return EffectRequest{}, fmt.Errorf("decision-engine: ai node %q needs an agent or template and an output", n.ID)
 		}
-		req.Kind, req.Reference, req.Version, req.Output, req.Prompt = EffectAI, cfg.Agent, cfg.Version, cfg.Output, cfg.Prompt
+		if err := cfg.binding(n.ID); err != nil {
+			return EffectRequest{}, err
+		}
+		req.Kind, req.Reference, req.Version, req.Output, req.Prompt = EffectAI, cfg.reference(), cfg.Version, cfg.Output, cfg.Prompt
+		req.Governed = cfg.Template != ""
 	case events.NodePredict:
 		var cfg predictConfig
 		if err := decodeConfig(n, &cfg); err != nil {
@@ -250,4 +259,16 @@ func requestEffect(n events.Node, record map[string]any) (EffectRequest, error) 
 		return EffectRequest{}, fmt.Errorf("decision-engine: node %q of type %q is not effectful", n.ID, n.Type)
 	}
 	return req, nil
+}
+
+// AgentCall is one AI node's call to the release of a governed agent template.
+// Instruction is the node's literal prompt, empty when the node sends only the
+// decision record it has reached; Input is that record.
+type AgentCall struct {
+	Template    string
+	Release     int
+	Environment string
+	NodeID      string
+	Instruction string
+	Input       map[string]any
 }

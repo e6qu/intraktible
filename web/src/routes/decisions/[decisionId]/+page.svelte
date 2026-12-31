@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import Icon from '#lib/Icon.svelte';
   import Copyable from '#lib/Copyable.svelte';
+  import { effectReference } from '#lib/agent-node';
   import Breadcrumb from '#lib/Breadcrumb.svelte';
   import CommentThread from '#lib/CommentThread.svelte';
   import Skeleton from '#lib/Skeleton.svelte';
@@ -1062,7 +1063,7 @@
             <div class="effect-head">
               <Badge tone={statusTone(effect.status)}>{effect.status}</Badge>
               <b>{effect.node_id}</b>
-              <span>{effect.kind} · {effect.reference}</span>
+              <span>{effectReference(effect)}</span>
               <span class="muted">{effect.scope} · attempt {effect.attempt}</span>
             </div>
             <div class="effect-meta">

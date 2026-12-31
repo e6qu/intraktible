@@ -90,6 +90,18 @@ type ModelDefined struct {
 	Spec     json.RawMessage      `json:"spec"`
 	Lineage  *ModelLineage        `json:"lineage,omitempty"`
 	Training *TrainingPublication `json:"training,omitempty"`
+	Source   *ArtifactSource      `json:"source,omitempty"`
+}
+
+// ArtifactSource pins a model to the registered external artifact its spec was
+// read from. The platform fetched the bytes at StorageRef, found the hash the
+// registration claims, and parsed them as the spec; none of it is the caller's.
+type ArtifactSource struct {
+	ArtifactID   string    `json:"artifact_id"`
+	ArtifactHash string    `json:"artifact_hash"`
+	Publisher    string    `json:"publisher"`
+	StorageRef   string    `json:"storage_ref"`
+	CheckedAt    time.Time `json:"checked_at"`
 }
 
 // ModelLineage pins a trained model to its exact source-to-artifact chain.

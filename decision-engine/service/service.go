@@ -25,6 +25,7 @@ import (
 	"github.com/e6qu/intraktible/decision-engine/flows"
 	"github.com/e6qu/intraktible/decision-engine/grants"
 	"github.com/e6qu/intraktible/decision-engine/history"
+	"github.com/e6qu/intraktible/decision-engine/legacy"
 	"github.com/e6qu/intraktible/decision-engine/models"
 	"github.com/e6qu/intraktible/decision-engine/monitor"
 	"github.com/e6qu/intraktible/decision-engine/policy"
@@ -82,6 +83,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/flows/import", s.importFlow)
 	mux.HandleFunc("POST /v1/flows/import-bundle", s.importBundle)
 	mux.HandleFunc("GET /v1/flows", s.list)
+	mux.HandleFunc("GET /v1/legacy-dependencies", s.legacyDependencies)
 	mux.HandleFunc("GET /v1/flows/{flow_id}", s.get)
 	mux.HandleFunc("PATCH /v1/flows/{flow_id}", s.update)
 	mux.HandleFunc("GET /v1/flows/{slug}/openapi.json", s.flowOpenAPI)
@@ -748,6 +750,17 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteList(w, "flows", fvs, err)
 }
 
+// legacyDependencies lists what the workspace still runs on a retired path,
+// with the step that replaces each.
+func (s *Service) legacyDependencies(w http.ResponseWriter, r *http.Request) {
+	id, ok := httpx.Caller(w, r)
+	if !ok {
+		return
+	}
+	items, err := legacy.List(r.Context(), s.store, id)
+	httpx.WriteList(w, "items", items, err)
+}
+
 func (s *Service) get(w http.ResponseWriter, r *http.Request) {
 	id, ok := httpx.Caller(w, r)
 	if !ok {
@@ -757,22 +770,37 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteOne(w, fv, found, err, "flow not found")
 }
 
+// deployRequest proposes a deployment for review. The proposal may be timed.
 type deployRequest struct {
-	Environment       string `json:"environment"`
-	Version           int    `json:"version"`
-	ChallengerVersion int    `json:"challenger_version,omitempty"`
-	ChallengerPct     int    `json:"challenger_pct,omitempty"`
-	At                string `json:"at,omitempty"`
-	Until             string `json:"until,omitempty"`
+	Environment string `json:"environment"`
+	Version     int    `json:"version"`
+	At          string `json:"at,omitempty"`
+	Until       string `json:"until,omitempty"`
 }
 
-// deploy makes a flow version (and optional A/B challenger) live in an environment.
-func (s *Service) deploy(w http.ResponseWriter, r *http.Request) {
+// versionPlacement is the body of a write that puts one version of a flow in an
+// environment now: a direct deployment, or a shadow assignment (where version 0
+// clears the shadow). Neither is timed, so a body that carries a time is refused
+// rather than applied immediately.
+type versionPlacement struct {
+	Environment string `json:"environment"`
+	Version     int    `json:"version"`
+}
+
+// placeVersion is the shared shape of those writes: decode, gate on the key's
+// environment scope and the caller's grant on the flow, run the command, and
+// answer with what was placed.
+func (s *Service) placeVersion(
+	w http.ResponseWriter,
+	r *http.Request,
+	status int,
+	run func(id identity.Identity, flowID string, placement versionPlacement) (eventlog.Envelope, error),
+) {
 	id, ok := httpx.Caller(w, r)
 	if !ok {
 		return
 	}
-	var req deployRequest
+	var req versionPlacement
 	if err := httpx.DecodeJSON(r, &req); err != nil {
 		httpx.Error(w, http.StatusBadRequest, err)
 		return
@@ -783,20 +811,24 @@ func (s *Service) deploy(w http.ResponseWriter, r *http.Request) {
 	if !s.allowFlow(w, r, id, r.PathValue("flow_id"), req.Environment) {
 		return
 	}
-	e, err := s.cmd.Deploy(r.Context(), id, domain.DeployVersion{
-		FlowID:            r.PathValue("flow_id"),
-		Environment:       req.Environment,
-		Version:           req.Version,
-		ChallengerVersion: req.ChallengerVersion,
-		ChallengerPct:     req.ChallengerPct,
-	})
+	e, err := run(id, r.PathValue("flow_id"), req)
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, err)
 		return
 	}
-	httpx.JSON(w, http.StatusCreated, map[string]any{
+	httpx.JSON(w, status, map[string]any{
 		"environment": req.Environment, "version": req.Version, "event_id": e.ID, "seq": e.Seq,
 	})
+}
+
+// deploy makes a flow version live in an environment.
+func (s *Service) deploy(w http.ResponseWriter, r *http.Request) {
+	s.placeVersion(w, r, http.StatusCreated,
+		func(id identity.Identity, flowID string, req versionPlacement) (eventlog.Envelope, error) {
+			return s.cmd.Deploy(r.Context(), id, domain.DeployVersion{
+				FlowID: flowID, Environment: req.Environment, Version: req.Version,
+			})
+		})
 }
 
 type rollbackRequest struct {
@@ -986,11 +1018,6 @@ func mergePromotionPolicy(req map[string]promotionStageRequest) map[string]event
 	return merged
 }
 
-type shadowRequest struct {
-	Environment string `json:"environment"`
-	Version     int    `json:"version"` // 0 clears the shadow
-}
-
 // getShadow returns the current shadow assignments and the divergence report.
 func (s *Service) getShadow(w http.ResponseWriter, r *http.Request) {
 	id, ok := httpx.Caller(w, r)
@@ -1019,35 +1046,12 @@ func (s *Service) getShadow(w http.ResponseWriter, r *http.Request) {
 
 // setShadow assigns (or clears, with version 0) the shadow version for an env.
 func (s *Service) setShadow(w http.ResponseWriter, r *http.Request) {
-	id, ok := httpx.Caller(w, r)
-	if !ok {
-		return
-	}
-	var req shadowRequest
-	if err := httpx.DecodeJSON(r, &req); err != nil {
-		httpx.Error(w, http.StatusBadRequest, err)
-		return
-	}
-	// Shadow assignment targets an environment — gate it like the other deploy-path
-	// writes (env scope + per-flow grant) instead of only the global role.
-	if !allowEnv(w, r, req.Environment) {
-		return
-	}
-	if !s.allowFlow(w, r, id, r.PathValue("flow_id"), req.Environment) {
-		return
-	}
-	e, err := s.cmd.SetShadow(r.Context(), id, domain.SetShadow{
-		FlowID:      r.PathValue("flow_id"),
-		Environment: req.Environment,
-		Version:     req.Version,
-	})
-	if err != nil {
-		httpx.Error(w, http.StatusBadRequest, err)
-		return
-	}
-	httpx.JSON(w, http.StatusOK, map[string]any{
-		"environment": req.Environment, "version": req.Version, "event_id": e.ID, "seq": e.Seq,
-	})
+	s.placeVersion(w, r, http.StatusOK,
+		func(id identity.Identity, flowID string, req versionPlacement) (eventlog.Envelope, error) {
+			return s.cmd.SetShadow(r.Context(), id, domain.SetShadow{
+				FlowID: flowID, Environment: req.Environment, Version: req.Version,
+			})
+		})
 }
 
 // promote ships the version live in `from` to `to`, carrying the champion only
@@ -1207,11 +1211,9 @@ func (s *Service) requestDeployment(w http.ResponseWriter, r *http.Request) {
 	// flow whose live version is unhealthy is exactly the one whose fix must be
 	// proposable. The gates run on the approval, which is the write that goes live.
 	cmd := domain.DeployVersion{
-		FlowID:            r.PathValue("flow_id"),
-		Environment:       req.Environment,
-		Version:           req.Version,
-		ChallengerVersion: req.ChallengerVersion,
-		ChallengerPct:     req.ChallengerPct,
+		FlowID:      r.PathValue("flow_id"),
+		Environment: req.Environment,
+		Version:     req.Version,
 	}
 	var reqID string
 	var e eventlog.Envelope

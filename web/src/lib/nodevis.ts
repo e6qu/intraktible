@@ -137,7 +137,8 @@ export function nodeSummary(type: string, config: string): string {
     case 'connect':
       return typeof c.connector === 'string' && c.connector ? String(c.connector) : 'connector';
     case 'ai':
-      return typeof c.agent === 'string' && c.agent ? String(c.agent) : 'AI';
+      if (typeof c.template === 'string' && c.template) return String(c.template);
+      return typeof c.agent === 'string' && c.agent ? `${String(c.agent)} (draft)` : 'AI';
     case 'predict':
       return typeof c.model === 'string' && c.model ? String(c.model) : 'prediction';
     case 'subflow': {

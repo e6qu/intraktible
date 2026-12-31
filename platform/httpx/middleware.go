@@ -432,9 +432,12 @@ func requiredRole(method, path string) auth.Role {
 	case strings.HasSuffix(path, "/deployment-requests"), // proposing a deployment (maker)
 		strings.HasSuffix(path, "/releases/{release}/review-request"),
 		path == "/v1/agent-templates",
+		path == "/v1/agents/{name}/release", // a draft entering governance
 		strings.HasSuffix(path, "/agent-templates/{template_id}/releases"),
 		path == "/v1/agent-eval-suites",
 		path == "/v1/modeling/artifacts",
+		strings.HasPrefix(path, "/v1/modeling/artifacts/") &&
+			strings.HasSuffix(path, "/model"), // define the model an artifact holds
 		path == "/v1/modeling/training-jobs",
 		path == "/v1/modeling/evaluation-jobs",
 		path == "/v1/modeling/backfills",

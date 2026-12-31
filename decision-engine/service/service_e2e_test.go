@@ -31,6 +31,7 @@ import (
 	"github.com/e6qu/intraktible/decision-engine/schedule"
 	"github.com/e6qu/intraktible/decision-engine/service"
 	"github.com/e6qu/intraktible/decision-engine/shadow"
+	modelingdomain "github.com/e6qu/intraktible/modeling/domain"
 	"github.com/e6qu/intraktible/platform/auth"
 	"github.com/e6qu/intraktible/platform/effect"
 	"github.com/e6qu/intraktible/platform/entity"
@@ -3353,10 +3354,27 @@ func TestModelApprovalRequiresIndependentValidationOverHTTP(t *testing.T) {
 	validator := api.AddKey("validator-key", auth.APIKey{
 		ID: "validator", Identity: identity.Identity{Org: "demo", Workspace: "main", Actor: "validator"}, Role: auth.RoleApprover,
 	})
+	// A model posted by hand never reaches an approval.
 	maker.Request(t, http.MethodPost, "/v1/models", map[string]any{
-		"name": "risk-governed",
+		"name": "by-hand",
 		"spec": map[string]any{"kind": "logistic", "intercept": -3, "coefficients": map[string]any{"fico": 0.005}},
 	}, http.StatusCreated, nil)
+	var refused struct {
+		Error string `json:"error"`
+	}
+	maker.Request(t, http.MethodPost, "/v1/models/by-hand/approval-request", nil, http.StatusBadRequest, &refused)
+	if !strings.Contains(refused.Error, "defined by hand") {
+		t.Fatalf("refusal = %q", refused.Error)
+	}
+
+	// The governed one was read from a registered artifact, which the modeling
+	// registry has since validated and promoted.
+	makerID := identity.Identity{Org: "demo", Workspace: "main", Actor: "maker"}
+	validatorID := identity.Identity{Org: "demo", Workspace: "main", Actor: "validator"}
+	api.Append(t, flowtest.ArtifactModel(makerID, "risk-governed", "risk-governed-1",
+		json.RawMessage(`{"kind":"logistic","intercept":-3,"coefficients":{"fico":0.005}}`)))
+	api.Append(t, flowtest.ArtifactPromoted(validatorID, "risk-governed-1", modelingdomain.ArtifactValidated))
+	api.Append(t, flowtest.ArtifactPromoted(validatorID, "risk-governed-1", modelingdomain.ArtifactProduction))
 	var requested struct {
 		RequestID string `json:"request_id"`
 	}
@@ -3365,6 +3383,7 @@ func TestModelApprovalRequiresIndependentValidationOverHTTP(t *testing.T) {
 	validation := map[string]any{
 		"dataset": "holdout-2026q2", "metrics": map[string]any{"auc": 0.82},
 		"notes": "Independent holdout review met the documented threshold.", "passed": true,
+		"artifact_id": "risk-governed-1",
 	}
 	// Model authors do not have the validator role, and approval is not a route
 	// around missing evidence.
@@ -3603,10 +3622,22 @@ func TestDecisionsVariantFilterSeparatesArms(t *testing.T) {
 		api.Request(t, http.MethodPost, "/v1/flows/"+created.FlowID+"/versions",
 			map[string]any{"graph": flowtest.ConstGraph(out)}, http.StatusCreated, nil)
 	}
-	// v1 champion, v2 challenger at 50%.
+	// A deployment request no longer takes a split.
 	api.Request(t, http.MethodPost, "/v1/flows/"+created.FlowID+"/deployments",
 		map[string]any{"environment": "staging", "version": 1, "challenger_version": 2, "challenger_pct": 50},
-		http.StatusCreated, nil)
+		http.StatusBadRequest, nil)
+	// Nor a time: a direct deployment is immediate, and one that names a time is
+	// refused rather than applied now. Timed deployments are scheduled or requested.
+	api.Request(t, http.MethodPost, "/v1/flows/"+created.FlowID+"/deployments",
+		map[string]any{"environment": "staging", "version": 1, "at": "2999-01-01T00:00:00Z"},
+		http.StatusBadRequest, nil)
+	var undeployed flows.FlowView
+	api.Request(t, http.MethodGet, "/v1/flows/"+created.FlowID, nil, http.StatusOK, &undeployed)
+	if _, live := undeployed.Deployments["staging"]; live {
+		t.Fatal("a refused deployment went live")
+	}
+	// v1 champion, v2 challenger at 50%, deployed before that.
+	api.Append(t, flowtest.LegacySplit(api.Identity, created.FlowID, "staging", 1, 2, 50))
 
 	const perArm = 3
 	for i := 0; i < perArm*2; i++ {

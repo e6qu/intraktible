@@ -28,7 +28,7 @@ export const HELP = new Map<string, PageHelp>([
         'Define immutable source schemas and route them through independent approval.',
         'Resolve record-quality and source-freshness incidents from one queue.',
         'Create bitemporal dataset snapshots and durable feature backfills.',
-        'Run deterministic training and verify content-addressed artifact signatures.',
+        'Run deterministic training, or define a model from a signed spec artifact, and verify artifact signatures.',
         'Execute independent evaluations and compare champion/challenger evidence.',
         'Trace a production model back through artifact, snapshot, dataset, feature, and schema versions.'
       ],
@@ -747,11 +747,11 @@ export const HELP = new Map<string, PageHelp>([
     {
       title: 'Agent Manager',
       summary:
-        'Configure and run LLM task-agents — a prompt, a model, tools, and an optional structured-output schema — and watch their usage and cost.',
+        'Draft and run LLM task-agents — a prompt, a model, tools, and an optional structured-output schema — and watch their usage and cost. A draft serves the sandbox only.',
       capabilities: [
-        'Define an agent (prompt, model, tools, output schema).',
+        'Define a draft agent (prompt, model, tools, output schema).',
         'See run volume, token usage, and cost across agents.',
-        'Open an agent to run it, version it, and score it against eval cases.'
+        'Open an agent to run it, version it, check it against its cases, and release a version into governance.'
       ],
       journeys: [
         {
@@ -760,7 +760,7 @@ export const HELP = new Map<string, PageHelp>([
             'Open + Define agent.',
             'Set the Name; optionally pin a Provider and Model.',
             'Write the System prompt, list Tools comma-separated, and paste an Output schema (JSON Schema) for structured output.',
-            'Click Define agent — a flow’s AI node can now reference it by name.'
+            'Click Define agent — a flow’s AI node can now run it in the sandbox; release it to run anywhere else.'
           ]
         },
         {
@@ -827,7 +827,8 @@ export const HELP = new Map<string, PageHelp>([
         'Run repeated and adversarial evaluation campaigns and adjudicate individual trials.',
         'Compare baseline and challenger evidence or export a campaign.',
         'Request independent review and approve or reject as a different actor.',
-        'Deploy, pause, resume, or retire an exact release.'
+        'Deploy an exact release to each environment its flows and case assists run in; pause, resume, or retire it.',
+        'See the decision calls each deployment has served: count, failures, and cost at the reviewed prices.'
       ],
       journeys: [
         {
@@ -837,7 +838,7 @@ export const HELP = new Map<string, PageHelp>([
             'Choose an Evaluation suite and click Run evaluation; inspect repeated trial evidence and blocking status.',
             'Click Request independent review and assign a different reviewer.',
             'As the assigned approver, record an approval or rejection reason.',
-            'Choose the environment, record the deployment reason, and click Deploy exact release.'
+            'Choose the environment, record the deployment reason, and click Deploy exact release. Repeat for each environment a flow runs this agent in: a flow version goes live only where a release is active.'
           ]
         },
         {
@@ -866,12 +867,13 @@ export const HELP = new Map<string, PageHelp>([
     {
       title: 'Agent',
       summary:
-        'One agent: run it, review its run history and versions, and check it against an offline eval set.',
+        'One draft agent: run it, review its runs and versions, check it against its cases, and release a version into governance. A draft serves the sandbox only.',
       capabilities: [
         'Run the agent (request/response or streamed) and see the output.',
         'Review past runs and escalate one to a case for human review.',
-        'See the version history and the eval pass-rate.',
-        'Discuss prompt, tool, and eval changes in the Discussion thread — @mentions notify.'
+        'See the version history and how the draft does against its cases.',
+        'Release a version as a governed release; its cases become the suite the release is evaluated on.',
+        'Discuss prompt, tool, and case changes in the Discussion thread — @mentions notify.'
       ],
       journeys: [
         {
@@ -883,11 +885,19 @@ export const HELP = new Map<string, PageHelp>([
           ]
         },
         {
-          name: 'Score it against an eval set',
+          name: 'Check it against its cases',
           steps: [
-            'Under Offline eval, edit the JSON array of cases ({name, prompt, mode, expect}).',
-            'Click Save cases, then Run eval — golden cases record nothing.',
+            'Under Draft cases, edit the JSON array of cases ({name, prompt, mode, expect}).',
+            'Click Save cases, then Run cases — a check while drafting, which records nothing.',
             'Read the pass-rate: passed/total, the percentage badge, and the per-case ✓/✗ list with failure detail.'
+          ]
+        },
+        {
+          name: 'Release a version into governance',
+          steps: [
+            'Under Release this draft, pick the version and describe the task (needed the first time).',
+            'State what a draft does not carry: the input schema, data purposes, an approval mode for each tool, the budget with its reviewed prices, and how the cases are judged.',
+            'Click Release draft version, then follow the link to the governed template to run its evaluation, request review, and deploy it.'
           ]
         },
         {
@@ -908,7 +918,8 @@ export const HELP = new Map<string, PageHelp>([
       summary:
         'Predictive models hosted as data (logistic, GBM, expression, or an external endpoint), referenced from a flow’s Predict node.',
       capabilities: [
-        'Define a model from a spec.',
+        'Define a model from a spec to try it in the sandbox.',
+        'Validate and approve a model that has lineage; one written by hand serves the sandbox only.',
         'See each model’s owner and drift status at a glance.',
         'Capture a baseline and set a drift (PSI) monitor per model.',
         'Reconcile realized outcomes to immutable decision predictions.',
@@ -920,7 +931,17 @@ export const HELP = new Map<string, PageHelp>([
           steps: [
             'Enter a Name and click a starter (logistic, gbm, expression, external) to load a spec.',
             'Edit the Spec (JSON) — the kind and its parameters live in the spec.',
-            'Click Define model — a flow’s Predict node can reference it by name.'
+            'Click Define model — a flow’s Predict node can reference it by name, in the sandbox.',
+            'The model shows as sandbox only: nothing records where it came from, so it cannot be approved.'
+          ]
+        },
+        {
+          name: 'Take a model beyond the sandbox',
+          steps: [
+            'Give it lineage on Modeling: train it with a governed training job, or register its spec as a signed artifact and click Define model from spec.',
+            'On Models, click Governance on its row; the panel names the job or artifact the version came from.',
+            'An approver other than the author records independent validation, citing the artifact shown.',
+            'The author clicks Request approval; the approver approves with a reason once the artifact is at the production stage.'
           ]
         },
         {
@@ -1322,28 +1343,6 @@ export const HELP = new Map<string, PageHelp>([
     }
   ],
   [
-    '/hello',
-    {
-      title: 'Phase 0 vertical slice',
-      summary:
-        'A live, minimal demo of the backbone: one command through the event log, a projection, the API, and this UI.',
-      capabilities: [
-        'Record a hello command and see its sequence number.',
-        'Refresh the stats projection to watch the count advance.'
-      ],
-      journeys: [
-        {
-          name: 'Exercise the backbone',
-          steps: [
-            'Type a name and click Say hello — a command is recorded to the event log.',
-            'Read the output: POST /v1/hello → seq N and the response JSON.',
-            'Click Refresh to re-read the stats projection and see the count advance.'
-          ]
-        }
-      ]
-    }
-  ],
-  [
     '/me',
     {
       title: 'My account',
@@ -1360,6 +1359,29 @@ export const HELP = new Map<string, PageHelp>([
             'Open My account from the account menu in the header.',
             'Review the identity, role, organization, and workspace shown for this session.',
             'Click Sign out to end the application session.'
+          ]
+        }
+      ]
+    }
+  ],
+  [
+    '/legacy',
+    {
+      title: 'Retired paths',
+      summary:
+        'What this workspace still runs on a path that has been replaced. Nothing listed has stopped; the stricter rule applies the next time it is deployed or approved.',
+      capabilities: [
+        'See each deployment split, live AI node on a registry draft, and model without lineage, with its owner.',
+        'Read what keeps working, what the next deployment or approval will be refused, and the step that replaces it.',
+        'Follow the link to where the step starts; an entry leaves the list when the step is taken.'
+      ],
+      journeys: [
+        {
+          name: 'Clear an entry',
+          steps: [
+            'Find your entries by the owner shown on each.',
+            'Read What to do, then follow the link beside it: experiments for a split, the agent for a registry draft, modeling for a model.',
+            'Take the step there, then return and click Reload — the entry is gone.'
           ]
         }
       ]

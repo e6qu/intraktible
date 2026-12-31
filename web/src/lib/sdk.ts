@@ -345,6 +345,75 @@ export interface AgentRelease {
   created_at: string;
 }
 
+// One call a decision's AI node made to a deployed release.
+export interface AgentNodeRun {
+  run_id: string;
+  template_id: string;
+  release: number;
+  deployment_id: string;
+  environment: 'sandbox' | 'staging' | 'production';
+  node_id: string;
+  status: 'running' | 'completed' | 'failed';
+  provider: string;
+  model: string;
+  attempts: number;
+  latency_ms: number;
+  prompt_tokens: number;
+  output_tokens: number;
+  cost_usd: number;
+  reason?: string;
+  requested_by: string;
+  requested_at: string;
+  closed_at?: string;
+}
+
+export interface AgentNodeRuns {
+  totals: {
+    runs: number;
+    completed: number;
+    failed: number;
+    running: number;
+    prompt_tokens: number;
+    output_tokens: number;
+    cost_usd: number;
+  };
+  node_runs: AgentNodeRun[];
+}
+
+// What releasing a registry draft into governance recorded.
+export interface AgentDraftReleased {
+  template_id: string;
+  template_registered: boolean;
+  release: number;
+  spec_hash: string;
+  suite_id?: string;
+  suite_version?: number;
+  cases: number;
+}
+
+// One thing that still runs on a retired path, and the step that replaces it.
+export interface LegacyDependency {
+  kind: 'deployment_split' | 'registry_agent' | 'model_without_lineage';
+  owner?: string;
+  flow_id?: string;
+  flow_name?: string;
+  environment?: string;
+  version?: number;
+  serving?: 'live' | 'challenger' | 'shadow' | 'experiment_arm';
+  challenger_version?: number;
+  challenger_pct?: number;
+  node_id?: string;
+  agent?: string;
+  agent_version?: number;
+  experiment_id?: string;
+  model?: string;
+  model_version?: number;
+  pending?: boolean;
+  keeps: string;
+  stops: string;
+  step: string;
+}
+
 export interface AgentDeployment {
   deployment_id: string;
   template_id: string;
@@ -1079,6 +1148,32 @@ export class Client {
       input
     );
     return out.deployment_id;
+  }
+
+  // The calls flows' AI nodes made to one deployment: totals and the most recent.
+  listAgentNodeRuns(deploymentId: string): Promise<AgentNodeRuns> {
+    return this.request(
+      'GET',
+      `/v1/agent-deployments/${encodeURIComponent(deploymentId)}/node-runs`
+    );
+  }
+
+  // Carries one version of a registry draft, and the cases kept beside it, into
+  // agent governance. terms state what a draft does not carry.
+  releaseAgentDraft(
+    agent: string,
+    terms: Record<string, unknown> & { version: number }
+  ): Promise<AgentDraftReleased> {
+    return this.request('POST', `/v1/agents/${encodeURIComponent(agent)}/release`, terms);
+  }
+
+  // What the workspace still runs on a retired path, with the step for each.
+  async listLegacyDependencies(): Promise<LegacyDependency[]> {
+    const out = await this.request<{ items?: LegacyDependency[] }>(
+      'GET',
+      '/v1/legacy-dependencies'
+    );
+    return out.items ?? [];
   }
 
   getAgentDeployment(deploymentId: string): Promise<AgentDeployment> {

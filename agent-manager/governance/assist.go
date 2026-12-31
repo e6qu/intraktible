@@ -204,9 +204,23 @@ reviewer suggestion and must not claim to have made or executed the terminal dec
 		}
 		invocationID = approved.InvocationID
 	}
-	response, usage, attempts, toolCalls, err := r.complete(
-		runCtx, provider, request, release, invocationID, system, string(prompt), approved,
-	)
+	conversation := invocation{
+		release: release, invocationID: invocationID, actor: request.RequestedBy,
+		system: system, prompt: string(prompt), schema: assistEnvelopeSchema,
+		tools: r.tools, approved: approved,
+		ask: func(ctx context.Context, round int, providerRequest ai.Request) (ai.Response, error) {
+			if !release.Spec.AllowRemoteAgent {
+				return provider.Complete(ctx, providerRequest)
+			}
+			return r.remote.Complete(
+				ctx, release, request.RequestedBy, "case_assist:"+string(request.Kind),
+				invocationID,
+				fmt.Sprintf("%s:round:%d", remoteIdempotency(request), round),
+				request.EvidenceIDs, providerRequest,
+			)
+		},
+	}
+	response, usage, attempts, toolCalls, err := conversation.complete(runCtx)
 	if err != nil {
 		return AssistResult{}, err
 	}
@@ -254,15 +268,27 @@ reviewer suggestion and must not claim to have made or executed the terminal dec
 	return result, nil
 }
 
-func (r *AssistRunner) complete(
+// invocation is one conversation with a release's model under the limits the
+// release was reviewed with: its attempts, its tool grants and their argument
+// contracts, and its per-run budget. A case assist and a decision's AI node
+// both run through it. ask sends one round to the model the release names.
+type invocation struct {
+	release      ReleaseView
+	invocationID string
+	actor        string
+	system       string
+	prompt       string
+	schema       json.RawMessage
+	tools        agents.Toolbox
+	approved     *ApprovedToolCall
+	ask          func(ctx context.Context, round int, request ai.Request) (ai.Response, error)
+}
+
+func (inv invocation) complete(
 	ctx context.Context,
-	provider ai.Provider,
-	request AssistRequested,
-	release ReleaseView,
-	invocationID, system, prompt string,
-	approved *ApprovedToolCall,
 ) (ai.Response, ai.Usage, int, []ToolExecution, error) {
-	toolSpecs, policies, err := r.resolveTools(release.Spec.Tools)
+	release, invocationID, approved := inv.release, inv.invocationID, inv.approved
+	toolSpecs, policies, err := resolveTools(inv.tools, release.Spec.Tools)
 	if err != nil {
 		return ai.Response{}, ai.Usage{}, 0, nil, err
 	}
@@ -276,20 +302,10 @@ func (r *AssistRunner) complete(
 		var callErr error
 		for attempt := 1; attempt <= release.Spec.MaxAttempts; attempt++ {
 			attempts++
-			providerRequest := ai.Request{
-				Model: release.Spec.Model, System: system, Prompt: prompt,
-				Schema: assistEnvelopeSchema, Tools: toolSpecs, History: history,
-			}
-			if release.Spec.AllowRemoteAgent {
-				response, callErr = r.remote.Complete(
-					ctx, release, request.RequestedBy, "case_assist:"+string(request.Kind),
-					invocationID,
-					fmt.Sprintf("%s:round:%d", remoteIdempotency(request), round),
-					request.EvidenceIDs, providerRequest,
-				)
-			} else {
-				response, callErr = provider.Complete(ctx, providerRequest)
-			}
+			response, callErr = inv.ask(ctx, round, ai.Request{
+				Model: release.Spec.Model, System: inv.system, Prompt: inv.prompt,
+				Schema: inv.schema, Tools: toolSpecs, History: history,
+			})
 			usage = usage.Add(response.Usage)
 			if callErr == nil || ctx.Err() != nil {
 				break
@@ -297,7 +313,7 @@ func (r *AssistRunner) complete(
 		}
 		if callErr != nil {
 			return ai.Response{}, usage, attempts, executions, fmt.Errorf(
-				"agent governance: assist provider: %w", callErr,
+				"agent governance: provider: %w", callErr,
 			)
 		}
 		if _, budgetErr := enforceInvocationBudget(
@@ -372,10 +388,10 @@ func (r *AssistRunner) complete(
 			Role: "assistant", ToolCalls: response.ToolCalls,
 		})
 		for _, item := range validated {
-			result, err := r.tools.Call(
+			result, err := inv.tools.Call(
 				ctx,
 				identity.Identity{
-					Org: release.Org, Workspace: release.Workspace, Actor: request.RequestedBy,
+					Org: release.Org, Workspace: release.Workspace, Actor: inv.actor,
 				},
 				item.call.Name, item.arguments,
 			)
@@ -417,7 +433,8 @@ type validatedToolCall struct {
 	policy        ToolPolicy
 }
 
-func (r *AssistRunner) resolveTools(
+func resolveTools(
+	toolbox agents.Toolbox,
 	configured []ToolPolicy,
 ) ([]ai.Tool, map[string]ToolPolicy, error) {
 	policies := make(map[string]ToolPolicy, len(configured))
@@ -427,12 +444,12 @@ func (r *AssistRunner) resolveTools(
 		if policy.Mode == ToolForbidden {
 			continue
 		}
-		if r.tools == nil {
+		if toolbox == nil {
 			return nil, nil, fmt.Errorf(
 				"agent governance: tool %q has no platform toolbox", policy.Name,
 			)
 		}
-		spec, found := r.tools.Spec(policy.Name)
+		spec, found := toolbox.Spec(policy.Name)
 		if !found {
 			return nil, nil, fmt.Errorf(
 				"agent governance: tool %q is unavailable", policy.Name,

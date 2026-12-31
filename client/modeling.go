@@ -384,6 +384,16 @@ func (c *Client) ChangeArtifactStage(
 	)
 }
 
+// DefineModelFromArtifact defines the model a registered model-spec artifact
+// holds. The server reads the spec from the artifact's bytes; nothing about
+// the model is sent.
+func (c *Client) DefineModelFromArtifact(ctx context.Context, artifactID string) (CommandResult, error) {
+	return do[CommandResult](
+		ctx, c, http.MethodPost,
+		"/v1/modeling/artifacts/"+url.PathEscape(artifactID)+"/model", nil,
+	)
+}
+
 func (c *Client) GetArtifact(ctx context.Context, artifactID string) (ArtifactView, error) {
 	return do[ArtifactView](
 		ctx, c, http.MethodGet,

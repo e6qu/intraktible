@@ -24,6 +24,7 @@ import (
 	"github.com/e6qu/intraktible/agent-manager/domain"
 	"github.com/e6qu/intraktible/agent-manager/eval"
 	"github.com/e6qu/intraktible/agent-manager/events"
+	"github.com/e6qu/intraktible/agent-manager/governance"
 	caseevents "github.com/e6qu/intraktible/case-manager/events"
 	"github.com/e6qu/intraktible/platform/ai"
 	"github.com/e6qu/intraktible/platform/effect"
@@ -50,6 +51,8 @@ type Handler struct {
 	tools agents.Toolbox
 	now   func() time.Time
 	newID func() string
+	// governance is where a draft is released to; nil when it is not enabled.
+	governance *governance.Handler
 
 	jobs           chan asyncJob // local wake-up queue; the durable log is authoritative
 	enqueueOnStart bool
