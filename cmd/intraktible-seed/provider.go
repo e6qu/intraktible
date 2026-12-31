@@ -83,17 +83,35 @@ func (p *scriptedProvider) release(prompt string) {
 	}
 }
 
+// scriptKey is what a prompt's scripted response is registered under. A flow's
+// AI node sends a governed release its literal prompt wrapped with the decision
+// record it has reached; the record differs for every decision, so such a call
+// is keyed on the literal prompt alone. Every other prompt is its own key.
+func scriptKey(prompt string) string {
+	var node struct {
+		Trust       string          `json:"trust"`
+		Instruction string          `json:"instruction"`
+		Input       json.RawMessage `json:"input"`
+	}
+	if json.Unmarshal([]byte(prompt), &node) == nil && node.Trust == "governed" &&
+		node.Instruction != "" && len(node.Input) > 0 {
+		return node.Instruction
+	}
+	return prompt
+}
+
 // Complete serves the registered response for the prompt. Token usage is derived
 // from the prompt/output lengths so run-cost rollups have numbers to add up, and the
 // scripted clock advances by an LLM-shaped latency so decisions and runs that
 // crossed a model carry believable durations.
 func (p *scriptedProvider) Complete(_ context.Context, req ai.Request) (ai.Response, error) {
+	key := scriptKey(req.Prompt)
 	p.mu.Lock()
-	gate, gated := p.gate[req.Prompt]
-	gateErr := p.gateResult[req.Prompt]
-	failText, failed := p.failures[req.Prompt]
-	text, hasText := p.texts[req.Prompt]
-	obj, hasObj := p.objects[req.Prompt]
+	gate, gated := p.gate[key]
+	gateErr := p.gateResult[key]
+	failText, failed := p.failures[key]
+	text, hasText := p.texts[key]
+	obj, hasObj := p.objects[key]
 	p.mu.Unlock()
 
 	if gated {

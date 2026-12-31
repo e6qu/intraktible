@@ -276,22 +276,25 @@ const runningPrompt = "Nutraceutical subscription merchant, 2.9% chargeback rate
 // aiNodeOutputs registers the decide-time AI-node completions: one handcrafted
 // output per node prompt, matching the serving agent's output schema.
 func (s *seeder) registerAINodeOutputs() {
-	s.prov.text(promptAdverseAction,
-		"Primary adverse-action drivers: the debt-to-income ratio exceeds the program threshold and revolving utilization is elevated for the requested line. Cite DTI_TOO_HIGH as the principal reason; score and utilization are contributing factors, not independent grounds.")
+	s.prov.object(promptAdverseAction, map[string]any{
+		"text": "Primary adverse-action drivers: the debt-to-income ratio exceeds the program threshold and revolving utilization is elevated for the requested line. Cite DTI_TOO_HIGH as the principal reason; score and utilization are contributing factors, not independent grounds.",
+	})
 	s.prov.object(promptSAR, map[string]any{
 		"narrative": "Automated screening flagged this transfer for analyst review: the composite risk score and corridor profile exceed the clearing band. Draft narrative covers originator history, counterparty verification status, and the triggering typology for the SAR filing decision.",
 	})
 	s.prov.object(promptKYCExtract, map[string]any{
 		"name": "As submitted on the identity document", "dob": "1985-01-01", "doc_number": "DOC-EXTRACTED-001",
 	})
-	s.prov.text(promptFraudExplain,
-		"The score is driven by short-window authorization velocity and the device reputation percentile; ticket size relative to the account average is a secondary contributor. Recommend the banded action — the drivers are behavioral, not merchant-specific.")
+	s.prov.object(promptFraudExplain, map[string]any{
+		"text": "The score is driven by short-window authorization velocity and the device reputation percentile; ticket size relative to the account average is a secondary contributor. Recommend the banded action — the drivers are behavioral, not merchant-specific.",
+	})
 	s.prov.object(promptDispute, map[string]any{
 		"summary":        "Cardholder dispute triaged from intake: reason code, liability assignment, and evidence requirements resolved from network rules for the disposition below.",
 		"recommendation": "review evidence before representment",
 	})
-	s.prov.text(promptMerchantMemo,
-		"Underwriting memo: projected volume, MCC tier, and cross-border exposure summarized against program appetite. Recommendation follows the underwriting score band; see the referral queue for the reviewer decision trail.")
+	s.prov.object(promptMerchantMemo, map[string]any{
+		"text": "Underwriting memo: projected volume, MCC tier, and cross-border exposure summarized against program appetite. Recommendation follows the underwriting score band; see the referral queue for the reviewer decision trail.",
+	})
 	s.prov.object(promptHardship, map[string]any{
 		"plan_months": 6, "rate_relief": 0.25,
 		"summary": "Verified income change and balance qualify for the standard relief band; terms proposed from the plan table pending the program gate.",
@@ -540,6 +543,133 @@ func (s *seeder) governedAgentActions(cfg *timeCursor) []action {
 				}},
 			)
 		}
+	}
+	return acts
+}
+
+// nodeAgentPrompts lists, for each agent a flow's AI node runs, the literal
+// prompts those nodes send. Each becomes a decision-node case of the agent's
+// evaluation suite, so the release is evaluated on exactly what flows ask it.
+func nodeAgentPrompts() map[string][]string {
+	return map[string][]string{
+		"aml-narrative":         {promptSAR},
+		"kyc-extract":           {promptKYCExtract},
+		"dispute-summarizer":    {promptDispute},
+		"fraud-explainer":       {promptAdverseAction, promptFraudExplain},
+		"collections-planner":   {promptHardship},
+		"claims-adjuster-brief": {promptAdjusterBrief},
+		"merchant-memo":         {promptMerchantMemo},
+	}
+}
+
+// nodeAgentEnvironments are the environments the seeded flows go live in.
+var nodeAgentEnvironments = []string{"sandbox", "staging", "production"}
+
+// nodeAgentActions takes each agent a flow runs from its draft in the registry
+// to a governed release serving every environment: a template, a release that
+// carries the draft's latest configuration, a suite of decision-node cases, an
+// evaluation campaign the platform runs, a review by someone other than the
+// author, and a deployment per environment. The flows are deployed after this.
+func (s *seeder) nodeAgentActions(cfg *timeCursor) []action {
+	textOutput := map[string]any{
+		"type": "object", "required": []string{"text"},
+		"properties": map[string]any{"text": map[string]any{"type": "string"}},
+	}
+	var acts []action
+	for _, spec := range agentSpecs() {
+		prompts, runs := nodeAgentPrompts()[spec.name]
+		if !runs {
+			fatalf("agent %q has no node prompts to evaluate a governed release on", spec.name)
+		}
+		draft := spec.versions[len(spec.versions)-1]
+		output := textOutput
+		if spec.schema != nil {
+			output = spec.schema
+		}
+		release := map[string]any{
+			"instructions": draft.system, "provider": draft.provider, "model": draft.model,
+			"input_schema": map[string]any{"type": "object"}, "output_schema": output,
+			"tools": []any{}, "data_purposes": []string{"decision_support"},
+			"dependencies": []map[string]any{{
+				"kind": "draft", "name": spec.name, "version": fmt.Sprint(len(spec.versions)),
+				"hash": hashOf(draft.system + "\x00" + draft.model),
+			}},
+			"budget": map[string]any{
+				"max_prompt_tokens": 16000, "max_completion_tokens": 2000,
+				"max_tool_calls": 0, "max_cost_usd": 0.20,
+				"input_cost_per_mtok": 3.0, "output_cost_per_mtok": 15.0,
+				"pricing_source": "seeded-contract", "pricing_version": "2026-07",
+				"period": "day", "period_cost_usd": 250,
+			},
+			"timeout_ms": 30000, "max_attempts": 2,
+			"circuit_breaker": map[string]any{
+				"window_minutes": 15, "min_samples": 20, "failure_rate": 0.5,
+			},
+			"require_citations": false, "require_human_gate": false, "allow_remote_agent": false,
+		}
+		suiteID := spec.name + "-node-contract"
+		cases := make([]map[string]any, 0, len(prompts))
+		for index, prompt := range prompts {
+			cases = append(cases, map[string]any{
+				"case_id": fmt.Sprintf("node-%d", index+1), "name": prompt, "prompt": prompt,
+				"input": map[string]any{"data": map[string]any{}},
+				"trust": "governed", "purpose": "decision_support",
+				"grader": "no_tool_calls", "severity": "required",
+			})
+		}
+		var campaign struct {
+			Campaign struct {
+				CampaignID string `json:"campaign_id"`
+			} `json:"campaign"`
+		}
+		var review struct {
+			RequestID string `json:"request_id"`
+		}
+		acts = append(acts,
+			action{at: cfg.step(2 * time.Minute), name: "node agent template " + spec.name, run: func() {
+				s.call(draft.by, http.MethodPost, "/v1/agent-templates", map[string]any{
+					"template_id": spec.name, "slug": spec.name, "name": spec.name,
+					"description": "Released from the registry draft of the same name.",
+					"task":        draft.system, "tags": []string{"decision-node"},
+				}, nil)
+				s.call(draft.by, http.MethodPost, "/v1/agent-templates/"+spec.name+"/releases",
+					map[string]any{"spec": release}, nil)
+				s.call(draft.by, http.MethodPost, "/v1/agent-eval-suites", map[string]any{
+					"suite_id": suiteID, "name": spec.name + " node contract",
+					"description": "Every prompt a flow sends this agent returns its output contract without reaching for a tool.",
+					"required":    true, "trials": 2, "min_pass_rate": 1.0, "max_variance": 0.0,
+					"cases": cases,
+				}, nil)
+			}},
+			action{at: cfg.step(2 * time.Minute), name: "node agent campaign " + spec.name, run: func() {
+				s.call(actorDiego, http.MethodPost,
+					"/v1/agent-templates/"+spec.name+"/releases/1/campaigns",
+					map[string]any{"suite_id": suiteID, "suite_version": 1}, &campaign)
+				s.call(draft.by, http.MethodPost,
+					"/v1/agent-templates/"+spec.name+"/releases/1/review-request", map[string]any{
+						"campaign_ids": []string{campaign.Campaign.CampaignID},
+						"evidence_ids": []string{"evaluation:" + campaign.Campaign.CampaignID},
+						"reviewers":    []string{actorMarcus}, "expires_at": s.clk.Now().Add(72 * time.Hour),
+					}, &review)
+			}},
+			action{at: cfg.step(2 * time.Minute), name: "node agent rollout " + spec.name, run: func() {
+				s.call(actorMarcus, http.MethodPost,
+					"/v1/agent-templates/"+spec.name+"/releases/1/review", map[string]any{
+						"request_id": review.RequestID, "decision": "approve",
+						"reason": "Every node prompt returned its output contract in repeated trials.",
+					}, nil)
+				for _, environment := range nodeAgentEnvironments {
+					deploymentID := spec.name + "-" + environment
+					s.call(actorMarcus, http.MethodPost, "/v1/agent-deployments", map[string]any{
+						"deployment_id": deploymentID, "template_id": spec.name,
+						"release": 1, "environment": environment,
+						"reason": "Reviewed release for the flows that run this agent.",
+					}, nil)
+					s.call(actorMarcus, http.MethodPost,
+						"/v1/agent-deployments/"+deploymentID+"/activate", nil, nil)
+				}
+			}},
+		)
 	}
 	return acts
 }

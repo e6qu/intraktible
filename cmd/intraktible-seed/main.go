@@ -166,6 +166,7 @@ func buildSeed() ([]eventlog.Envelope, demoOperationalState) {
 	acts = append(acts, s.contextConfigActions(cfg)...)
 	acts = append(acts, s.agentConfigActions(cfg)...)
 	acts = append(acts, s.governedAgentActions(cfg)...)
+	acts = append(acts, s.nodeAgentActions(cfg)...)
 	acts = append(acts, s.caseConfigActions(cfg)...)
 	acts = append(acts, s.flowActions(cfg)...)
 	acts = append(acts, s.policyActions(cfg)...)
@@ -584,7 +585,7 @@ func spotCheck(srv *server.Server) string {
 		Templates []json.RawMessage `json:"templates"`
 	}
 	get("/v1/agent-templates", &governed)
-	requireEq("governed agent templates", len(governed.Templates), 1)
+	requireEq("governed agent templates", len(governed.Templates), 1+len(nodeAgentPrompts()))
 	var releases struct {
 		Releases []struct {
 			Status string `json:"status"`
@@ -601,12 +602,12 @@ func spotCheck(srv *server.Server) string {
 		} `json:"deployments"`
 	}
 	get("/v1/agent-deployments", &agentDeployments)
-	requireEq("governed agent deployments", len(agentDeployments.Deployments), 1)
-	if agentDeployments.Deployments[0].Status != "active" {
-		fatalf(
-			"round trip: governed deployment status = %q, want active",
-			agentDeployments.Deployments[0].Status,
-		)
+	requireEq("governed agent deployments", len(agentDeployments.Deployments),
+		1+len(nodeAgentPrompts())*len(nodeAgentEnvironments))
+	for _, deployment := range agentDeployments.Deployments {
+		if deployment.Status != "active" {
+			fatalf("round trip: governed deployment status = %q, want active", deployment.Status)
+		}
 	}
 
 	var runs struct {

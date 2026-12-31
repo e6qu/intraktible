@@ -65,6 +65,11 @@ func (h *DecideHandler) RecoverInterrupted(ctx context.Context, owner string) (R
 	// 345,970 events once per second in order to look for events on a stream that
 	// held zero of them: two CPU cores burned permanently to do nothing, and the
 	// cost grew with every event ever appended.
+	// A lease is judged against the time the log was read, taken first. The scan
+	// below works from that snapshot while its decisions keep running: judged
+	// against the time the scan reaches a decision, one that was healthy when
+	// read, and has finished since, would be claimed and then abandoned.
+	asOf := h.now()
 	all, err := h.log.ReadStream(ctx, events.StreamDecisions, 0)
 	if err != nil {
 		return RecoverySummary{}, fmt.Errorf("decision-engine: read recovery log: %w", err)
@@ -78,8 +83,7 @@ func (h *DecideHandler) RecoverInterrupted(ctx context.Context, owner string) (R
 		if generation.finalized || generation.started.DecisionID == "" {
 			continue
 		}
-		now := h.now()
-		if generation.leaseUntil.After(now) {
+		if generation.leaseUntil.After(asOf) {
 			continue
 		}
 		runnable, err := h.tenants.Run(ctx, generation.id.Org, generation.id.Workspace)

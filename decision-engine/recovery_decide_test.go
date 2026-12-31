@@ -593,3 +593,126 @@ func TestDecisionRecoveryRepairsPreApprovalFastPath(t *testing.T) {
 		t.Fatalf("second recovery = %+v, %v", second, err)
 	}
 }
+
+// passingTimeLog lets time pass while a recovery scan holds the log it has just
+// read: a scan over a long decisions stream takes time, and the decisions in
+// its snapshot keep running meanwhile.
+type passingTimeLog struct {
+	eventlog.Log
+	mu     sync.Mutex
+	passes func()
+}
+
+func (l *passingTimeLog) ReadStream(ctx context.Context, stream string, fromSeq uint64) ([]eventlog.Envelope, error) {
+	read, err := l.Log.ReadStream(ctx, stream, fromSeq)
+	l.mu.Lock()
+	passes := l.passes
+	l.mu.Unlock()
+	if passes != nil && stream == events.StreamDecisions {
+		passes()
+	}
+	return read, err
+}
+
+// heldConnector answers only once the test lets it, so a decision can be caught
+// mid-flight.
+type heldConnector struct {
+	reached chan struct{}
+	release chan struct{}
+}
+
+func (c *heldConnector) Fetch(context.Context, identity.Identity, string, json.RawMessage) (json.RawMessage, error) {
+	close(c.reached)
+	<-c.release
+	return json.RawMessage(`{"score":80}`), nil
+}
+
+func (*heldConnector) EffectDelivery(context.Context, identity.Identity, string) (effect.Delivery, error) {
+	return effect.AtLeastOnce, nil
+}
+
+// A decision that was still inside its lease when the scan read the log is left
+// alone, however much later the scan reaches it. Judging the lease against the
+// time the scan got to the decision would claim a healthy decision for
+// recovery and then fail to repeat what it had already recorded.
+func TestRecoveryJudgesALeaseAgainstTheTimeItReadTheLog(t *testing.T) {
+	ctx := context.Background()
+	base := eventlog.NewMemory()
+	id := identity.Identity{Org: "demo", Workspace: "main", Actor: "caller"}
+	st := store.NewMemory()
+	publishFlow(t, ctx, base, st, id, "recover-risk", "Recover risk", flowtest.ConnectGraph())
+
+	var clockMu sync.Mutex
+	clock := time.Date(2026, 7, 30, 15, 0, 0, 0, time.UTC)
+	now := func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return clock
+	}
+	log := &passingTimeLog{Log: base}
+	connector := &heldConnector{reached: make(chan struct{}), release: make(chan struct{})}
+	handler := command.NewDecideHandler(log, st, command.WithConnectors(connector), command.WithNow(now))
+
+	decided := make(chan error, 1)
+	go func() {
+		res, err := handler.Decide(ctx, id, "recover-risk", "sandbox", map[string]any{}, command.EntityRef{})
+		if err == nil && res.Status != "completed" {
+			err = errors.New("decision " + string(res.Status) + ": " + res.Error)
+		}
+		decided <- err
+	}()
+	<-connector.reached
+
+	// An hour passes between the scan reading the log and reaching the decision.
+	log.mu.Lock()
+	log.passes = func() {
+		clockMu.Lock()
+		clock = clock.Add(time.Hour)
+		clockMu.Unlock()
+	}
+	log.mu.Unlock()
+	summary, err := handler.RecoverInterrupted(ctx, "worker-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.Claimed != 0 {
+		t.Fatalf("a decision inside its lease when the log was read was claimed for recovery: %+v", summary)
+	}
+	log.mu.Lock()
+	log.passes = nil
+	log.mu.Unlock()
+
+	close(connector.release)
+	if err := <-decided; err != nil {
+		t.Fatalf("the running decision did not complete: %v", err)
+	}
+	envelopes, err := base.Read(ctx, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, envelope := range envelopes {
+		if envelope.Type == events.TypeRecoveryClaimed {
+			t.Fatal("a healthy decision carries a recovery claim")
+		}
+	}
+
+	// A decision whose lease had run out before the log was read is still claimed.
+	clockMu.Lock()
+	clock = clock.Add(time.Hour)
+	clockMu.Unlock()
+	interrupted := &failEventOnceLog{Log: base, eventType: events.TypeEffectSucceeded}
+	if _, err := command.NewDecideHandler(
+		interrupted, st, command.WithConnectors(&recoveryConnector{delivery: effect.ReplaySafe}), command.WithNow(now),
+	).Decide(ctx, id, "recover-risk", "sandbox", map[string]any{}, command.EntityRef{}); err == nil {
+		t.Fatal("injected success-record failure did not interrupt the decision")
+	}
+	summary, err = command.NewDecideHandler(
+		base, st, command.WithConnectors(&recoveryConnector{delivery: effect.ReplaySafe}), command.WithNow(now),
+	).RecoverInterrupted(ctx, "worker-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.Claimed != 1 || summary.Recovered != 1 {
+		t.Fatalf("an interrupted decision was not recovered: %+v", summary)
+	}
+}
