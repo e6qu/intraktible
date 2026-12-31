@@ -160,8 +160,8 @@ test('a different actor approves a governed model with recorded reasoning', asyn
   await page.evaluate(() => localStorage.setItem('intraktible-persona', 'manager'));
   await page.reload();
   const primary = page.getByRole('navigation', { name: 'Primary' });
-  await expect(primary.getByText('Flows')).toBeVisible();
-  await expect(primary.getByText('Models')).toBeVisible();
+  await expect(primary.getByRole('link', { name: 'Flows', exact: true })).toBeVisible();
+  await expect(primary.getByRole('link', { name: 'Models', exact: true })).toBeVisible();
   const pending = page.getByRole('region', { name: 'Pending approvals' });
   await expect(pending).toContainText(name);
   await expect(pending).toContainText('model');

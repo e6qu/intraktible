@@ -93,22 +93,22 @@ test('a builder preview run shows a verdict but records no decision', async ({ p
 });
 
 // The demo identity switcher changes the signed-in role, and role-gated nav reacts
-// live: admin-only surfaces (Model risk, Audit) vanish for a non-admin viewer.
+// live: admin-only surfaces (Fair lending, Audit) vanish for a non-admin viewer.
 test('switching demo role updates the role-gated navigation', async ({ page }) => {
   // The manager persona's nav includes the admin-only items, so gating is observable.
   await page.addInitScript(() => localStorage.setItem('intraktible-persona', 'manager'));
   await page.goto('');
-  // Scope to the primary nav (the role-gated surface); "Model risk" also appears as a
-  // persona-home action chip.
-  const navModelRisk = page
+  // Scope to the primary nav (the role-gated surface); the persona home has its own
+  // action chips. The destination sits under Govern, closed until that job is opened.
+  const navAudit = page
     .getByRole('navigation', { name: 'Primary' })
-    .getByRole('link', { name: 'Model risk' });
-  await expect(navModelRisk).toBeVisible(); // default identity is the admin (Ava)
+    .getByRole('link', { name: 'Audit', exact: true });
+  await expect(navAudit).toHaveCount(1); // default identity is the admin (Ava)
 
   await page
     .getByLabel('Demo user (switch acting identity)')
     .selectOption({ label: 'Lena Hoff · viewer' });
-  await expect(navModelRisk).toHaveCount(0); // viewer loses the admin-only surface
+  await expect(navAudit).toHaveCount(0); // viewer loses the admin-only surface
 });
 
 // Gating is server-side, not just nav-hiding: a non-admin who types the URL directly

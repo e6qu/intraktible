@@ -34,11 +34,10 @@ export type NavId =
   | 'cases'
   | 'agents'
   | 'models'
-  | 'modeling'
   | 'observability'
-  | 'mrm'
   | 'fairlending'
   | 'compliance'
+  | 'legacy'
   | 'keys'
   | 'tenancy'
   | 'providers'
@@ -46,49 +45,82 @@ export type NavId =
   | 'packs'
   | 'audit';
 
-export type NavItem = { id: NavId; href: string; label: string; icon: string };
+// NavGroupId names a job. The header shows a persona's destinations under the
+// job each belongs to, so the bar holds a handful of entries however many
+// pages a persona works across.
+export type NavGroupId = 'build' | 'operate' | 'models' | 'measure' | 'govern' | 'admin';
+
+// within lists other pages that are part of the same destination: the entry
+// reads as current on any of them.
+export type NavItem = {
+  id: NavId;
+  href: string;
+  label: string;
+  icon: string;
+  group: NavGroupId;
+  within?: string[];
+};
+
+export type NavGroup = { id: NavGroupId; label: string; icon: string; items: NavItem[] };
+
+const GROUPS = new Map<NavGroupId, { label: string; icon: string }>([
+  ['build', { label: 'Build', icon: 'engine' }],
+  ['operate', { label: 'Operate', icon: 'cases' }],
+  ['models', { label: 'Models', icon: 'scorecard' }],
+  ['measure', { label: 'Measure', icon: 'gauge' }],
+  ['govern', { label: 'Govern', icon: 'shield' }],
+  ['admin', { label: 'Admin', icon: 'connect' }]
+]);
+
+// MODEL_SECTIONS are the pages behind the single Models entry: the registry,
+// governed training, and the model-risk inventory.
+export const MODEL_SECTIONS: { href: string; label: string; icon: string }[] = [
+  { href: '/models', label: 'Registry', icon: 'scorecard' },
+  { href: '/modeling', label: 'Training', icon: 'database' },
+  { href: '/mrm', label: 'Model risk', icon: 'shield' }
+];
+
+function entry(
+  id: NavId,
+  group: NavGroupId,
+  label: string,
+  icon: string,
+  within?: string[]
+): [NavId, NavItem] {
+  return [id, { id, href: `/${id}`, label, icon, group, ...(within ? { within } : {}) }];
+}
 
 // NAV is the full navigation catalog; each persona picks an ordered subset (and may
 // relabel an item via PersonaConfig.terms). One source of truth for hrefs/icons. A
 // Map (not a plain object) so variable-key lookups don't trip the object-injection lint.
 export const NAV = new Map<NavId, NavItem>([
-  ['engine', { id: 'engine', href: '/engine', label: 'Flows', icon: 'engine' }],
-  ['components', { id: 'components', href: '/components', label: 'Components', icon: 'subflow' }],
-  ['policies', { id: 'policies', href: '/policies', label: 'Policies', icon: 'rule' }],
-  [
-    'preapprovals',
-    { id: 'preapprovals', href: '/preapprovals', label: 'Pre-approvals', icon: 'check' }
-  ],
-  [
-    'experiments',
-    { id: 'experiments', href: '/experiments', label: 'Experiments', icon: 'diagram' }
-  ],
-  [
-    'population',
-    { id: 'population', href: '/population', label: 'Population jobs', icon: 'gauge' }
-  ],
-  ['decisions', { id: 'decisions', href: '/decisions', label: 'Decisions', icon: 'diagram' }],
-  ['data', { id: 'data', href: '/data', label: 'Data', icon: 'database' }],
-  ['cases', { id: 'cases', href: '/cases', label: 'Cases', icon: 'cases' }],
-  ['agents', { id: 'agents', href: '/agents', label: 'Agents', icon: 'agents' }],
-  ['models', { id: 'models', href: '/models', label: 'Models', icon: 'scorecard' }],
-  ['modeling', { id: 'modeling', href: '/modeling', label: 'Modeling', icon: 'database' }],
-  [
-    'observability',
-    { id: 'observability', href: '/observability', label: 'Observability', icon: 'gauge' }
-  ],
-  ['mrm', { id: 'mrm', href: '/mrm', label: 'Model risk', icon: 'shield' }],
-  [
-    'fairlending',
-    { id: 'fairlending', href: '/fairlending', label: 'Fair lending', icon: 'gauge' }
-  ],
-  ['compliance', { id: 'compliance', href: '/compliance', label: 'Compliance', icon: 'shield' }],
-  ['keys', { id: 'keys', href: '/keys', label: 'API keys', icon: 'connect' }],
-  ['tenancy', { id: 'tenancy', href: '/tenancy', label: 'Tenancy', icon: 'database' }],
-  ['providers', { id: 'providers', href: '/providers', label: 'Providers', icon: 'connect' }],
-  ['deliveries', { id: 'deliveries', href: '/deliveries', label: 'Deliveries', icon: 'bell' }],
-  ['packs', { id: 'packs', href: '/packs', label: 'Solution packs', icon: 'subflow' }],
-  ['audit', { id: 'audit', href: '/audit', label: 'Audit', icon: 'shield' }]
+  entry('engine', 'build', 'Flows', 'engine'),
+  entry('components', 'build', 'Components', 'subflow'),
+  entry('policies', 'build', 'Policies', 'rule'),
+  entry('data', 'build', 'Data', 'database'),
+  entry('providers', 'build', 'Providers', 'connect'),
+  entry('agents', 'build', 'Agents', 'agents'),
+  entry('packs', 'build', 'Solution packs', 'subflow'),
+  entry('decisions', 'operate', 'Decisions', 'diagram'),
+  entry('cases', 'operate', 'Cases', 'cases'),
+  entry('preapprovals', 'operate', 'Pre-approvals', 'check'),
+  entry('population', 'operate', 'Population jobs', 'gauge'),
+  entry('deliveries', 'operate', 'Deliveries', 'bell'),
+  entry(
+    'models',
+    'models',
+    'Models',
+    'scorecard',
+    MODEL_SECTIONS.map((section) => section.href)
+  ),
+  entry('experiments', 'measure', 'Experiments', 'diagram'),
+  entry('observability', 'measure', 'Observability', 'gauge'),
+  entry('compliance', 'govern', 'Compliance', 'shield'),
+  entry('fairlending', 'govern', 'Fair lending', 'gauge'),
+  entry('legacy', 'govern', 'Retired paths', 'rule'),
+  entry('audit', 'govern', 'Audit', 'shield'),
+  entry('keys', 'admin', 'API keys', 'connect'),
+  entry('tenancy', 'admin', 'Tenancy', 'database')
 ]);
 
 export type Action = { label: string; href: string; icon: string };
@@ -192,10 +224,10 @@ export const PERSONAS: PersonaConfig[] = [
       'data',
       'providers',
       'packs',
-      'modeling',
       'models',
       'decisions',
-      'agents'
+      'agents',
+      'legacy'
     ],
     actions: [
       { label: 'Open the flow builder', href: '/engine', icon: 'engine' },
@@ -297,14 +329,13 @@ export const PERSONAS: PersonaConfig[] = [
       'population',
       'engine',
       'models',
-      'modeling',
       'cases',
       'decisions',
       'observability',
-      'mrm',
       'fairlending',
       'compliance',
       'deliveries',
+      'legacy',
       'tenancy',
       'audit'
     ],
@@ -330,7 +361,6 @@ export const PERSONAS: PersonaConfig[] = [
       'engine',
       'policies',
       'models',
-      'modeling',
       'decisions',
       'data',
       'observability'
@@ -359,16 +389,7 @@ export const PERSONAS: PersonaConfig[] = [
     blurb: 'Build governed datasets, models, and evidence',
     icon: 'database',
     home: 'persona',
-    nav: [
-      'modeling',
-      'models',
-      'data',
-      'population',
-      'decisions',
-      'mrm',
-      'fairlending',
-      'observability'
-    ],
+    nav: ['models', 'data', 'population', 'decisions', 'fairlending', 'observability', 'legacy'],
     actions: [
       { label: 'Open the modeling cockpit', href: '/modeling', icon: 'database' },
       { label: 'Inspect model inventory', href: '/models', icon: 'scorecard' },
@@ -384,7 +405,7 @@ export const PERSONAS: PersonaConfig[] = [
     blurb: 'Reproduce evaluation and challenge model evidence',
     icon: 'shield',
     home: 'persona',
-    nav: ['modeling', 'models', 'mrm', 'fairlending', 'decisions', 'observability', 'audit'],
+    nav: ['models', 'fairlending', 'decisions', 'observability', 'legacy', 'audit'],
     actions: [
       { label: 'Run independent evaluation', href: '/modeling', icon: 'gauge' },
       { label: 'Trace model lineage', href: '/modeling', icon: 'diagram' },
@@ -405,7 +426,7 @@ export const PERSONAS: PersonaConfig[] = [
       'decisions',
       'cases',
       'observability',
-      'mrm',
+      'models',
       'fairlending',
       'compliance',
       'tenancy',
@@ -440,7 +461,7 @@ export function personaConfig(p: Persona): PersonaConfig {
 // audit log, and API-key management). They're hidden from a non-admin caller's nav +
 // home so a manager/executive/developer doesn't land on a 403 dead-end (the pages
 // themselves also gate gracefully, as defense in depth).
-const adminOnlyNav = new Set<NavId>(['mrm', 'fairlending', 'audit', 'keys', 'tenancy']);
+const adminOnlyNav = new Set<NavId>(['fairlending', 'audit', 'keys', 'tenancy']);
 
 // navFor resolves a persona's ordered nav subset (with term relabels). When role is
 // given and is not "admin", admin-only items are dropped — so admin surfaces only
@@ -448,9 +469,10 @@ const adminOnlyNav = new Set<NavId>(['mrm', 'fairlending', 'audit', 'keys', 'ten
 // /v1/me resolves) shows the full persona set, matching prior behavior.
 // adminOnlyHrefs is the set of hrefs behind adminOnlyNav, so non-nav surfaces (the
 // persona-home actions) can gate by role with the same source of truth.
-const adminOnlyHrefs = new Set<string>(
-  [...adminOnlyNav].map((id) => NAV.get(id)?.href).filter((h): h is string => h !== undefined)
-);
+const adminOnlyHrefs = new Set<string>([
+  '/mrm',
+  ...[...adminOnlyNav].map((id) => NAV.get(id)?.href).filter((h): h is string => h !== undefined)
+]);
 
 // isAdminOnlyRoute reports whether an app route is admin-gated (model risk, audit,
 // API keys) — used to keep the command palette + keyboard shortcuts from offering a
@@ -479,6 +501,26 @@ export function navFor(p: Persona, role?: string): NavItem[] {
       const label = terms.get(item.id);
       return label ? { ...item, label } : item;
     });
+}
+
+// navGroupsFor arranges a persona's navigation by job. A job appears where the
+// persona's first destination in it does, and keeps the persona's order within.
+export function navGroupsFor(p: Persona, role?: string): NavGroup[] {
+  const groups = new Map<NavGroupId, NavGroup>();
+  for (const item of navFor(p, role)) {
+    const meta = GROUPS.get(item.group);
+    if (!meta) throw new Error(`navigation entry ${item.id} names an unknown group ${item.group}`);
+    const group = groups.get(item.group) ?? { id: item.group, ...meta, items: [] };
+    group.items.push(item);
+    groups.set(item.group, group);
+  }
+  return [...groups.values()];
+}
+
+// modelSectionsFor is the pages behind the Models entry that a role can open.
+export function modelSectionsFor(role?: string): typeof MODEL_SECTIONS {
+  const isAdmin = role === 'admin' || role === undefined;
+  return MODEL_SECTIONS.filter((section) => isAdmin || !adminOnlyHrefs.has(section.href));
 }
 
 // personaLens returns a persona's default-focus filters for the shared list surfaces

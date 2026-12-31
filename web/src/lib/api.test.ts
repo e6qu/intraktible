@@ -16,8 +16,6 @@ import {
   listDeliveries,
   redriveDelivery,
   ADVERSE_ACTION_DELIVERY_KIND,
-  getStats,
-  sayHello,
   listFlows,
   createFlow,
   updateFlow,
@@ -1104,38 +1102,30 @@ describe('context layer', () => {
   });
 });
 
-describe('getStats', () => {
-  it('sends the api key and parses the stats body', async () => {
-    const fetcher = fetcherReturning(200, { count: 2, last_name: 'ada' });
-    const stats = await getStats('k', fetcher);
-
-    expect(stats.count).toBe(2);
-    expect(stats.last_name).toBe('ada');
+describe('how a request authenticates', () => {
+  it('sends the API key and the CSRF marker when given a key', async () => {
+    const fetcher = fetcherReturning(200, { flows: [] });
+    await listFlows('k', fetcher);
     const [url, init] = fetcher.mock.calls[0];
-    expect(url).toBe('/v1/hello/stats');
-    expect(init?.headers).toMatchObject({ 'X-Api-Key': 'k' });
+    expect(url).toBe('/v1/flows');
+    expect(init?.headers).toEqual({ 'X-Requested-With': 'intraktible', 'X-Api-Key': 'k' });
   });
 
-  it('throws loudly on a non-2xx response', async () => {
-    await expect(getStats('k', fetcherReturning(401, {}))).rejects.toThrow(/401/);
-  });
-});
-
-describe('sayHello', () => {
-  it('posts the name with the right headers', async () => {
-    const fetcher = fetcherReturning(202, { event_id: 'e1', seq: 1 });
-    const result = await sayHello('k', 'grace', fetcher);
-
-    expect(result.seq).toBe(1);
-    const [url, init] = fetcher.mock.calls[0];
-    expect(url).toBe('/v1/hello');
-    expect(init?.method).toBe('POST');
-    expect(init?.body).toBe(JSON.stringify({ name: 'grace' }));
-    expect(init?.headers).toMatchObject({ 'X-Api-Key': 'k', 'Content-Type': 'application/json' });
+  it('sends no key with an empty one, leaving the session cookie to authenticate', async () => {
+    const fetcher = fetcherReturning(200, { flows: [] });
+    await listFlows('', fetcher);
+    expect(fetcher.mock.calls[0][1]?.headers).toEqual({ 'X-Requested-With': 'intraktible' });
   });
 
-  it('throws loudly on a non-2xx response', async () => {
-    await expect(sayHello('k', 'x', fetcherReturning(400, {}))).rejects.toThrow(/400/);
+  it('posts JSON with the same headers and fails loudly on a refusal', async () => {
+    const fetcher = fetcherReturning(201, { flow_id: 'f1' });
+    await createFlow('k', 'my-flow', 'My Flow', '', fetcher);
+    expect(fetcher.mock.calls[0][1]?.headers).toMatchObject({
+      'X-Api-Key': 'k',
+      'Content-Type': 'application/json'
+    });
+    await expect(listFlows('k', fetcherReturning(401, {}))).rejects.toThrow(/401/);
+    await expect(createFlow('k', 'x', 'X', '', fetcherReturning(400, {}))).rejects.toThrow(/400/);
   });
 });
 

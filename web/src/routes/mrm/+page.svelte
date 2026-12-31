@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import ModelSections from '#lib/ModelSections.svelte';
   import { onMount } from 'svelte';
   import EmptyState from '#lib/EmptyState.svelte';
   import Skeleton from '#lib/Skeleton.svelte';
@@ -89,6 +90,7 @@
 </script>
 
 <section>
+  <ModelSections />
   <h1>Model risk</h1>
   <p class="lede">
     SR 11-7 / SS1/23 model inventory — every decision flow, predictive model, and agent, with its

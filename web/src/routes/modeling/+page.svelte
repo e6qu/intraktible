@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
+  import ModelSections from '#lib/ModelSections.svelte';
   import { onMount } from 'svelte';
   import Badge from '#lib/Badge.svelte';
   import EmptyState from '#lib/EmptyState.svelte';
@@ -292,6 +293,7 @@
 </svelte:head>
 
 <main class="page-shell" data-testid="modeling-page">
+  <ModelSections />
   <header class="page-head">
     <div>
       <p class="eyebrow">Model data science</p>

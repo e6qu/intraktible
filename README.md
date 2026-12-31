@@ -78,7 +78,7 @@ These serve the embedded SPA on **:8080** — no Node needed at runtime.
 
 | Flag | Default | What it does |
 | --- | --- | --- |
-| `--modules` | `all` | Which modules run — `all`, or a comma list of `decision-engine,case-manager,context-layer,agent-manager,hello` |
+| `--modules` | `all` | Which modules run — `all` (every product module), or a comma list of `decision-engine,case-manager,context-layer,agent-manager`. The `hello` example slice is not part of `all`; name it to run it (`all,hello`) |
 | `--store` | `memory` | Projection store: `memory` (ephemeral, rebuilt from the log) · `sqlite` (durable, `<data-dir>/projections.db`) · `postgres` (`INTRAKTIBLE_POSTGRES_DSN`) |
 | `--log` | `file` | Event log: `file` (single-process WAL) · `sqlite` (shared across processes — used by the split profile) · `postgres` (`INTRAKTIBLE_POSTGRES_DSN`) · `nats` (JetStream HA, `INTRAKTIBLE_NATS_URL`) |
 | `--addr` | `:8080` | Listen address |

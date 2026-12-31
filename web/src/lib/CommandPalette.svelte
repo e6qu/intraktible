@@ -6,7 +6,7 @@
   import { goto } from '$app/navigation';
   import Icon from '#lib/Icon.svelte';
   import { theme, setTheme } from '#lib/theme';
-  import { setPersona, PERSONAS, NAV, isAdminOnlyRoute } from '#lib/persona';
+  import { setPersona, PERSONAS, NAV, MODEL_SECTIONS, isAdminOnlyRoute } from '#lib/persona';
   import { roleAtLeast } from '#lib/roles';
   import { user, signOut } from '#lib/session';
   import { paletteOpen, closePalette, togglePalette } from '#lib/palette';
@@ -68,7 +68,14 @@
   // never offers an admin-only page (audit/mrm/keys) to a non-admin.
   const navCommands = $derived([
     navCmd('/', 'Home dashboard', 'home'),
-    ...[...NAV.values()]
+    ...[
+      ...NAV.values(),
+      // The Models entry is three pages; each is a destination of its own here.
+      ...MODEL_SECTIONS.filter((section) => section.href !== '/models').map((section) => ({
+        ...section,
+        label: `Models · ${section.label}`
+      }))
+    ]
       .filter((item) => roleAtLeast($user?.role, 'admin') || !isAdminOnlyRoute(item.href))
       .map((item) => navCmd(item.href, item.label, item.icon))
   ]);

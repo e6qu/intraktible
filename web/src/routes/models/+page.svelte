@@ -3,6 +3,7 @@
      external), evaluated by the engine and referenced from a Predict node.
      Everything goes through the documented /v1/models API. -->
 <script lang="ts">
+  import ModelSections from '#lib/ModelSections.svelte';
   import { onMount, tick } from 'svelte';
   import { page } from '$app/state';
   import Icon from '#lib/Icon.svelte';
@@ -557,6 +558,7 @@
 </script>
 
 <main>
+  <ModelSections />
   <h1><Icon name="scorecard" size={20} /> Models</h1>
   <p class="muted">
     Predictive models hosted as data. Reference one from a <b>Predict</b> node (it injects

@@ -1603,14 +1603,22 @@ func newSchedulerHolder() string {
 	return host + "-" + hex.EncodeToString(b[:])
 }
 
+// scaffolding names the modules "all" leaves out: example slices that are not
+// product surfaces and run only when named.
+var scaffolding = map[string]bool{"hello": true}
+
+// enabled reports whether a module runs under a selection. "all" (the default)
+// is every product module; a scaffolding module runs only when the selection
+// names it, alone or beside "all".
 func enabled(modules, m string) bool {
-	if modules == "all" || modules == "" {
-		return true
-	}
 	// splitCSV trims each part + drops empties, so `--modules="a, b"` or a trailing
 	// comma can't silently leave a module's routes/projectors unmounted.
-	for _, part := range splitCSV(modules) {
-		if part == m {
+	parts := splitCSV(modules)
+	if len(parts) == 0 {
+		parts = []string{"all"}
+	}
+	for _, part := range parts {
+		if part == m || (part == "all" && !scaffolding[m]) {
 			return true
 		}
 	}

@@ -1343,28 +1343,6 @@ export const HELP = new Map<string, PageHelp>([
     }
   ],
   [
-    '/hello',
-    {
-      title: 'Phase 0 vertical slice',
-      summary:
-        'A live, minimal demo of the backbone: one command through the event log, a projection, the API, and this UI.',
-      capabilities: [
-        'Record a hello command and see its sequence number.',
-        'Refresh the stats projection to watch the count advance.'
-      ],
-      journeys: [
-        {
-          name: 'Exercise the backbone',
-          steps: [
-            'Type a name and click Say hello — a command is recorded to the event log.',
-            'Read the output: POST /v1/hello → seq N and the response JSON.',
-            'Click Refresh to re-read the stats projection and see the count advance.'
-          ]
-        }
-      ]
-    }
-  ],
-  [
     '/me',
     {
       title: 'My account',
@@ -1381,6 +1359,29 @@ export const HELP = new Map<string, PageHelp>([
             'Open My account from the account menu in the header.',
             'Review the identity, role, organization, and workspace shown for this session.',
             'Click Sign out to end the application session.'
+          ]
+        }
+      ]
+    }
+  ],
+  [
+    '/legacy',
+    {
+      title: 'Retired paths',
+      summary:
+        'What this workspace still runs on a path that has been replaced. Nothing listed has stopped; the stricter rule applies the next time it is deployed or approved.',
+      capabilities: [
+        'See each deployment split, live AI node on a registry draft, and model without lineage, with its owner.',
+        'Read what keeps working, what the next deployment or approval will be refused, and the step that replaces it.',
+        'Follow the link to where the step starts; an entry leaves the list when the step is taken.'
+      ],
+      journeys: [
+        {
+          name: 'Clear an entry',
+          steps: [
+            'Find your entries by the owner shown on each.',
+            'Read What to do, then follow the link beside it: experiments for a split, the agent for a registry draft, training for a model.',
+            'Take the step there, then return and click Reload — the entry is gone.'
           ]
         }
       ]
