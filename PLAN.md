@@ -466,7 +466,7 @@ visible in health; a failing endpoint increments the error count; a notice deliv
 worker crash and dead-letters after its retry bound; the reference pack installs into an empty
 workspace through changesets and its flow decides; a pack signed by an untrusted key is refused.
 
-*Exit evidence met on branch `e10-ecosystem-made-real` (2026-12-30; not yet merged).*
+*Delivered 2026-12-31 (PR #194, `b2aa8bf`).*
 `TestAProviderGovernsAProductionDecisionsConnectNode` (`cmd/intraktible/integration_test.go`):
 a paused provider fails the production Connect node and health counts the failure.
 `decision-engine/notify/delivery_test.go`: a delivery whose worker is lost is retried after its
@@ -506,8 +506,8 @@ and its queued work does not run; a revoked member's session and key stop workin
 refusal is observable and replay-stable; an artifact signed by an unknown key is refused; a case
 with required decision evidence cannot be closed on a link to a decision that does not exist.
 
-*Exit evidence met on branch `e11-tenancy-governs-access` (2026-12-31; not yet merged, stacked on
-E10's PR #194).* All in `server/`, over the assembled server:
+*Exit evidence met on branch `e11-tenancy-governs-access` (2026-12-31; PR #195, not yet merged).*
+All in `server/`, over the assembled server:
 `TestASuspendedWorkspaceRefusesItsValidKeyOnEveryRouteClass` and
 `TestASuspendedWorkspacesQueuedWorkDoesNotRunAndSaysSo`;
 `TestARevokedMembersKeyAndSessionStopWorking` and

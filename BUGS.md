@@ -45,7 +45,7 @@ tenant-stream indexes and paged history (phase 10); legal hold, retention,
 consent, GLBA opt-out, reconsideration, contest, and compliance registers
 (phase 11).
 
-Closed by E11 (branch `e11-tenancy-governs-access`, not yet merged): **F-8** (organization,
+Closed by E11 (PR #195, not yet merged): **F-8** (organization,
 workspace, and membership status are checked on every authenticated request and by every
 background loop; a refusal is a typed 403; a key is minted only for a member and acts with the
 lower of its role and the membership's; SCIM deprovisioning ends memberships), **F-9** (decision
@@ -58,7 +58,7 @@ workspace). Found and fixed with them: the web client rendered any 403 as "admin
 suspended tenant looked like a role restriction; and the demo minted a key for every cast member
 at boot, which a suspended membership would have turned into a demo that cannot start.
 
-Closed by E10 (branch `e10-ecosystem-made-real`, not yet merged): **F-3** (a pack is a
+Closed by E10 (PR #194, `b2aa8bf`): **F-3** (a pack is a
 bundle of canonical flow sources, first party or signed with Ed25519 by a publisher the
 operator configured; install, upgrade, and rollback open reviewed changesets through
 governed authoring; non-flow artifact kinds are refused at registration), **F-4** (`comms/`

@@ -12,17 +12,16 @@ Each entry carries the evidence needed to act on it cold; the one-line register 
 
 ## Queue
 
-The defects below were read from `main` at `d558775` on 2026-12-30; E9 (PR #193, `8ed0804`) has
-since closed its share. The build-or-cut choices were delegated by the owner and are recorded as
-decided in PLAN §8b.9a — do not reopen them.
+The defects below were read from `main` at `d558775` on 2026-12-30; E9 (PR #193, `8ed0804`) and
+E10 (PR #194, `b2aa8bf`) have since closed their share. The build-or-cut choices were delegated by
+the owner and are recorded as decided in PLAN §8b.9a — do not reopen them.
 
-**In flight:** E10 is PR #194 (branch `e10-ecosystem-made-real`, cut from `8ed0804`), CI green
-(12 of 12 on 2026-12-31), waiting on the owner's merge. E11 is built on `e11-tenancy-governs-access`, stacked on E10's head and
-pushed without a PR (one open PR at a time).
+**In flight:** E11 is PR #195 (branch `e11-tenancy-governs-access`, rebased onto `b2aa8bf`). Watch
+its CI; the owner merges.
 
-**When #194 merges:** add its line to `WHAT_WE_DID.md`, delete the E10 entries below, mark PLAN
-§8b.9a E10 delivered with the PR and commit, `git fetch`, rebase `e11-tenancy-governs-access` onto
-`origin/main`, re-run the gates, and open the E11 PR with the flags listed under E11 below.
+**When #195 merges:** add its line to `WHAT_WE_DID.md`, delete the E11 entries below, mark PLAN
+§8b.9a E11 delivered with the PR and commit, drop "not yet merged" from the E11 paragraph in
+`BUGS.md`, `git fetch`, and cut the E12 branch from `origin/main`.
 
 ### Carried over
 
@@ -35,42 +34,9 @@ pushed without a PR (one open PR at a time).
    then (`toomanyrequests: Data limit exceeded`), which fails a job before its tests run.
    Authenticating the pulls or choosing another mirror would stop it; not decided.
 
-### E10 — the ecosystem made real
-
-12. **[F-5, F-6, F-15] Providers govern connectors — done on the branch, not yet merged.**
-    `providers/gateway` is the one fetch path (Connect node, agent tool, manual fetch, conformance
-    test). Evidence: `cmd/intraktible/integration_test.go`
-    `TestAProviderGovernsAProductionDecisionsConnectNode`, `providers/service/service_test.go`,
-    `web/e2e/providers.spec.ts`. The extension contract is published (`docs/EXTENSIONS.md`,
-    `intraktible extension contract|conformance`). Remaining for F-15: the API-key `staging` scope
-    is E11 (item 20).
-13. **[F-3] Packs install for real — done on the branch, not merged.** A pack is a versioned
-    bundle of canonical flow sources (`packs/domain`): first party (embedded, `packs/catalog`) or
-    published (Ed25519 over the canonical manifest, verified against
-    `INTRAKTIBLE_PACK_PUBLISHER_KEYS`). Install, upgrade, and rollback run each flow through
-    `authoring.ImportCanonicalFlow` and open a submitted changeset (`packs/command`); nothing is
-    published by the installer. The template gallery is gone; its flows are first-party packs.
-    Evidence: `packs/command/command_test.go` (the reference pack installs into an empty
-    workspace and its flow decides after independent review; untrusted, forged, and tampered
-    documents are refused; a withdrawn key stops an install; upgrade plan with workspace drift;
-    dependencies; a failed install resumes), `packs/service/service_e2e_test.go`,
-    `web/e2e/packs.spec.ts` (signs with the CLI), `web/e2e-demo/journeys.spec.ts`.
-14. **[F-4] Comms had no sender — done on the branch, not merged.** `comms/` and `/v1/comms/*`
-    are deleted. `decision-engine/notify` is the one sender: channels (name, pause, resume,
-    retire, receipt key, attempt bound) and a durable delivery outbox (`delivery.go`) used by
-    fair lending's `channel` issue method. Evidence: `decision-engine/notify/delivery_test.go`
-    (lost worker, retry bound, pause/retire, signed receipt, tenant scope),
-    `fairlending/delivery_e2e_test.go`, `web/e2e/deliveries.spec.ts`.
-15. **[F-7] Evidence-source field removed — done on the branch, not merged.** Enforcing it
-    needs provenance the case handler cannot derive: `LinkEvidence` takes the linked record's
-    kind and id from the caller and holds only the log. The field and enum are deleted; a case
-    type that sends `source` is refused as an unknown field
-    (`case-manager/service/service_e2e_test.go`). Requirement **kinds** stay enforced at link
-    time and at disposition. What it exposed is item 21 (E11).
-
 ### E11 — tenancy that governs access
 
-Done on branch `e11-tenancy-governs-access`, not merged. How it is built is in PLAN §8b.9a E11.
+Done in PR #195, not merged. How it is built is in PLAN §8b.9a E11.
 
 17. **[F-8] Tenancy governs access.** `tenancy/access.Directory` is the authority;
     `httpx.TenantGate` refuses on every authenticated route and `platform/tenantgate` gates every
@@ -87,7 +53,7 @@ Done on branch `e11-tenancy-governs-access`, not merged. How it is built is in P
     subject in the caller's tenant streams of the log. Evidence: `server/case_evidence_test.go`,
     `case-manager/command/evidence_subject_test.go`.
 
-**Flags for the E11 PR body** (changes a reviewer could take for accidents):
+**Flags carried in the E11 PR body** (changes a reviewer could take for accidents):
 
 - Tenancy: the removed configuration fields are now a 400; organization and workspace keys are
   never reused; `main` is deleted last and an organization only after all its workspaces;
