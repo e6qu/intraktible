@@ -259,9 +259,9 @@ Execution runtime, decide API, and decision history (the decision event stream, 
 - **Monitors (`decision-engine/monitor`):** thresholds over a flow's live metrics — `failure_rate`,
   `refer_rate`, `automation_rate`, `approve_rate`, `decline_rate`, `avg_latency_ms`, `volume`, and
   **`distribution_drift`** (and its `_psi` and `_kl` forms) — each a rule
-  `{metric, op (gt|lt), threshold}` that **fires** when breached. A `distribution_drift_psi` rule
-  fires only when the index is also past what sampling alone would show for the decisions in the
-  baseline and since; under that its status reads `within_noise`.
+  `{metric, op (gt|lt), threshold}` that **fires** when breached. A `distribution_drift_psi`
+  or `distribution_drift_kl` rule fires only when its value is also past what sampling alone would
+  show for the decisions in the baseline and since; under that its status reads `within_noise`.
   The evaluator is a pure function of a snapshot (metrics + an optional baseline); status (`actual` /
   `computable` / `firing`) is computed at read time, never stored, so it stays correct as decisions
   accrue (a metric with no data reads "no data", not a false 0). **Distribution drift** measures the

@@ -77,7 +77,7 @@ type Status struct {
 	Actual     float64 `json:"actual"`
 	Computable bool    `json:"computable"`
 	Firing     bool    `json:"firing"`
-	// WithinNoise marks a stability index that is past its threshold and does not
+	// WithinNoise marks a divergence that is past its threshold and does not
 	// fire: the baseline and the decisions since are too few to tell a shift from
 	// what sampling alone produces.
 	WithinNoise bool `json:"within_noise,omitempty"`
@@ -113,10 +113,25 @@ func Evaluate(snap Snapshot, r Rule) Status {
 		return Status{Computable: false}
 	}
 	status := Status{Actual: actual, Computable: true, Firing: breached(actual, r.Op, r.Threshold)}
-	if status.Firing && r.Metric == MetricDistributionDriftPSI && r.Op == OpGreaterThan && !pastNoise(snap, actual) {
+	if index, measured := stabilityIndexOf(r.Metric, actual); measured && status.Firing && r.Op == OpGreaterThan && !pastNoise(snap, index) {
 		status.Firing, status.WithinNoise = false, true
 	}
 	return status
+}
+
+// stabilityIndexOf puts a divergence on the scale of the population stability
+// index, where the sampling noise is known. The index is the divergence taken both
+// ways, and between two samples of one population the two ways agree, so the
+// Kullback–Leibler divergence is half of it. No other metric is a divergence.
+func stabilityIndexOf(metric Metric, actual float64) (index float64, ok bool) {
+	switch metric {
+	case MetricDistributionDriftPSI:
+		return actual, true
+	case MetricDistributionDriftKL:
+		return 2 * actual, true
+	default:
+		return 0, false
+	}
 }
 
 // pastNoise reports whether a stability index over the disposition mix is more than

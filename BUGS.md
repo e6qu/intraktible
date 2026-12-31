@@ -47,7 +47,7 @@ Found and fixed by E13 (PR #198, PLAN.md §8b.9b), none of them on the open list
 runtime's explanation contract named a per-input contribution that nothing computed (every
 attributable prediction now records one); a population stability index over a handful of
 observations read as significant drift and could fire a model's drift alert or a flow's
-`distribution_drift_psi` rule (each is now read against what sampling alone would show, and a
+`distribution_drift_psi` or `distribution_drift_kl` rule (each is now read against what sampling alone would show, and a
 window too thin to judge fires nothing); input drift was a mean and variance shift that a
 constant baseline could not measure at all (now an index per input); a training job's evaluation
 would have scored rows a boosted fit or a calibration had read (it scores only the partitions

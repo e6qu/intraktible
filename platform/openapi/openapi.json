@@ -21324,7 +21324,7 @@
       },
       "MonitorRule": {
         "type": "object",
-        "description": "A threshold rule over a flow's live metrics. distribution_drift is the largest change in any disposition's share since the captured baseline; distribution_drift_psi and distribution_drift_kl are the population stability index and the Kullback-Leibler divergence over the same mix. A distribution_drift_psi rule fires only when the index is also past what sampling alone would show for the number of decisions in the baseline and since: under that, its status reads within_noise.",
+        "description": "A threshold rule over a flow's live metrics. distribution_drift is the largest change in any disposition's share since the captured baseline; distribution_drift_psi and distribution_drift_kl are the population stability index and the Kullback-Leibler divergence over the same mix. A distribution_drift_psi or distribution_drift_kl rule fires only when its value is also past what sampling alone would show for the number of decisions in the baseline and since: under that, its status reads within_noise.",
         "required": [
           "metric",
           "op",

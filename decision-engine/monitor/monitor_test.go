@@ -115,6 +115,70 @@ func TestAStabilityRuleDoesNotFireOnAHandfulOfDecisions(t *testing.T) {
 	}
 }
 
+// The divergence rule is read against the same noise as the index: between two
+// samples of one population it is half the index, so it clears the noise level
+// about as often, one time in twenty.
+func TestADivergenceRuleIsReadAgainstTheSameNoiseAsTheIndex(t *testing.T) {
+	rule := Rule{Metric: MetricDistributionDriftKL, Op: OpGreaterThan, Threshold: 0.1}
+	few := Evaluate(Snapshot{
+		Metrics:  analytics.FlowMetrics{ByDisposition: map[string]int{"approve": 4}},
+		Baseline: &Baseline{Approve: 0.5, Decline: 0.17, Refer: 0.33, Total: 6},
+	}, rule)
+	if !few.Computable || few.Actual <= rule.Threshold || few.Firing || !few.WithinNoise {
+		t.Fatalf("ten decisions in all: %+v", few)
+	}
+	many := Evaluate(Snapshot{
+		Metrics:  analytics.FlowMetrics{ByDisposition: map[string]int{"approve": 400}},
+		Baseline: &Baseline{Approve: 0.5, Decline: 0.17, Refer: 0.33, Total: 600},
+	}, rule)
+	if !many.Firing || many.WithinNoise {
+		t.Fatalf("a thousand decisions in all: %+v", many)
+	}
+
+	// Draw a baseline and a current sample from one disposition mix, many times, and
+	// count how often each rule would fire with no threshold to hold it back.
+	state := uint64(20261231)
+	draw := func() float64 {
+		state = state*6364136223846793005 + 1442695040888963407
+		return float64(state>>11) / float64(1<<53)
+	}
+	sample := func(n int) (approve, decline, refer int) {
+		for i := 0; i < n; i++ {
+			switch u := draw(); {
+			case u < 0.6:
+				approve++
+			case u < 0.8:
+				decline++
+			default:
+				refer++
+			}
+		}
+		return approve, decline, refer
+	}
+	const trials, base, current = 4000, 300, 200
+	fired := map[Metric]int{}
+	for trial := 0; trial < trials; trial++ {
+		a, d, r := sample(base)
+		ca, cd, cr := sample(current)
+		snap := Snapshot{
+			Metrics:  analytics.FlowMetrics{ByDisposition: map[string]int{"approve": ca, "decline": cd, "refer": cr}},
+			Baseline: &Baseline{Approve: float64(a) / base, Decline: float64(d) / base, Refer: float64(r) / base, Total: base},
+		}
+		for _, metric := range []Metric{MetricDistributionDriftPSI, MetricDistributionDriftKL} {
+			if Evaluate(snap, Rule{Metric: metric, Op: OpGreaterThan, Threshold: 0}).Firing {
+				fired[metric]++
+			}
+		}
+	}
+	for _, metric := range []Metric{MetricDistributionDriftPSI, MetricDistributionDriftKL} {
+		rate := float64(fired[metric]) / trials
+		t.Logf("%s fired by chance in %.1f%% of trials", metric, 100*rate)
+		if rate < 0.03 || rate > 0.08 {
+			t.Errorf("%s fired by chance in %.1f%% of trials, want about 5%%", metric, 100*rate)
+		}
+	}
+}
+
 func TestDistributionDriftPSIandKL(t *testing.T) {
 	base := &Baseline{Approve: 0.7, Decline: 0.1, Refer: 0.2, Total: 100}
 	snap := Snapshot{

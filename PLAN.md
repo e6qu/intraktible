@@ -682,7 +682,7 @@ What the build added to the design:
   (`platform/stats.StabilityNoise`, checked against simulation), inputs are cut into fewer groups
   when there are few observations, and nothing under that level is called drift or fires an
   alert. This applies to a model's prediction index and its alerts and to a flow's
-  `distribution_drift_psi` rule, which had the same flaw.
+  `distribution_drift_psi` and `distribution_drift_kl` rules, which had the same flaw.
 - **Input distributions are stored apart from the stats document** the scheduler reads for every
   model, on a fixed logarithmic grid so that days add up and a replay lands every value where it
   landed before. The grid's resolution, about 4% of a value's size, is the stated limit.
