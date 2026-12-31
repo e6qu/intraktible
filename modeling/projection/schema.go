@@ -41,7 +41,8 @@ const (
 	// CollectionMaterializations stores verified feature backfill manifests.
 	CollectionMaterializations = "modeling_materializations"
 	// CollectionSnapshotBlobs is operational snapshot content. It is not reset
-	// with replay-owned projections; expiry events delete it idempotently.
+	// with replay-owned projections; expiry events delete it idempotently, which
+	// is the one use the projector has for it (Disposes).
 	CollectionSnapshotBlobs = "modeling_snapshot_blobs"
 )
 
@@ -160,6 +161,13 @@ func (Projector) Collections() []string {
 		CollectionArtifacts, CollectionEvaluations,
 		CollectionMaterializations,
 	}
+}
+
+// Disposes names the snapshot content an expiry removes with the view that records
+// it. A snapshot's storage reference carries its own identifier, so no later
+// snapshot is stored under a key an earlier expiry deleted.
+func (Projector) Disposes() []string {
+	return []string{CollectionSnapshotBlobs}
 }
 
 // Apply folds schema lifecycle events.

@@ -34,7 +34,14 @@ func NewSQLite(path string) (*SQLite, error) {
 	// one-off `db.Exec("PRAGMA …")` only configures whichever connection served
 	// it, leaving the rest of the pool without the busy timeout (so a second
 	// writer would get SQLITE_BUSY immediately instead of waiting its turn).
-	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)"
+	//
+	// _txlock=immediate takes the database's write lock when a transaction begins,
+	// not at its first write. A transaction that reads and then writes would
+	// otherwise hold a snapshot another process can write past, and SQLite refuses
+	// its write outright (SQLITE_BUSY, which no timeout retries). wmu already keeps
+	// that from happening inside one process; this is what keeps it from happening
+	// between two, which is how the store is used when processes are split by module.
+	dsn := "file:" + path + "?_txlock=immediate&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("store: open sqlite %q: %w", path, err)
@@ -143,7 +150,8 @@ func (s *SQLite) Reset(ctx context.Context, collection string) error {
 
 // Begin starts a transaction; its writes commit or roll back atomically. It holds
 // the writer lock for the transaction's lifetime (released on Commit/Rollback) so
-// only one writer is ever in flight.
+// only one writer is ever in flight: wmu among this handle's callers, and the
+// database's own write lock, taken as the transaction begins, among processes.
 func (s *SQLite) Begin(ctx context.Context) (Tx, error) {
 	s.wmu.Lock()
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -198,9 +206,10 @@ func (t *sqliteTx) PutIfAbsent(ctx context.Context, collection, key string, doc 
 }
 
 // GetForUpdate reads inside the transaction. SQLite has no SELECT … FOR UPDATE, but
-// Begin holds the store's global writer lock for the tx's lifetime, so no other
-// transaction can write between this read and the tx's commit — the exclusivity a row
-// lock would give, provided by the writer lock instead.
+// Begin holds the database's write lock for the tx's lifetime, so no other
+// transaction, in this process or another, can write between this read and the
+// tx's commit — the exclusivity a row lock would give, provided by the write lock
+// instead.
 func (t *sqliteTx) GetForUpdate(ctx context.Context, collection, key string) (json.RawMessage, bool, error) {
 	return t.Get(ctx, collection, key)
 }
