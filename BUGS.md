@@ -11,7 +11,11 @@ Format: `ID | severity | component | description | tranche`.
 
 ## Open
 
-No open code defect is known.
+Evidence and the chosen fix for each: [PLAN.md](PLAN.md) §8b.9c.
+
+- `F-22 | high | platform/projection | A durable projection store resumes from one checkpoint and never rebuilds: a projector added or changed by a release serves stale or empty read models on every production path (all run --store=postgres). | E14`
+- `F-23 | high | platform/projection | Processes split by --modules share one checkpoint with different projectors, so each skips the events another applied first. | E14`
+- `F-24 | medium | platform/store | The SQLite store excludes a second writer only inside one process; two processes on one file fail with SQLITE_BUSY and the consumer stops. | E14`
 
 Not code, and not closable by a PR:
 
@@ -43,7 +47,7 @@ tenant-stream indexes and paged history (phase 10); legal hold, retention,
 consent, GLBA opt-out, reconsideration, contest, and compliance registers
 (phase 11).
 
-Found and fixed by E13 (PR #198, PLAN.md §8b.9b), none of them on the open list: the logistic training
+Found and fixed by E13 (PR #198, `22dcd74`, PLAN.md §8b.9b), none of them on the open list: the logistic training
 runtime's explanation contract named a per-input contribution that nothing computed (every
 attributable prediction now records one); a population stability index over a handful of
 observations read as significant drift and could fire a model's drift alert or a flow's

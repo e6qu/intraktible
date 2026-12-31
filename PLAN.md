@@ -664,7 +664,7 @@ scores an AUC of 0.97 or more on the test partition where the logistic fit stays
 a calibrated fit halves its held-out calibration error), `decision-engine/models/explain_test.go`
 (doubling the odds adds exactly the configured points; contributions and baseline sum to the
 log-odds of the probability), and `decision-engine/models/inputs_test.go` (the shifted input
-reads 1.30, the unshifted one 0.012). The tranche is delivered when PR #198 merges.
+reads 1.30, the unshifted one 0.012). Delivered by PR #198 (`22dcd74`, 2026-12-31).
 
 What the build added to the design:
 
@@ -694,6 +694,74 @@ Not done here: the sandbox quick fit (`POST /v1/models/train`) stays logistic-on
 sent on an input's index; a projection store that resumes from a checkpoint keeps the documents
 the previous build wrote, so a baseline captured before this change carries no input
 distributions until it is captured again (the report says so) or the projections are rebuilt.
+
+### 8b.9c Tranche E14 — read models that stay true
+
+**Why this, and why now.** E13 left one follow-up that turned out not to be about modeling: a
+projection store that resumes from its checkpoint never rebuilds for a changed projector. Reading
+the runtime showed the fault is wider, and every shipped production path has it, because every
+one of them runs `--store=postgres`. Three defects, each shown by a test before any fix
+(2026-12-31):
+
+- **An upgrade leaves read models stale.** A durable store resumes from one checkpoint for all
+  projectors. A projector added by a release starts at that checkpoint and never sees the history
+  before it; a projector whose logic changed keeps the documents the old logic wrote. Shown: three
+  events, then a restart with a second projector, leaves the new projection empty. The README
+  said projections always rebuild from the log on boot; that was true of the memory store only.
+- **Processes split by module lose each other's events.** The split profile shares one
+  projection store and one checkpoint among processes that run different projectors. Whichever
+  process applies an event first advances the checkpoint, and the others skip the event, so a
+  module's projection misses every event another process reached first. Shown: forty events, two
+  processes with one projector each, and one projection stays empty.
+- **The SQLite store is single-writer only inside one process.** Its transaction takes the write
+  lock at the first write, not at the start, and what excludes a second writer is a mutex in the
+  process. Two processes on one file both read the checkpoint and one then fails with
+  `SQLITE_BUSY`, which stops its consumer. Shown by the same test.
+
+The owner left the choice of next work to the builder (2026-12-31). This comes before any new
+capability because it is the store every production deployment reads from.
+
+*Outcome:* after any upgrade, rollback, or change of `--modules`, every read model a process
+serves was built from the whole log by the code that process runs, with nothing for a developer
+or an operator to remember.
+
+- **Progress is kept for each projector.** One locked document in the store records, for every
+  projector, the last event it applied and the build that applied it. A process applies an event
+  to those of its projectors that are behind and leaves the rest alone, so processes with
+  different projectors share a store without skipping or repeating anything, and the cost of an
+  event stays one locked read and one write.
+- **A build owns what it built.** The build is the digest of the running program's own file, so
+  no version number has to be bumped and nothing can be forgotten. At boot a projector recorded
+  under another build, or not recorded at all, has its collections cleared and is replayed from
+  the first event, in the same transaction that catches the others up. A release therefore
+  rebuilds every read model once, on the first process that boots.
+- **A process that has been replaced says so and stops projecting.** When a running process
+  finds one of its projectors now owned by another build, it stops applying events and reports
+  not ready with the reason, and stays alive: restarting it would rebuild the store backwards and
+  the two builds would take turns. In a rolling upgrade the new process rebuilds, the old ones go
+  unready, and the rollout removes them.
+- **A release from before this change cannot write to the store.** It reads the old checkpoint;
+  that document is replaced with one it cannot decode, so such a process fails loudly at its next
+  event or its next boot instead of applying events a second time with old logic.
+- **A projector touches only its own collections,** enforced at run time. Rebuilding one
+  projector alone is exact only if it reads nothing another projector wrote; the whole seeded
+  history (10,488 events) was checked and no projector does. Two projectors claiming one
+  collection, or one name, is refused at start.
+- **SQLite takes the write lock when a transaction begins,** so the lock that serializes
+  projection writers holds across processes.
+
+*Exit evidence:* a durable store restarted with an added projector holds that projector's full
+history; restarted under another build, every projection is rebuilt and nothing is counted
+twice; two processes with different projectors on one store each hold every event; a process
+whose store another build takes over stops projecting and reports the reason on `/readyz` while
+`/healthz` stays healthy; a store written by this release makes the previous release's runtime
+fail instead of write; and two real `intraktible serve` processes with different `--modules` on
+one SQLite log and store each serve what the other recorded.
+
+*Limits to state, not to fix here:* the rebuild reads the whole log and runs in one transaction,
+so the first boot of a release takes time in proportion to the history, as a new store always
+has. Processes that share a store must run one build; two different builds of the same source
+take the store from each other.
 
 ### 8b.10 Parallel organisational release track
 

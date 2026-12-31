@@ -8,23 +8,22 @@ needs. History belongs in `WHAT_WE_DID.md`, plans in `PLAN.md`.
 
 ## Task
 
-**Deepen model building for a credit-risk team (tranche E13, PLAN §8b.9b).**
+**Make read models stay true across upgrades and split processes (tranche E14,
+PLAN §8b.9c).**
 
-The corrective program that preceded it (E9–E12, PLAN §8b.9a) is complete. A
-2026-12-30 audit had found surfaces that recorded lifecycle events without the
-behaviour, and concepts modelled twice; PRs #193, #194, #195, and #197
-(`6c40498`, 2026-12-31) made each real or removed it, and PR #196 (`918748c`)
-moved the web toolchain to oxlint and TypeScript 7.
+E13 (credit modeling depth, PR #198, `22dcd74`) is delivered. Its one platform
+follow-up led here: a durable projection store resumes from a single checkpoint,
+so a projector a release adds or changes serves stale or empty read models, and
+processes split by `--modules` skip each other's events. Every shipped
+production path runs a durable store. Three defects are open (BUGS F-22, F-23,
+F-24), each shown by a test before any fix.
 
-With no tranche scheduled after it, the owner left the choice of next work to
-the builder. E13 takes the three thin areas of model building: training
-gradient-boosted trees (they are already served), calibrating a probability
-and scaling it to points, and measuring input drift as a population stability
-index. No new dependency.
+The owner left the choice of next work to the builder, twice now; this was
+chosen over new capability because it is the store production reads from. No
+new dependency.
 
-**State:** branch `e13-credit-modeling-depth`, cut from `6c40498`. All three
-parts are built and their exit evidence is met by test (PLAN §8b.9b). PR #198 is
-open; merging it is the owner's call.
+**State:** branch `e14-read-models-stay-true`, cut from `22dcd74`. Planned, not
+built.
 
 ## Standing rules (user-issued, non-negotiable)
 
@@ -64,7 +63,8 @@ crypto-shred erasure; the leader-elected scheduler; backup and restore; the
 wasm demo, which runs the real backend. The frontend calls the real `/v1` API
 on every page.
 
-**Not real.** Nothing known.
+**Not real.** A durable projection store after an upgrade, and the module split
+on a shared store (BUGS F-22 to F-24, in flight).
 
 **Not re-audited on 2026-12-30:** the internals of the decision engine, Case
 Manager, and agent governance. Earlier rounds covered them and nothing read
