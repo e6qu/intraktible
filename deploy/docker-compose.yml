@@ -18,7 +18,10 @@
 # ordered event log (and a single projection store) — the cross-component flows
 # that travel through the log (escalation manual_review → Case Manager, and the
 # Rule/Connect/AI nodes that read another layer) work across processes. The shared
-# SQLite log replaces the single-process file WAL for this topology (D18).
+# SQLite log replaces the single-process file WAL for this topology (D18). The store
+# records progress for each read model, so a process applies only its own modules'
+# and never skips an event another process reached first; every service must run
+# the same image (docs/DEPLOY.md, "Upgrades, rollbacks, and read models").
 services:
   intraktible:
     build:

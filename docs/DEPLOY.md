@@ -42,8 +42,9 @@ private hosts; the cloud metadata service stays blocked regardless).
 
 Three tiers, and they matter:
 
-- **API tier** — the stateless read/write surface. Scale it horizontally; each
-  replica rebuilds its own projections from the log and serves once caught up.
+- **API tier** — the stateless read/write surface. Scale it horizontally; every
+  replica keeps the shared read models current from the log, one of them applying
+  each event, and serves once caught up.
   It accepts durable work but does not execute or recover it
   (`--process-role=api`).
 - **Worker tier** — a horizontally scalable pool that claims and executes
@@ -257,6 +258,43 @@ the person signs in again.
 - **`/metrics`**: Prometheus (unauthenticated — keep it internal via NetworkPolicy).
 - **`/version`**: build revision + Go toolchain.
 - Distributed tracing: set `INTRAKTIBLE_OTEL_EXPORTER` (OTLP).
+
+## Upgrades, rollbacks, and read models
+
+A durable projection store (`--store=postgres` or `sqlite`) records, for every read
+model, the last event applied to it and the **build** that applied it. The build is a
+digest of the running program's own file, so two processes agree on it only when they
+run the same binary. There is no version to bump and no migration to run.
+
+- **Restart of the same build.** Each read model resumes from where it stopped.
+- **A new release.** The first process of the new build to start clears every read
+  model and replays the whole log into it, in one transaction, then serves. `/readyz`
+  stays 503 (`rebuilding`) until it has. This takes time in proportion to the event
+  history, on every release, as a new store always has.
+- **A rolling deploy.** While the new process rebuilds, the old ones keep serving the
+  read models as they were; their own updates wait for the rebuild to commit. Once it
+  has, each old process finds the store owned by another build at its next event: it
+  stops projecting, and `/readyz` answers 503 with the build that replaced it. `/healthz`
+  stays 200 on purpose. The rollout removes these processes; nothing should restart
+  them, because a restart would rebuild the store with the old logic.
+- **A rollback** is the same thing in the other direction: the processes of the build
+  being rolled back to rebuild the store, and those of the abandoned build stand down.
+- **One build per store.** Processes that share a projection store must run the same
+  binary. Two different builds of the same source would take the store from each other
+  each time one started. If a stood-down process is restarted while the build that
+  replaced it is still running, the two exchange the store once more and the newer
+  processes stand down: restart those (`kubectl rollout restart`) to settle it.
+- **Different `--modules` on one store.** Processes split by module each keep their own
+  read models and share the ones they have in common; progress is recorded for each read
+  model, so none skips an event another process reached first.
+
+**Coming from a release before per-read-model progress.** Those releases kept a single
+checkpoint (`_projection/applied_head`). The first start of this release rebuilds every
+read model and replaces that checkpoint with a document the earlier release cannot
+decode, so an earlier process still running fails loudly at its next event (`/healthz`
+503, then a failed start) instead of applying events a second time. To go back to such a
+release, clear the `_projection` collection, or point it at a new store, so that it
+rebuilds from the log itself.
 
 ## Graceful shutdown
 

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -42,16 +43,38 @@ func readTally(t *testing.T, s store.Store, collection string) int {
 	return n
 }
 
-// durable opens the SQLite store at path the way a second process would: its own
-// handle on the same file.
-func durable(t *testing.T, path string) store.Store {
+// eachDurableStore runs a test on SQLite, and on Postgres when a DSN is set. open
+// gives a new handle on the one store each time it is called, the way a second
+// process would have its own; build is a name no earlier run has used, so what an
+// earlier run left in a database that outlives it is rebuilt, not resumed.
+func eachDurableStore(t *testing.T, test func(t *testing.T, open func() store.Store, build string)) {
 	t.Helper()
-	st, err := store.NewSQLite(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
-	return st
+	build := freshBuild(t)
+	t.Run("sqlite", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "p.db")
+		test(t, func() store.Store {
+			st, err := store.NewSQLite(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = st.Close() })
+			return st
+		}, build)
+	})
+	t.Run("postgres", func(t *testing.T) {
+		dsn := os.Getenv("INTRAKTIBLE_TEST_POSTGRES")
+		if dsn == "" {
+			t.Skip("set INTRAKTIBLE_TEST_POSTGRES (a pgx DSN) to run this on Postgres")
+		}
+		test(t, func() store.Store {
+			st, err := store.NewPostgres(context.Background(), dsn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = st.Close() })
+			return st
+		}, build)
+	})
 }
 
 // run starts a runtime and stops it when the test ends, or when stop is called.
@@ -73,14 +96,18 @@ func run(t *testing.T, rt *projection.Runtime) (stop func()) {
 // A release that adds a read model must fill it from the history before the
 // release, not from the moment it first ran.
 func TestAnAddedProjectorIsBuiltFromTheWholeLog(t *testing.T) {
+	eachDurableStore(t, anAddedProjectorIsBuiltFromTheWholeLog)
+}
+
+func anAddedProjectorIsBuiltFromTheWholeLog(t *testing.T, open func() store.Store, build string) {
 	ctx := context.Background()
-	st := durable(t, filepath.Join(t.TempDir(), "p.db"))
+	st := open()
 	log := eventlog.NewMemory()
 	for _, typ := range []string{"a", "b", "c"} {
 		appendEvent(t, log, typ)
 	}
 
-	stop := run(t, projection.New(log, st, counter{}))
+	stop := run(t, projection.New(log, st, counter{}).AsBuild(build))
 	stop()
 	if got := readCount(t, st); got != 3 {
 		t.Fatalf("before the release: count=%d, want 3", got)
@@ -91,7 +118,7 @@ func TestAnAddedProjectorIsBuiltFromTheWholeLog(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	run(t, projection.New(log, st, counter{}, tally{"proj_test_added"}))
+	run(t, projection.New(log, st, counter{}, tally{"proj_test_added"}).AsBuild(build))
 	if got := readTally(t, st, "proj_test_added"); got != 3 {
 		t.Fatalf("the added read model holds %d of the 3 events recorded before it existed", got)
 	}
@@ -113,14 +140,18 @@ func TestAnAddedProjectorIsBuiltFromTheWholeLog(t *testing.T) {
 // A different build may fold the same events differently, so nothing an earlier
 // build wrote is kept: every read model is cleared and replayed, once.
 func TestAnotherBuildRebuildsEveryReadModel(t *testing.T) {
+	eachDurableStore(t, anotherBuildRebuildsEveryReadModel)
+}
+
+func anotherBuildRebuildsEveryReadModel(t *testing.T, open func() store.Store, build string) {
 	ctx := context.Background()
-	st := durable(t, filepath.Join(t.TempDir(), "p.db"))
+	st := open()
 	log := eventlog.NewMemory()
 	for i := 0; i < 5; i++ {
 		appendEvent(t, log, "e")
 	}
 
-	stop := run(t, projection.New(log, st, counter{}).AsBuild("release-1"))
+	stop := run(t, projection.New(log, st, counter{}).AsBuild(build+"-1"))
 	stop()
 	sentinel := store.Key("demo", "main", "sentinel")
 	if err := st.Put(ctx, countCollection, sentinel, json.RawMessage(`true`)); err != nil {
@@ -128,7 +159,7 @@ func TestAnotherBuildRebuildsEveryReadModel(t *testing.T) {
 	}
 
 	// The same build again resumes: nothing is cleared, nothing applied twice.
-	stop = run(t, projection.New(log, st, counter{}).AsBuild("release-1"))
+	stop = run(t, projection.New(log, st, counter{}).AsBuild(build+"-1"))
 	stop()
 	if _, kept, _ := st.Get(ctx, countCollection, sentinel); !kept {
 		t.Fatal("a restart of the same build rebuilt the read model")
@@ -137,7 +168,7 @@ func TestAnotherBuildRebuildsEveryReadModel(t *testing.T) {
 		t.Fatalf("after a restart of the same build: count=%d, want 5", got)
 	}
 
-	run(t, projection.New(log, st, counter{}).AsBuild("release-2"))
+	run(t, projection.New(log, st, counter{}).AsBuild(build+"-2"))
 	if _, kept, _ := st.Get(ctx, countCollection, sentinel); kept {
 		t.Fatal("another build kept what the earlier build wrote")
 	}
@@ -150,14 +181,17 @@ func TestAnotherBuildRebuildsEveryReadModel(t *testing.T) {
 // every event, whichever process reached the event first, and a projector two
 // processes share must count it once.
 func TestProcessesWithDifferentProjectorsShareAStore(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "p.db")
-	one, two := durable(t, path), durable(t, path)
+	eachDurableStore(t, processesWithDifferentProjectorsShareAStore)
+}
+
+func processesWithDifferentProjectorsShareAStore(t *testing.T, open func() store.Store, build string) {
+	one, two := open(), open()
 	log := eventlog.NewMemory()
 	appendEvent(t, log, "before")
 
 	shared := tally{"proj_test_shared"}
-	rtOne := projection.New(log, one, shared, counter{})
-	rtTwo := projection.New(log, two, shared, tally{"proj_test_other"})
+	rtOne := projection.New(log, one, shared, counter{}).AsBuild(build)
+	rtTwo := projection.New(log, two, shared, tally{"proj_test_other"}).AsBuild(build)
 	run(t, rtOne)
 	run(t, rtTwo)
 
@@ -190,15 +224,18 @@ func TestProcessesWithDifferentProjectorsShareAStore(t *testing.T) {
 // writing to it and say why. It has not failed: Err stays nil, so nothing restarts
 // it into rebuilding the store back.
 func TestAReplacedProcessStopsProjectingAndSaysWhy(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "p.db")
-	old, next := durable(t, path), durable(t, path)
+	eachDurableStore(t, aReplacedProcessStopsProjectingAndSaysWhy)
+}
+
+func aReplacedProcessStopsProjectingAndSaysWhy(t *testing.T, open func() store.Store, build string) {
+	old, next := open(), open()
 	log := eventlog.NewMemory()
 	appendEvent(t, log, "a")
 	appendEvent(t, log, "b")
 
-	rtOld := projection.New(log, old, counter{}).AsBuild("release-1")
+	rtOld := projection.New(log, old, counter{}).AsBuild(build + "-1")
 	run(t, rtOld)
-	rtNext := projection.New(log, next, counter{}).AsBuild("release-2")
+	rtNext := projection.New(log, next, counter{}).AsBuild(build + "-2")
 	run(t, rtNext)
 
 	appendEvent(t, log, "c")
@@ -208,7 +245,7 @@ func TestAReplacedProcessStopsProjectingAndSaysWhy(t *testing.T) {
 		t.Fatalf("old replaced=%v, new applied=%d", rtOld.Replaced(), rtNext.Applied())
 	}
 	var replaced *projection.Replaced
-	if !errors.As(rtOld.Replaced(), &replaced) || replaced.Build != "release-2" || replaced.Projector != "counter" {
+	if !errors.As(rtOld.Replaced(), &replaced) || replaced.Build != build+"-2" || replaced.Projector != "counter" {
 		t.Fatalf("the replaced process reports %v, want the read model and the build that owns it now", rtOld.Replaced())
 	}
 	if err := rtOld.Err(); err != nil {
@@ -233,10 +270,14 @@ func TestAReplacedProcessStopsProjectingAndSaysWhy(t *testing.T) {
 // decode, so such a process fails at its next event instead of applying events a
 // second time with the logic it carries.
 func TestAnEarlierReleaseCannotReadTheRetiredCheckpoint(t *testing.T) {
-	st := durable(t, filepath.Join(t.TempDir(), "p.db"))
+	eachDurableStore(t, anEarlierReleaseCannotReadTheRetiredCheckpoint)
+}
+
+func anEarlierReleaseCannotReadTheRetiredCheckpoint(t *testing.T, open func() store.Store, build string) {
+	st := open()
 	log := eventlog.NewMemory()
 	appendEvent(t, log, "a")
-	run(t, projection.New(log, st, counter{}))
+	run(t, projection.New(log, st, counter{}).AsBuild(build))
 
 	raw, found, err := st.Get(context.Background(), "_projection", "applied_head")
 	if err != nil || !found {

@@ -4,8 +4,10 @@ package projection_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/e6qu/intraktible/platform/eventlog"
 	"github.com/e6qu/intraktible/platform/identity"
@@ -31,16 +33,6 @@ func TestTenancyProjectionBootstrapOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = st.Close() }()
-	// Reset the tenancy collections AND the shared projection checkpoint: the
-	// DSN's Postgres is shared across the suite, and a checkpoint left by another
-	// test would make the durable bootstrap resume past these fresh events.
-	for _, collection := range append(
-		(tenancyprojection.Projector{}).Collections(), "_projection",
-	) {
-		if err := st.Reset(ctx, collection); err != nil {
-			t.Fatal(err)
-		}
-	}
 
 	log := eventlog.NewMemory()
 	bootstrap := identity.Identity{Org: "default", Workspace: "main", Actor: "bootstrap"}
@@ -62,7 +54,12 @@ func TestTenancyProjectionBootstrapOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rt := projection.New(log, st, tenancyprojection.Projector{})
+	// The DSN's Postgres is shared across the suite and outlives a run. Starting as
+	// a build no earlier run used rebuilds the tenancy read models from this log,
+	// where the build of this test binary would resume past these fresh events, and
+	// it leaves alone the progress other packages' tests rely on.
+	rt := projection.New(log, st, tenancyprojection.Projector{}).
+		AsBuild(fmt.Sprintf("%s-%d", t.Name(), time.Now().UnixNano()))
 	if err := rt.Start(ctx); err != nil {
 		t.Fatalf("projection bootstrap on Postgres: %v", err)
 	}

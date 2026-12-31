@@ -41,8 +41,9 @@ time on recovery.
 2. Start the service. On boot the projection runtime **rebuilds the read models from
    the log**; `/readyz` stays 503 until it has caught up, then flips to 200.
 3. That's the whole recovery — no separate "restore read models" step is required. If
-   you also restored the projection store backup, the rebuild is incremental (from the
-   store's last applied seq) rather than from seq 0.
+   you also restored the projection store backup, a read model written by the build you
+   are starting resumes from its last applied seq; one written by another build is
+   rebuilt from seq 0.
 
 ## Point-in-time recovery / audit reconstruction
 

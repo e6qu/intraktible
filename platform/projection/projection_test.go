@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -42,6 +43,13 @@ func TestNewAcceptsEphemeralStore(t *testing.T) {
 }
 
 const countCollection = "proj_test_count"
+
+// freshBuild names a build no earlier run has used. A runtime started as it on a
+// database that outlives the test rebuilds its read models, whatever was left there.
+func freshBuild(t *testing.T) string {
+	t.Helper()
+	return fmt.Sprintf("%s-%d", t.Name(), time.Now().UnixNano())
+}
 
 // counter folds every event into a per-tenant integer count.
 type counter struct{}
@@ -267,21 +275,18 @@ func TestMultiReplicaNoDoubleApplyPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = st.Close() }()
-	// The tables persist across runs; start from a clean checkpoint + counter.
-	if err := st.Reset(ctx, "_projection"); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.Reset(ctx, countCollection); err != nil {
-		t.Fatal(err)
-	}
+	// The tables persist across runs, and other packages' tests use the same
+	// database at the same time: a build no earlier run has used makes this start
+	// rebuild the counter, without clearing the progress the others rely on.
+	build := freshBuild(t)
 	log := eventlog.NewMemory()
 
 	ctxA, cancelA := context.WithCancel(ctx)
 	defer cancelA()
 	ctxB, cancelB := context.WithCancel(ctx)
 	defer cancelB()
-	rtA := projection.New(log, st, counter{})
-	rtB := projection.New(log, st, counter{})
+	rtA := projection.New(log, st, counter{}).AsBuild(build)
+	rtB := projection.New(log, st, counter{}).AsBuild(build)
 	if err := rtA.Start(ctxA); err != nil {
 		t.Fatal(err)
 	}
@@ -355,20 +360,15 @@ func TestConcurrentBootstrapNoDoubleApplyPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = st.Close() }()
-	if err := st.Reset(ctx, "_projection"); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.Reset(ctx, countCollection); err != nil {
-		t.Fatal(err)
-	}
+	build := freshBuild(t)
 	log := eventlog.NewMemory()
 	const n = 200
 	for i := 0; i < n; i++ {
 		appendEvent(t, log, "e")
 	}
 
-	rtA := projection.New(log, st, counter{})
-	rtB := projection.New(log, st, counter{})
+	rtA := projection.New(log, st, counter{}).AsBuild(build)
+	rtB := projection.New(log, st, counter{}).AsBuild(build)
 	ctxA, cancelA := context.WithCancel(ctx)
 	defer cancelA()
 	ctxB, cancelB := context.WithCancel(ctx)
