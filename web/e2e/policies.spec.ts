@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { test, expect } from '@playwright/test';
+import { actorKey } from './actor';
 
 const KEY = 'dev-sandbox-key';
 
@@ -91,12 +92,7 @@ test('hands a published policy version from maker to approver', async ({ page, r
   const suffix = Math.random().toString(36).slice(2, 9);
   const name = `Handoff policy ${suffix}`;
   const makerActor = `policy-maker-${suffix}`;
-  const keyResponse = await request.post('/v1/api-keys', {
-    headers: { 'X-Api-Key': KEY },
-    data: { name: makerActor, actor: makerActor, role: 'editor', scope: '*' }
-  });
-  expect(keyResponse.ok()).toBeTruthy();
-  const { secret: makerKey } = await keyResponse.json();
+  const makerKey = await actorKey(request, makerActor, 'editor');
   const makerHeaders = { 'X-Api-Key': makerKey };
 
   const flow = await request.post('/v1/flows', {

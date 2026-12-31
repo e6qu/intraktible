@@ -18,6 +18,7 @@
     navFor
   } from '#lib/persona';
   import { user, refreshUser, signOut } from '#lib/session';
+  import { accessRefusal } from '#lib/access';
   import { listSsoProviders } from '#lib/api';
   import { appHref } from '#lib/paths';
   import { openPalette } from '#lib/palette';
@@ -41,9 +42,18 @@
   let authReady = $state(false);
   let authError = $state('');
 
+  // What the control plane refused, in the administrator's terms.
+  const refusedSubject = $derived.by(() => {
+    const code = $accessRefusal?.code ?? '';
+    if (code.startsWith('organization_')) return 'this organization';
+    if (code.startsWith('workspace_')) return 'this workspace';
+    return 'your membership of this workspace';
+  });
+
   async function initializeAuthentication(): Promise<void> {
     authReady = false;
     authError = '';
+    accessRefusal.set(null);
     try {
       await refreshUser();
     } catch (error) {
@@ -350,7 +360,24 @@
 </header>
 
 <div id="main" class="page" tabindex="-1">
-  {#if authReady && !authError}
+  {#if $accessRefusal && !isLogin}
+    <section
+      class="auth-failure"
+      role="alert"
+      aria-labelledby="access-refused-title"
+      data-testid="access-refused"
+      data-code={$accessRefusal.code}
+    >
+      <h1 id="access-refused-title">Access refused</h1>
+      <p>{$accessRefusal.message}</p>
+      <p>
+        Your credential is valid, and {refusedSubject} does not admit it. An administrator of the organization,
+        or the operator of this deployment, can restore it.
+      </p>
+      <button type="button" onclick={() => void initializeAuthentication()}>Try again</button>
+      <button type="button" onclick={() => void doSignOut()}>Sign out</button>
+    </section>
+  {:else if authReady && !authError}
     {@render children()}
   {:else if authReady}
     <section class="auth-failure" role="alert" aria-labelledby="auth-failure-title">

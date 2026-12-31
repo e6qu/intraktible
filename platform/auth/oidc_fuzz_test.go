@@ -38,13 +38,13 @@ func FuzzGroupsFromClaim(f *testing.F) {
 		for _, g := range groups {
 			_ = g
 		}
-		// roleFor walks the same claim shape and indexes a config map; exercise it too.
+		// groupRole walks the same claim shape and indexes a config map; exercise it too.
 		a := &OIDCAuthenticator{cfg: OIDCConfig{
 			GroupsClaim: key,
 			GroupRoles:  map[string]Role{"admins": RoleAdmin},
 			DefaultRole: RoleViewer,
 		}}
-		_ = a.roleFor(claims) // must not panic
+		_ = a.groupRole(claims) // must not panic
 	})
 }
 

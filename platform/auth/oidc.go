@@ -184,6 +184,10 @@ func discoveredAuthStyle(methods []string) oauth2.AuthStyle {
 // Name is the provider's identifier (used in login/callback URLs).
 func (a *OIDCAuthenticator) Name() string { return a.cfg.Name }
 
+// Tenant returns the organization and workspace this provider's configuration
+// places its users in.
+func (a *OIDCAuthenticator) Tenant() (org, workspace string) { return a.cfg.Org, a.cfg.Workspace }
+
 // Issuer is the verified discovery issuer used to scope logout revocation.
 func (a *OIDCAuthenticator) Issuer() string { return a.logout.Issuer }
 
@@ -199,8 +203,14 @@ func (a *OIDCAuthenticator) AuthCodeURL(state, nonce, verifier string) string {
 // OIDCLogin is a verified login: the mapped identity and role.
 type OIDCLogin struct {
 	Identity identity.Identity
-	Role     Role
-	SSO      SSOSession
+	// Role is the role this provider's configuration gives the user: the highest
+	// role a group maps to, or the provider's default when none does.
+	Role Role
+	// GroupRole is the highest role a group maps to, and empty when none does,
+	// so a caller that places the user in another tenant can apply that
+	// tenant's own default instead of this provider's.
+	GroupRole Role
+	SSO       SSOSession
 }
 
 // Exchange completes the flow: it swaps code for tokens, verifies the ID token
@@ -283,7 +293,12 @@ func (a *OIDCAuthenticator) exchange(ctx context.Context, code, nonce, verifier 
 	session.Subject = idTok.Subject
 	session.IDToken = rawID
 	session.SID, _ = claims["sid"].(string)
-	return OIDCLogin{Identity: id, Role: a.roleFor(claims), SSO: session}, nil
+	groupRole := a.groupRole(claims)
+	role := a.cfg.DefaultRole
+	if groupRole.Rank() > role.Rank() {
+		role = groupRole
+	}
+	return OIDCLogin{Identity: id, Role: role, GroupRole: groupRole, SSO: session}, nil
 }
 
 // VerifyLogoutToken verifies a signed OpenID Connect Back-Channel Logout token
@@ -346,10 +361,10 @@ func jsonObject(raw json.RawMessage) bool {
 	return json.Unmarshal(raw, &value) == nil && value != nil
 }
 
-// roleFor maps the user's groups to the highest matching configured role, or the
-// provider's default role when none match.
-func (a *OIDCAuthenticator) roleFor(claims map[string]any) Role {
-	role := a.cfg.DefaultRole
+// groupRole maps the user's groups to the highest matching configured role,
+// and to the empty role when none match.
+func (a *OIDCAuthenticator) groupRole(claims map[string]any) Role {
+	var role Role
 	for _, g := range groupsFromClaim(claims, a.cfg.GroupsClaim) {
 		if r, ok := a.cfg.GroupRoles[g]; ok && r.Rank() > role.Rank() {
 			role = r

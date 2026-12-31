@@ -18,7 +18,7 @@ import { asset } from '$app/paths';
 const demoAsset = asset as (file: string) => string;
 import { bootEmbeddedBackend, bridgeFetch, clearEmbeddedDelta, hasEmbeddedDelta } from './bridge';
 import { installEmbeddedStreams } from './streams';
-import { createApiKey, login, type Role, type Scope } from '#lib/api';
+import { ApiError, createApiKey, login, type Role, type Scope } from '#lib/api';
 
 // The dev admin key the wasm server is assembled with (cmd/intraktible-wasm) —
 // used once per boot to mint the roster's session keys, exactly like a local
@@ -38,6 +38,11 @@ export interface DemoUser {
   role: string;
   title: string;
   scope: string;
+  /**
+   * Why this cast member cannot be signed in: the visitor suspended or revoked
+   * their membership, so the backend issues them no key. Set at boot.
+   */
+  unavailable?: string;
 }
 
 // DemoControl is the small surface the demo UI (DemoBanner) reads off window to
@@ -108,7 +113,13 @@ export async function startEmbeddedDemo(): Promise<void> {
     const keys = await mintKeys(roster);
     sessionStorage.setItem(KEYS_KEY, JSON.stringify([...keys]));
     const stored = sessionStorage.getItem(ACTOR_KEY);
-    let active = stored && roster.some((u) => u.actor === stored) ? stored : roster[0].actor;
+    const first = roster.find((u) => keys.has(u.actor));
+    if (!first) {
+      throw new Error(
+        'No member of the demo cast holds a membership that admits a key, so nobody can be signed in. Reset the demo to restore the seed.'
+      );
+    }
+    let active = stored && keys.has(stored) ? stored : first.actor;
     await login(keyOf(keys, active), bridgeFetch);
     sessionStorage.setItem(ACTOR_KEY, active);
 
@@ -149,20 +160,31 @@ async function loadRoster(): Promise<DemoUser[]> {
 // mintKeys creates one API key per roster user through the real keys API.
 // Managed keys are operational state (their hashes never enter the event log),
 // so a replayed boot cannot resolve earlier secrets — every boot mints afresh.
+//
+// A key is issued only to a member whose membership grants the role. A visitor
+// can suspend, demote or revoke a cast member in the tenancy page, and that
+// persists across reloads: the backend then answers 409 for that user, who is
+// left without a key and marked with the backend's reason, exactly as an
+// administrator would find them. Any other failure stops the boot.
 async function mintKeys(roster: DemoUser[]): Promise<Map<string, string>> {
   const keys = new Map<string, string>();
   for (const u of roster) {
-    const { secret } = await createApiKey(
-      DEV_KEY,
-      {
-        name: `${u.name} — ${u.title}`,
-        actor: u.actor,
-        role: u.role as Role,
-        scope: u.scope as Scope
-      },
-      bridgeFetch
-    );
-    keys.set(u.actor, secret);
+    try {
+      const { secret } = await createApiKey(
+        DEV_KEY,
+        {
+          name: `${u.name} — ${u.title}`,
+          actor: u.actor,
+          role: u.role as Role,
+          scope: u.scope as Scope
+        },
+        bridgeFetch
+      );
+      keys.set(u.actor, secret);
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.status !== 409) throw e;
+      u.unavailable = e.message;
+    }
   }
   return keys;
 }

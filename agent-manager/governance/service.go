@@ -23,6 +23,7 @@ import (
 	"github.com/e6qu/intraktible/platform/httpx"
 	"github.com/e6qu/intraktible/platform/identity"
 	"github.com/e6qu/intraktible/platform/store"
+	"github.com/e6qu/intraktible/platform/tenantgate"
 )
 
 // Service exposes the complete governed-agent lifecycle. Legacy /v1/agents
@@ -46,7 +47,19 @@ type Service struct {
 	assistCursor  uint64
 	assistOwners  map[assistResource]identity.Identity
 	activeAssists map[assistResource]bool
+	tenants       *tenantgate.Checker
 }
+
+// WithTenants makes the durable assist workers leave a refused tenant's
+// assists queued.
+func WithTenants(gate tenantgate.Gate) ServiceOption {
+	return func(service *Service) {
+		service.tenants = tenantgate.NewChecker(gate, "agent_assist")
+	}
+}
+
+// Gated reports whether the workers consult the tenancy control plane.
+func (s *Service) Gated() bool { return s.tenants.Wired() }
 
 type ServiceOption func(*Service)
 

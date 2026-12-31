@@ -9,12 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 )
 
 // ArtifactOrigin distinguishes reproducibly trained platform output from
-// externally built bytes that the API never loads.
+// externally built bytes, which the platform hashes and never deserializes.
 type ArtifactOrigin string
 
 const (
@@ -61,8 +62,10 @@ type ExplanationContract struct {
 }
 
 // ArtifactRegistration is immutable external artifact metadata. ArtifactHash is
-// signed as its decoded SHA-256 bytes. StorageRef is a capability reference,
-// never fetched during command handling.
+// signed as its decoded SHA-256 bytes by a publisher the deployment trusts.
+// StorageRef is where the platform fetches the bytes to check that hash before
+// the artifact can be validated. Vulnerability is the publisher's declaration:
+// the platform does not run the scanner and never treats it as verified.
 type ArtifactRegistration struct {
 	ArtifactID     string                `json:"artifact_id"`
 	ModelName      string                `json:"model_name"`
@@ -84,8 +87,9 @@ type ArtifactRegistration struct {
 	RetentionUntil time.Time             `json:"retention_until"`
 }
 
-// Validate verifies external supply-chain evidence without reading artifact
-// bytes or executing/deserializing them.
+// Validate checks that the registration is complete and that its signature is
+// a valid signature of the artifact hash by the key it names. Whether that key
+// is one the deployment trusts is the registry's question, not this one's.
 func (registration ArtifactRegistration) Validate(now time.Time) error {
 	switch {
 	case strings.TrimSpace(registration.ArtifactID) == "" ||
@@ -165,21 +169,91 @@ func validateStorageCapability(reference string) error {
 	if err != nil || parsed.User != nil {
 		return errors.New("modeling: artifact storage_ref is invalid")
 	}
-	switch parsed.Scheme {
-	case "artifact", "s3", "gs", "azure":
-		if parsed.Host == "" && strings.TrimPrefix(parsed.Path, "/") == "" {
-			return errors.New("modeling: artifact storage_ref capability is incomplete")
-		}
-	case "https":
-		if parsed.Host == "" {
-			return errors.New("modeling: HTTPS artifact storage_ref requires a host")
-		}
-	default:
+	if parsed.Scheme != "https" {
 		return fmt.Errorf(
-			"modeling: unsupported artifact storage capability scheme %q", parsed.Scheme,
+			"modeling: artifact storage_ref must be an https location: the platform fetches the "+
+				"bytes to check their hash, and cannot fetch %q", parsed.Scheme,
 		)
 	}
+	if parsed.Host == "" {
+		return errors.New("modeling: HTTPS artifact storage_ref requires a host")
+	}
 	return nil
+}
+
+// ArtifactContent identifies the bytes of one artifact: where they are, and
+// the hash and signature its record claims for them.
+type ArtifactContent struct {
+	ArtifactID string
+	Origin     ArtifactOrigin
+	Hash       string
+	// SizeBytes is the declared size of an external artifact.
+	SizeBytes  int64
+	StorageRef string
+	Signature  string
+	PublicKey  string
+}
+
+// ContentVerification is the platform's own check of an artifact's bytes: it
+// fetched them from StorageRef and their SHA-256 is Hash.
+type ContentVerification struct {
+	Hash       string    `json:"hash"`
+	SizeBytes  int64     `json:"size_bytes"`
+	StorageRef string    `json:"storage_ref"`
+	CheckedAt  time.Time `json:"checked_at"`
+}
+
+// TrustedPublishers is the set of artifact publishers a deployment's operator
+// trusts, by name. An external artifact is accepted only when its signature
+// verifies against one of these keys.
+type TrustedPublishers map[string]ed25519.PublicKey
+
+// ParseTrustedPublishers reads "name=key,name=key", each key a base64url
+// Ed25519 public key. An empty value trusts nobody.
+func ParseTrustedPublishers(value string) (TrustedPublishers, error) {
+	publishers := TrustedPublishers{}
+	for _, entry := range strings.Split(value, ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		name, encoded, found := strings.Cut(entry, "=")
+		name, encoded = strings.TrimSpace(name), strings.TrimSpace(encoded)
+		if !found || name == "" || encoded == "" {
+			return nil, fmt.Errorf("modeling: trusted publisher %q must be name=key", entry)
+		}
+		key, err := base64.RawURLEncoding.DecodeString(encoded)
+		if err != nil || len(key) != ed25519.PublicKeySize {
+			return nil, fmt.Errorf(
+				"modeling: trusted publisher %q needs a base64url Ed25519 public key", name,
+			)
+		}
+		if _, duplicate := publishers[name]; duplicate {
+			return nil, fmt.Errorf("modeling: trusted publisher %q is listed twice", name)
+		}
+		publishers[name] = ed25519.PublicKey(key)
+	}
+	return publishers, nil
+}
+
+// Publisher names the trusted publisher that holds a public key, or reports
+// that the deployment trusts no publisher with it.
+func (p TrustedPublishers) Publisher(publicKey string) (string, bool) {
+	key, err := base64.RawURLEncoding.DecodeString(publicKey)
+	if err != nil {
+		return "", false
+	}
+	names := make([]string, 0, len(p))
+	for name := range p {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if p[name].Equal(ed25519.PublicKey(key)) {
+			return name, true
+		}
+	}
+	return "", false
 }
 
 // ValidateArtifactTransition enforces ordered promotion and terminal archive.

@@ -25,6 +25,7 @@ import (
 	"github.com/e6qu/intraktible/platform/httpx"
 	"github.com/e6qu/intraktible/platform/identity"
 	"github.com/e6qu/intraktible/platform/store"
+	"github.com/e6qu/intraktible/platform/tenantgate"
 )
 
 // Service is the modeling HTTP shell and source-contract adapter.
@@ -40,7 +41,21 @@ type Service struct {
 	// computeUnitUSD is the operator's price of one compute unit; nil when none
 	// is configured, in which case no cost is reported.
 	computeUnitUSD *float64
+	tenants        *tenantgate.Checker
+	// fetcher fetches an external artifact's bytes to check their hash.
+	fetcher *http.Client
 }
+
+// WithTenants makes the modeling workers leave a refused tenant's jobs
+// queued.
+func WithTenants(gate tenantgate.Gate) Option {
+	return func(service *Service) {
+		service.tenants = tenantgate.NewChecker(gate, "modeling_worker")
+	}
+}
+
+// Gated reports whether the workers consult the tenancy control plane.
+func (s *Service) Gated() bool { return s.tenants.Wired() }
 
 // ContentSealer protects each source subject independently so erasure destroys
 // that subject's snapshot and materialization content without rewriting audit
@@ -123,6 +138,12 @@ func New(cmd *command.Handler, st store.Store, options ...Option) *Service {
 	service.privateKey, service.publicKey = privateKey, publicKey
 	for _, option := range options {
 		option(service)
+	}
+	// The registry promotes an artifact only on this service's check of its
+	// bytes, so the two are never assembled apart. A read-only service has no
+	// registry to bind.
+	if cmd != nil {
+		cmd.UseContentVerifier(service)
 	}
 	return service
 }

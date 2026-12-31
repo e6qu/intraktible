@@ -20,7 +20,7 @@ import (
 // DefaultSessionTTL is how long an issued session stays valid.
 const DefaultSessionTTL = 24 * time.Hour
 
-// Scope restricts which decision environments an API key may call. Beyond the two
+// Scope restricts which decision environments an API key may call. Beyond the
 // concrete environments it supports a wildcard ("*" = any environment) and a
 // trailing-"/*" prefix pattern, so a key can be bound to one environment, all of
 // them, or a family — the model generalises as more environments are added.
@@ -28,6 +28,7 @@ type Scope string
 
 const (
 	Sandbox    Scope = "sandbox"
+	Staging    Scope = "staging"
 	Production Scope = "production"
 	ScopeAll   Scope = "*" // any environment
 )
@@ -53,7 +54,7 @@ func (s Scope) Allows(env string) bool {
 
 // ValidScope reports whether s is an acceptable scope value to store on a key.
 func ValidScope(s Scope) bool {
-	return s == Sandbox || s == Production || s == ScopeAll || strings.HasSuffix(string(s), "/*")
+	return s == Sandbox || s == Staging || s == Production || s == ScopeAll || strings.HasSuffix(string(s), "/*")
 }
 
 // Covers reports whether this scope is a ceiling for other: every environment other

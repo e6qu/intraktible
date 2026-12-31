@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import { actorKey } from './actor';
 
 const KEY = 'dev-sandbox-key';
 const uniqueSlug = () => 'ui-' + Math.random().toString(36).slice(2, 9);
@@ -52,17 +53,7 @@ async function publishReviewedDraft(
     .toBe(true);
 
   const reviewerActor = `engine-reviewer-${Math.random().toString(36).slice(2, 9)}`;
-  const keyResponse = await request.post('/v1/api-keys', {
-    headers: { 'X-Api-Key': KEY },
-    data: {
-      name: reviewerActor,
-      actor: reviewerActor,
-      role: 'approver',
-      scope: '*'
-    }
-  });
-  expect(keyResponse.ok(), await keyResponse.text()).toBeTruthy();
-  const reviewerKey = ((await keyResponse.json()) as { secret: string }).secret;
+  const reviewerKey = await actorKey(request, reviewerActor, 'approver');
   const reviewerHeaders = { 'X-Api-Key': reviewerKey };
 
   const reviewed = await request.post(`/v1/authoring/changesets/${changeSetId}/review`, {

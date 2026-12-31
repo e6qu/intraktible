@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/e6qu/intraktible/platform/metrics"
+	"github.com/e6qu/intraktible/platform/tenantgate"
 )
 
 // RecoveryWorker repeatedly claims and repairs interrupted decision generations.
@@ -16,6 +17,17 @@ type RecoveryWorker struct {
 	handler *DecideHandler
 	owner   string
 }
+
+// WithTenants makes recovery leave a refused tenant's interrupted decisions
+// unclaimed: they are repaired once the tenant may run again.
+func WithTenants(gate tenantgate.Gate) DecideOption {
+	return func(h *DecideHandler) {
+		h.tenants = tenantgate.NewChecker(gate, "decision_recovery")
+	}
+}
+
+// Gated reports whether recovery consults the tenancy control plane.
+func (w *RecoveryWorker) Gated() bool { return w.handler.tenants.Wired() }
 
 // NewRecoveryWorker creates one replica-local recovery worker.
 func (h *DecideHandler) NewRecoveryWorker() *RecoveryWorker {

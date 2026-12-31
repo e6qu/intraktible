@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { test, expect } from '@playwright/test';
+import { actorKey, type ActorRole } from './actor';
 
 const KEY = 'dev-sandbox-key';
 
@@ -32,16 +33,11 @@ async function waitForJob(
 // real identities, not the sandbox admin approving its own work.
 async function secondActor(
   request: import('@playwright/test').APIRequestContext,
-  role: string,
+  role: ActorRole,
   suffix: string
 ): Promise<{ headers: Record<string, string>; actor: string }> {
   const actor = `${role}-${suffix}`;
-  const res = await request.post('/v1/api-keys', {
-    headers: { 'X-Api-Key': KEY },
-    data: { name: `modeling-${actor}`, actor, role, scope: '*' }
-  });
-  expect(res.ok()).toBeTruthy();
-  const { secret } = (await res.json()) as { secret: string };
+  const secret = await actorKey(request, actor, role, `modeling-${actor}`);
   return { headers: { 'X-Api-Key': secret }, actor };
 }
 
@@ -472,6 +468,10 @@ test('a modeler builds a point-in-time snapshot and a validator approves the tra
   const artifactCard = trainingPanel.locator('article.card', { hasText: modelName }).first();
   await expect(artifactCard).toBeVisible({ timeout: 15_000 });
   await expect(artifactCard.getByText('production')).toBeVisible();
+  // Promotion rested on the platform's own check of the stored bytes.
+  await expect(artifactCard.getByTestId('artifact-content')).toContainText(
+    'Bytes fetched and hash checked by the platform'
+  );
   await expect(trainingPanel.getByText(/AUC/)).toBeVisible();
 
   const lineage = page.getByRole('region', { name: 'Lineage & challenger evidence' });

@@ -77,7 +77,7 @@ var validationPage = template.Must(template.New("validation").Parse(`<!doctype h
 // used to verify a real OpenID Connect session. It accepts only an ordinary
 // Intraktible session cookie: validator credentials, bearer tokens, and API keys
 // are not authentication mechanisms for this endpoint.
-func ValidationHandler(sessions auth.SessionStore) http.HandlerFunc {
+func ValidationHandler(sessions auth.SessionStore, access TenantAccess) http.HandlerFunc {
 	revision, _, _ := applicationBuildMetadata()
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -86,9 +86,16 @@ func ValidationHandler(sessions auth.SessionStore) http.HandlerFunc {
 			http.Redirect(w, r, validationSignedOutPath, http.StatusSeeOther)
 			return
 		}
-		id, role, _, _, ok := sessions.Resolve(cookie.Value)
+		id, role, scope, platform, ok := sessions.Resolve(cookie.Value)
 		if !ok {
 			http.Redirect(w, r, validationSignedOutPath, http.StatusSeeOther)
+			return
+		}
+		// The page reports the role the session acts with now, which the
+		// tenancy control plane decides, not the role it was issued with.
+		role, err = access(r.Context(), id, Principal{Role: auth.ParseRole(string(role)), Scope: scope, Platform: platform}, false)
+		if err != nil {
+			WriteAccessError(w, err)
 			return
 		}
 		username, email := strings.TrimSpace(id.Username), strings.TrimSpace(id.Email)

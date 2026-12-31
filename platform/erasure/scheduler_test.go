@@ -9,6 +9,7 @@ import (
 
 	"github.com/e6qu/intraktible/platform/identity"
 	"github.com/e6qu/intraktible/platform/store"
+	"github.com/e6qu/intraktible/platform/testutil"
 )
 
 type subjectRetentionGate struct {
@@ -38,10 +39,22 @@ func TestSchedulerPreservesHeldAndStatutorilyRetainedSubjects(t *testing.T) {
 	}
 
 	now := created.Add(365 * 24 * time.Hour)
+	tenants := &testutil.TenantSwitch{}
 	scheduler := NewScheduler(vault).
 		WithNow(func() time.Time { return now }).
-		WithRetentionGate(subjectRetentionGate{retained: map[string]bool{"statutory": true}})
+		WithRetentionGate(subjectRetentionGate{retained: map[string]bool{"statutory": true}}).
+		WithTenants(tenants)
 	vault.now = func() time.Time { return now }
+	// A suspended workspace's expired data is not erased while it is suspended.
+	tenants.Refuse(id.Org, id.Workspace, "workspace_suspended")
+	held, err := scheduler.Tick(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if erased, err := vault.Erased(ctx, id, "erase"); err != nil || erased || held.Erased != 0 {
+		t.Fatalf("a suspended workspace's subject was erased: %+v erased=%v err=%v", held, erased, err)
+	}
+	tenants.Allow(id.Org, id.Workspace)
 	summary, err := scheduler.Tick(ctx)
 	if err != nil {
 		t.Fatal(err)

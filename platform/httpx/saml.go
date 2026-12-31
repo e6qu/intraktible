@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"sort"
+	"strings"
 
 	"github.com/e6qu/intraktible/platform/auth"
 )
@@ -21,11 +22,12 @@ const (
 // issues a session, and the SP metadata. Public (mounted outside the auth chain).
 type SAMLHandler struct {
 	authers      map[string]*auth.SAMLAuthenticator
-	sessions     auth.SessionStore
 	postLoginURL string
-	gate         LoginGate
-	roleAugment  RoleAugmenter
+	ssoHooks
 }
+
+// SetSignOn installs the tenancy control plane's part in a sign-on.
+func (h *SAMLHandler) SetSignOn(s SignOn) { h.signOn = s }
 
 // NewSAMLHandler builds the handler over the configured providers.
 func NewSAMLHandler(sessions auth.SessionStore, authers ...*auth.SAMLAuthenticator) *SAMLHandler {
@@ -33,7 +35,7 @@ func NewSAMLHandler(sessions auth.SessionStore, authers ...*auth.SAMLAuthenticat
 	for _, a := range authers {
 		m[a.Name()] = a
 	}
-	return &SAMLHandler{authers: m, sessions: sessions, postLoginURL: "/"}
+	return &SAMLHandler{authers: m, postLoginURL: "/", ssoHooks: ssoHooks{sessions: sessions}}
 }
 
 // SetGate installs the deprovisioning gate (e.g. SCIM's active-user check).
@@ -107,7 +109,16 @@ func (h *SAMLHandler) acs(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusUnauthorized, err)
 		return
 	}
-	if !finishLogin(w, r, h.sessions, h.gate, h.roleAugment, login.Identity, login.Role, auth.SSOSession{Protocol: "saml"}) {
+	// A SAML identity provider is one the operator configured and trusts to
+	// assert its users' addresses, so the asserted address is the vouched one.
+	email := ""
+	if strings.Contains(login.Identity.Actor, "@") {
+		email = login.Identity.Actor
+	}
+	if !h.finishLogin(w, r, SignOnLogin{
+		Provider: a.Name(), Identity: login.Identity, Email: email,
+		Role: login.Role, GroupRole: login.GroupRole, SSO: auth.SSOSession{Protocol: "saml"},
+	}) {
 		return
 	}
 	http.Redirect(w, r, h.postLoginURL, http.StatusFound)

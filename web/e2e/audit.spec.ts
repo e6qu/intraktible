@@ -57,8 +57,12 @@ test('creates and revokes a managed API token (admin)', async ({ page }) => {
 
   const name = 'tok-' + Math.random().toString(36).slice(2, 7);
   await panel.getByLabel('token name').fill(name);
-  await panel.getByLabel('token actor').fill('ci@acme');
+  await panel.getByLabel('token actor').fill('ci-' + name);
   await panel.getByLabel('token role').selectOption('editor');
+  // A token is only minted for a member of the workspace.
+  const holder = panel.getByTestId('key-holder-membership');
+  await holder.getByRole('button', { name: 'Grant editor membership' }).click();
+  await expect(holder).toContainText('is a member of');
   await panel.getByTestId('create-token').click();
 
   // The generated secret is revealed exactly once, right after creation.

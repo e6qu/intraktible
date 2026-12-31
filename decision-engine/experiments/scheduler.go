@@ -12,6 +12,7 @@ import (
 	"github.com/e6qu/intraktible/platform/identity"
 	platformscheduler "github.com/e6qu/intraktible/platform/scheduler"
 	"github.com/e6qu/intraktible/platform/store"
+	"github.com/e6qu/intraktible/platform/tenantgate"
 )
 
 // Scheduler closes running cohorts at their configured stop window. Start
@@ -21,6 +22,7 @@ type Scheduler struct {
 	store   store.Store
 	now     func() time.Time
 	leader  *platformscheduler.Leader
+	tenants *tenantgate.Checker
 }
 
 func NewScheduler(handler *Handler, st store.Store) *Scheduler {
@@ -29,6 +31,15 @@ func NewScheduler(handler *Handler, st store.Store) *Scheduler {
 		now: func() time.Time { return time.Now().UTC() },
 	}
 }
+
+// WithTenants makes the sweep skip tenants the control plane refuses.
+func (s *Scheduler) WithTenants(gate tenantgate.Gate) *Scheduler {
+	s.tenants = tenantgate.NewChecker(gate, "experiment_windows")
+	return s
+}
+
+// Gated reports whether the sweep consults the tenancy control plane.
+func (s *Scheduler) Gated() bool { return s.tenants.Wired() }
 
 // WithLeader elects one leader per sweep epoch across redundant replicas.
 func (s *Scheduler) WithLeader(ldr *platformscheduler.Leader) *Scheduler {
@@ -52,6 +63,13 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 			return err
 		}
 		if view.State != StateRunning || view.Spec.StopAt == nil || s.now().Before(*view.Spec.StopAt) {
+			continue
+		}
+		runnable, err := s.tenants.Run(ctx, view.Org, view.Workspace)
+		if err != nil {
+			return err
+		}
+		if !runnable {
 			continue
 		}
 		id, err := identity.New(view.Org, view.Workspace, "experiment-scheduler")

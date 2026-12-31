@@ -77,6 +77,7 @@ export type {
   PopulationJobState
 } from './enums.generated';
 export { ENVIRONMENTS, MONITOR_METRICS, AGGREGATIONS, ROLES, SCOPES } from './enums.generated';
+import { accessRefusal } from './access';
 import { record } from './recorder';
 import { waitForApplied } from './poll';
 
@@ -1485,10 +1486,7 @@ export async function backtestFlow(
     headers: jsonHeaders(key),
     body: JSON.stringify(body)
   });
-  if (!res.ok) {
-    const err = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(err.error ?? `backtest failed: ${res.status}`);
-  }
+  if (!res.ok) return errorOrStatus(res, 'backtest failed');
   return (await res.json()) as BacktestReport;
 }
 
@@ -1538,11 +1536,8 @@ export async function publishVersion(
     headers: jsonHeaders(key),
     body: JSON.stringify(body)
   });
-  if (!res.ok) {
-    // Surface the backend's validation message (fail loudly, visibly).
-    const body = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(body.error ?? `publish version failed: ${res.status}`);
-  }
+  // Surface the backend's validation message (fail loudly, visibly).
+  if (!res.ok) return errorOrStatus(res, 'publish version failed');
   return (await res.json()) as { version: number; etag: string; published?: boolean };
 }
 
@@ -2551,10 +2546,7 @@ export async function batchDecide(
     headers: jsonHeaders(key),
     body: JSON.stringify(body)
   });
-  if (!res.ok) {
-    const b = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(b.error ?? `POST batch decide failed: ${res.status}`);
-  }
+  if (!res.ok) return errorOrStatus(res, 'POST batch decide failed');
   return (await res.json()) as BatchReport;
 }
 
@@ -2603,10 +2595,7 @@ export async function preapproveBatch(
     headers: jsonHeaders(key),
     body: JSON.stringify(body)
   });
-  if (!res.ok) {
-    const b = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(b.error ?? `POST preapprove batch failed: ${res.status}`);
-  }
+  if (!res.ok) return errorOrStatus(res, 'POST preapprove batch failed');
   return (await res.json()) as PreApproveBatchReport;
 }
 
@@ -2894,11 +2883,23 @@ function caseQuery(filter: CaseFilter): string {
 export class ApiError extends Error {
   constructor(
     message: string,
-    readonly status: number
+    readonly status: number,
+    // The backend's machine-readable reason, when it gives one: a tenancy
+    // refusal on a 403 (workspace_suspended, membership_revoked, …) or
+    // quota_exhausted on a 429.
+    readonly code?: string
   ) {
     super(message);
     this.name = 'ApiError';
   }
+}
+
+// isRoleForbidden reports a 403 that is about the viewer's role. A 403 that
+// carries a code is the tenancy control plane refusing the workspace or the
+// membership: that is not "this section is for administrators", and a page
+// must not render it as one.
+export function isRoleForbidden(e: unknown): boolean {
+  return e instanceof ApiError && e.status === 403 && !e.code;
 }
 
 // DraftConflictError carries the authoritative remote snapshot returned by a
@@ -2929,15 +2930,24 @@ export async function whenPermitted<T>(read: Promise<T>, absent: T): Promise<T> 
   try {
     return await read;
   } catch (e) {
-    if (e instanceof ApiError && e.status === 403) return absent;
+    if (isRoleForbidden(e)) return absent;
     throw e;
   }
 }
 
 // errorOrStatus throws the backend's error message (or a status fallback).
 async function errorOrStatus(res: Response, label: string): Promise<never> {
-  const body = (await res.json().catch(() => ({}))) as { error?: string };
-  throw new ApiError(body.error ?? `${label}: ${res.status}`, res.status);
+  const err = await apiError(res, label);
+  if (err.status === 403 && err.code) {
+    accessRefusal.set({ code: err.code, message: err.message });
+  }
+  throw err;
+}
+
+// apiError reads a failed response into the error a caller is thrown.
+async function apiError(res: Response, label: string): Promise<ApiError> {
+  const body = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+  return new ApiError(body.error ?? `${label}: ${res.status}`, res.status, body.code);
 }
 
 export interface AuditEntry {
@@ -3183,7 +3193,10 @@ export interface ManagedApiKey {
 
 export interface CreateApiKeyRequest {
   name: string;
+  // The actor must hold a membership of the workspace at or above the role.
   actor: string;
+  // A workspace of the caller's organization; omitted means the caller's own.
+  workspace?: string;
   role: Role;
   scope?: Scope;
   expires_at?: string;
@@ -6728,8 +6741,12 @@ export async function login(
     body: JSON.stringify({ api_key: apiKey })
   });
   if (!res.ok) {
-    return errorOrStatus(res, 'POST /v1/login');
+    // A refused sign-in is about the credential offered, not about the session
+    // the app is running under, so it is thrown to the caller and not shared
+    // as the app's access refusal.
+    throw await apiError(res, 'POST /v1/login');
   }
+  accessRefusal.set(null);
   return (await res.json()) as Identity;
 }
 
@@ -7701,6 +7718,10 @@ export interface ModelArtifact {
   purpose: string;
   retention_until: string;
   external_registration?: ExternalArtifactRegistration;
+  /** The trusted publisher whose key verified an external artifact's signature. */
+  publisher?: string;
+  /** The platform's latest check of the bytes against the hash, made at a promotion. */
+  content?: { hash: string; size_bytes: number; storage_ref: string; checked_at: string };
   stage_history: Array<{
     from?: 'registered' | 'validated' | 'production';
     to: 'registered' | 'validated' | 'production' | 'archived';
@@ -8375,9 +8396,9 @@ export function compareGovernedModels(
 // ---------------------------------------------------------------------------
 // Tenancy administration (organization + workspace + membership lifecycle).
 
+// A quota of 0 is no limit. Decisions are counted per UTC month; artifacts
+// while they exist and are not archived.
 export interface TenancyOrganizationConfig {
-  residency_region?: string;
-  plan?: string;
   max_workspaces?: number;
   max_decisions_per_month?: number;
   max_artifacts?: number;
@@ -8387,6 +8408,7 @@ export interface TenancyOrganization {
   key: string;
   display: string;
   status: 'active' | 'suspended' | 'deleted';
+  reason?: string;
   config: TenancyOrganizationConfig;
   created_at: string;
   updated_at: string;
@@ -8394,11 +8416,8 @@ export interface TenancyOrganization {
 }
 
 export interface TenancyWorkspaceConfig {
-  max_spend_usd_per_month?: number;
   max_decisions_per_month?: number;
   max_artifacts?: number;
-  retention_days?: number;
-  feature_flags?: string[];
 }
 
 export interface TenancyWorkspace {
@@ -8406,21 +8425,68 @@ export interface TenancyWorkspace {
   key: string;
   display: string;
   status: 'active' | 'suspended' | 'deleted';
+  reason?: string;
   config: TenancyWorkspaceConfig;
   created_at: string;
   updated_at: string;
   deleted_at?: string;
 }
 
+export type TenancyRole = 'viewer' | 'operator' | 'editor' | 'approver' | 'admin';
+
 export interface TenancyMembership {
   org_key: string;
   workspace: string;
   actor: string;
-  role: 'viewer' | 'operator' | 'editor' | 'approver' | 'admin';
+  role: TenancyRole;
   status: 'active' | 'suspended' | 'removed';
+  // "manual" for a membership an administrator granted, "sso:<provider>" for
+  // one a sign-on granted.
+  source: string;
+  reason?: string;
   granted_by: string;
   granted_at: string;
+  updated_at: string;
   revoked_at?: string;
+}
+
+// A sign-on binding sends one provider's users in an email domain to a
+// workspace, with a default role.
+export interface TenancySSOBinding {
+  provider: string;
+  domain: string;
+  org_key: string;
+  workspace: string;
+  default_role: TenancyRole;
+  created_by?: string;
+  created_at?: string;
+}
+
+export interface TenancyMeter {
+  used: number;
+  limit: number; // 0 = no limit
+}
+
+export interface TenancyUsage {
+  org_key: string;
+  workspace?: string;
+  decisions_per_month: TenancyMeter;
+  artifacts: TenancyMeter;
+  workspaces?: TenancyMeter;
+  decisions_by_period: Record<string, number>;
+  exhausted: Array<{
+    quota: 'decisions_per_month' | 'artifacts';
+    period: string;
+    limit: number;
+    used: number;
+    at: string;
+  }>;
+}
+
+export interface TenancyOrganizationUsage {
+  period: string; // the UTC month reported, YYYY-MM
+  organization: TenancyUsage;
+  workspaces: TenancyUsage[];
 }
 
 export interface TenancyOrgCreated {
@@ -8484,6 +8550,60 @@ export function organizationAction(
     `/v1/platform/orgs/${encodeURIComponent(org)}/${action}`,
     'POST',
     action === 'resume' ? undefined : { reason },
+    fetcher
+  );
+}
+
+export function configureOrganization(
+  key: string,
+  org: string,
+  config: TenancyOrganizationConfig,
+  fetcher: typeof fetch = recordingFetch
+): Promise<EventAck> {
+  return modelingJSON(
+    key,
+    `/v1/platform/orgs/${encodeURIComponent(org)}/configure`,
+    'POST',
+    { config },
+    fetcher
+  );
+}
+
+export function organizationUsage(
+  key: string,
+  org: string,
+  fetcher: typeof fetch = recordingFetch
+): Promise<TenancyOrganizationUsage> {
+  return modelingJSON(key, `/v1/orgs/${encodeURIComponent(org)}/usage`, 'GET', undefined, fetcher);
+}
+
+export function workspaceUsage(
+  key: string,
+  org: string,
+  workspace: string,
+  fetcher: typeof fetch = recordingFetch
+): Promise<{ period: string; workspace: TenancyUsage }> {
+  return modelingJSON(
+    key,
+    `/v1/orgs/${encodeURIComponent(org)}/workspaces/${encodeURIComponent(workspace)}/usage`,
+    'GET',
+    undefined,
+    fetcher
+  );
+}
+
+export function configureWorkspace(
+  key: string,
+  org: string,
+  workspace: string,
+  config: TenancyWorkspaceConfig,
+  fetcher: typeof fetch = recordingFetch
+): Promise<EventAck> {
+  return modelingJSON(
+    key,
+    `/v1/orgs/${encodeURIComponent(org)}/workspaces/${encodeURIComponent(workspace)}/configure`,
+    'POST',
+    { config },
     fetcher
   );
 }
@@ -8554,7 +8674,7 @@ export function grantMembership(
   org: string,
   workspace: string,
   actor: string,
-  role: TenancyMembership['role'],
+  role: TenancyRole,
   fetcher: typeof fetch = recordingFetch
 ): Promise<EventAck> {
   return modelingJSON(
@@ -8579,6 +8699,97 @@ export function revokeMembership(
     `/v1/orgs/${encodeURIComponent(org)}/workspaces/${encodeURIComponent(workspace)}/memberships/${encodeURIComponent(actor)}/revoke`,
     'POST',
     { reason },
+    fetcher
+  );
+}
+
+function membershipPath(org: string, workspace: string, actor: string, action: string): string {
+  return `/v1/orgs/${encodeURIComponent(org)}/workspaces/${encodeURIComponent(workspace)}/memberships/${encodeURIComponent(actor)}/${action}`;
+}
+
+export function suspendMembership(
+  key: string,
+  org: string,
+  workspace: string,
+  actor: string,
+  reason: string,
+  fetcher: typeof fetch = recordingFetch
+): Promise<EventAck> {
+  return modelingJSON(
+    key,
+    membershipPath(org, workspace, actor, 'suspend'),
+    'POST',
+    { reason },
+    fetcher
+  );
+}
+
+export function resumeMembership(
+  key: string,
+  org: string,
+  workspace: string,
+  actor: string,
+  fetcher: typeof fetch = recordingFetch
+): Promise<EventAck> {
+  return modelingJSON(
+    key,
+    membershipPath(org, workspace, actor, 'resume'),
+    'POST',
+    undefined,
+    fetcher
+  );
+}
+
+export function changeMembershipRole(
+  key: string,
+  org: string,
+  workspace: string,
+  actor: string,
+  role: TenancyRole,
+  fetcher: typeof fetch = recordingFetch
+): Promise<EventAck> {
+  return modelingJSON(
+    key,
+    membershipPath(org, workspace, actor, 'role'),
+    'POST',
+    { role },
+    fetcher
+  );
+}
+
+export function listSSOBindings(
+  key: string,
+  fetcher: typeof fetch = recordingFetch
+): Promise<TenancySSOBinding[]> {
+  return modelingJSON<{ sso_bindings: TenancySSOBinding[] }>(
+    key,
+    '/v1/platform/sso-bindings',
+    'GET',
+    undefined,
+    fetcher
+  ).then((result) => result.sso_bindings ?? []);
+}
+
+export function createSSOBinding(
+  key: string,
+  binding: TenancySSOBinding,
+  fetcher: typeof fetch = recordingFetch
+): Promise<EventAck> {
+  return modelingJSON(key, '/v1/platform/sso-bindings', 'POST', binding, fetcher);
+}
+
+export function removeSSOBinding(
+  key: string,
+  provider: string,
+  domain: string,
+  reason: string,
+  fetcher: typeof fetch = recordingFetch
+): Promise<EventAck> {
+  return modelingJSON(
+    key,
+    '/v1/platform/sso-bindings/remove',
+    'POST',
+    { provider, domain, reason },
     fetcher
   );
 }

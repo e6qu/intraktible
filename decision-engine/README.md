@@ -57,7 +57,7 @@ Flow model and versioning:
     copilot turns a natural-language requirement into a validated graph
     via `POST /v1/copilot/generate` (with `…/explain` and `…/suggest`).
   - `POST /v1/flows/{slug}/{env}/decide` · `…/decide/batch` — decide one input / an array of rows;
-    the API key's `Scope` (`sandbox`/`production`/`*`) must permit `{env}` (else 403)
+    the API key's `Scope` (`sandbox`/`staging`/`production`/`*`) must permit `{env}` (else 403)
   - `GET /v1/flows/{slug}/openapi.json` — a generated, flow-specific OpenAPI 3.1 contract (the flow's
     published `input_schema` as the request data schema) for codegen / Swagger
   - `POST /v1/models` · `GET /v1/models[/{name}]` — the predictive-model registry (models hosted as

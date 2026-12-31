@@ -30,6 +30,7 @@ import (
 	"github.com/e6qu/intraktible/platform/eventlog"
 	"github.com/e6qu/intraktible/platform/identity"
 	"github.com/e6qu/intraktible/platform/store"
+	"github.com/e6qu/intraktible/platform/tenantgate"
 )
 
 // asyncJob is a queued agent run picked up by a worker.
@@ -52,6 +53,7 @@ type Handler struct {
 
 	jobs           chan asyncJob // local wake-up queue; the durable log is authoritative
 	enqueueOnStart bool
+	tenants        *tenantgate.Checker
 	workerOwner    string
 	activeMu       sync.Mutex
 	active         map[string]context.CancelFunc
@@ -84,6 +86,15 @@ func WithToolbox(tb agents.Toolbox) Option {
 func WithNow(now func() time.Time) Option {
 	return func(h *Handler) { h.now = now }
 }
+
+// WithTenants makes the async-run workers leave a refused tenant's runs
+// queued.
+func WithTenants(gate tenantgate.Gate) Option {
+	return func(h *Handler) { h.tenants = tenantgate.NewChecker(gate, "agent_run") }
+}
+
+// Gated reports whether the workers consult the tenancy control plane.
+func (h *Handler) Gated() bool { return h.tenants.Wired() }
 
 // WithEnqueueOnStart controls whether the accepting process nudges its local
 // worker queue. API-only replicas disable it; worker replicas discover the same
@@ -385,6 +396,16 @@ func (h *Handler) enqueue(job asyncJob) bool {
 // process claims one durable attempt before invoking the provider. Duplicate
 // local wake-ups and replica scans are harmless: only one claim append succeeds.
 func (h *Handler) process(ctx context.Context, job asyncJob) {
+	// A refused tenant's runs stay queued: not claimed, not expired, and
+	// offered again by the next scan of the durable queue.
+	runnable, err := h.tenants.Run(ctx, job.id.Org, job.id.Workspace)
+	if err != nil {
+		slog.Error("agent-manager: read tenant state", "run_id", job.runID, "err", err)
+		return
+	}
+	if !runnable {
+		return
+	}
 	state, found, err := h.foldAsyncRun(ctx, job.id, job.runID)
 	if err != nil {
 		slog.Error("agent-manager: fold async run", "run_id", job.runID, "err", err)

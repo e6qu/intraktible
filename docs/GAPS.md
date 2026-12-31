@@ -6,21 +6,20 @@ Where intraktible is **missing, thin, or not what its name suggests**. It comple
 [Enterprise readiness](ENTERPRISE.md), which lists the implemented controls. Read this page
 before relying on any claim elsewhere.
 
-## Surfaces that record but do not act
+## Limits behind a name
 
-One surface exists in the API and UI and currently records lifecycle events without the behaviour
-the events describe. Treat it as absent.
+No surface is known to record an intent the system does not act on; the audit that found several
+is closed out in [PLAN.md](https://github.com/e6qu/intraktible/blob/main/PLAN.md) §8b.9a, and open
+defects are in [BUGS.md](https://github.com/e6qu/intraktible/blob/main/BUGS.md). These are the
+places where a name promises more than the behaviour behind it:
 
-| Surface | What it suggests | What happens |
-| --- | --- | --- |
-| **Tenant suspension and quotas** (`/v1/tenancy`) | Suspending a tenant or revoking a member removes access; quotas limit usage. | Access is unchanged. Only the workspace count is enforced; decision, artifact, and spend quotas, residency, and plan are stored and never read. |
-
-It is being made real or removed; the plan and its exit evidence are in
-[PLAN.md](https://github.com/e6qu/intraktible/blob/main/PLAN.md) §8b.9a, and the individual defects
-are in [BUGS.md](https://github.com/e6qu/intraktible/blob/main/BUGS.md).
-
-Three further limits of the same kind:
-
+- **Tenancy governs access, within limits.** Organization, workspace, and membership status are
+  checked on every authenticated request and by every background job, and a refusal is a typed
+  403. Access state is a projection, so a suspension or revocation takes effect when it is applied
+  — normally milliseconds after it is acknowledged, not atomically with it — and a long-lived
+  stream is checked when it connects, not while it stays open. Quotas exist for workspaces,
+  decisions per UTC month, and model artifacts only; a quota can be overshot by the requests
+  admitted in the same window. There is no spend quota, data residency, or per-tenant plan.
 - **Solution packs carry flows only.** A pack installs flows through governed authoring. It
   cannot carry a policy, a case type, a model, a connector, or an agent, so a flow that names one
   of those still needs it set up in the workspace; the first-party packs say which. There is no
@@ -30,9 +29,13 @@ Three further limits of the same kind:
   simulator, and the seeded historical runs are scripted. Both are recorded under the provider
   `simulated` with `simulated-` model names, and the demo banner says so; token counts in the
   seeded history are derived from text length, not metered.
-- **External model artifacts have no trust anchor.** Registering an externally trained artifact
-  verifies its signature against a key supplied in the same request and accepts caller-declared
-  scan results.
+- **An external model artifact's trust is the operator's list.** An artifact registers only when
+  signed by a publisher key in `INTRAKTIBLE_ARTIFACT_TRUSTED_PUBLISHERS`, and the platform fetches
+  and hashes its bytes at every promotion. Vulnerability-scan results are the caller's
+  declaration: they are shown as unverified and the platform runs no scanner.
+- **Case evidence names a record that exists, not one that is relevant.** A link is refused
+  unless its subject exists in the workspace; whether that decision or entity has anything to do
+  with the case is the reviewer's judgement.
 
 ## Positioning: a decision engine with light, durable orchestration
 

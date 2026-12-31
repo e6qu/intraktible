@@ -16,6 +16,7 @@ import (
 	"github.com/e6qu/intraktible/platform/identity"
 	"github.com/e6qu/intraktible/platform/projection"
 	"github.com/e6qu/intraktible/platform/store"
+	"github.com/e6qu/intraktible/platform/testutil"
 )
 
 func TestModelingSchedulerExpiresRowsAndReconcilesFreshness(t *testing.T) {
@@ -110,7 +111,19 @@ func TestModelingSchedulerExpiresRowsAndReconcilesFreshness(t *testing.T) {
 	waitApplied(t, runtime, log)
 
 	current = current.Add(48 * time.Hour)
-	scheduler := NewScheduler(handler, st).WithNow(now)
+	tenants := &testutil.TenantSwitch{}
+	scheduler := NewScheduler(handler, st).WithNow(now).WithTenants(tenants)
+	// A suspended workspace's snapshot is not expired and no freshness
+	// incident is opened for it.
+	tenants.Refuse(maker.Org, maker.Workspace, "workspace_suspended")
+	held, err := scheduler.Tick(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if held.SnapshotsExpired != 0 || held.FreshnessOpened != 0 {
+		t.Fatalf("a suspended workspace was swept: %+v", held)
+	}
+	tenants.Allow(maker.Org, maker.Workspace)
 	summary, err := scheduler.Tick(ctx)
 	if err != nil {
 		t.Fatal(err)

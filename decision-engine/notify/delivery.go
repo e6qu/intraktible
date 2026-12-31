@@ -23,6 +23,7 @@ import (
 	"github.com/e6qu/intraktible/platform/identity"
 	platformscheduler "github.com/e6qu/intraktible/platform/scheduler"
 	"github.com/e6qu/intraktible/platform/store"
+	"github.com/e6qu/intraktible/platform/tenantgate"
 )
 
 // dispatchActor is the actor recorded on attempts the sweep makes.
@@ -65,6 +66,7 @@ type Dispatcher struct {
 	now     func() time.Time
 	newID   func() string
 	leader  *platformscheduler.Leader
+	tenants *tenantgate.Checker
 	// backoffBase doubles after each failed attempt up to backoffCap.
 	backoffBase time.Duration
 	backoffCap  time.Duration
@@ -88,6 +90,15 @@ func (d *Dispatcher) WithNow(now func() time.Time) *Dispatcher {
 	d.now = now
 	return d
 }
+
+// WithTenants makes the dispatcher skip tenants the control plane refuses.
+func (d *Dispatcher) WithTenants(gate tenantgate.Gate) *Dispatcher {
+	d.tenants = tenantgate.NewChecker(gate, "delivery_dispatch")
+	return d
+}
+
+// Gated reports whether the dispatcher consults the tenancy control plane.
+func (d *Dispatcher) Gated() bool { return d.tenants.Wired() }
 
 // WithLeader elects one leader per sweep epoch across redundant replicas.
 func (d *Dispatcher) WithLeader(ldr *platformscheduler.Leader) *Dispatcher {
@@ -555,6 +566,10 @@ type TickSummary struct {
 func (d *Dispatcher) Tick(ctx context.Context) (TickSummary, error) {
 	open, err := listOpen(ctx, d.store)
 	if err != nil {
+		return TickSummary{}, err
+	}
+	if open, err = tenantgate.Filter(ctx, d.tenants, open,
+		func(v DeliveryView) (string, string) { return v.Org, v.Workspace }); err != nil {
 		return TickSummary{}, err
 	}
 	var sum TickSummary

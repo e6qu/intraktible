@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { test, expect, type APIRequestContext, type Dialog } from '@playwright/test';
+import { actorKey } from './actor';
 
 const KEY = 'dev-sandbox-key';
 
@@ -12,12 +13,7 @@ async function createGovernanceKey(
   actor: string,
   role: 'editor' | 'approver'
 ): Promise<string> {
-  const response = await request.post('/v1/api-keys', {
-    headers: { 'X-Api-Key': KEY },
-    data: { name: actor, actor, role, scope: '*' }
-  });
-  expect(response.ok()).toBeTruthy();
-  return (await response.json()).secret as string;
+  return actorKey(request, actor, role);
 }
 
 // The UI authenticates via the session cookie; sign the page context in first.
@@ -252,17 +248,28 @@ test('governs an evaluated release from maker review through incident recovery',
   });
   expect(createdCase.ok()).toBeTruthy();
   const { case_id: caseID } = (await createdCase.json()) as { case_id: string };
+  // Evidence names a record in the workspace: a link to one that does not
+  // exist is refused, so the customer is recorded before it is cited.
   const evidenceID = `screening-${suffix}`;
-  const linkedEvidence = await request.post(`/v1/cases/${caseID}/evidence`, {
+  const evidenceLink = (subject: string) =>
+    request.post(`/v1/cases/${caseID}/evidence`, {
+      headers: { 'X-Api-Key': checkerKey },
+      data: {
+        evidence_id: evidenceID,
+        kind: 'entity',
+        subject_type: 'entity',
+        subject_id: subject,
+        label: 'Recorded customer profile'
+      }
+    });
+  const customer = `provider-independent-${suffix}`;
+  expect((await evidenceLink(`customer/${customer}`)).status()).toBe(400);
+  const recordedCustomer = await request.post('/v1/context/entities', {
     headers: { 'X-Api-Key': checkerKey },
-    data: {
-      evidence_id: evidenceID,
-      kind: 'decision',
-      subject_type: 'decision',
-      subject_id: `screening-decision-${suffix}`,
-      label: 'Recorded screening decision'
-    }
+    data: { entity_type: 'customer', entity_id: customer, attributes: { segment: 'sme' } }
   });
+  expect(recordedCustomer.ok()).toBeTruthy();
+  const linkedEvidence = await evidenceLink(`customer/${customer}`);
   expect(linkedEvidence.ok()).toBeTruthy();
   await expect
     .poll(async () => {

@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/e6qu/intraktible/platform/httpx"
+	"github.com/e6qu/intraktible/platform/tenantgate"
 )
 
 func TestJSON(t *testing.T) {
@@ -153,5 +154,41 @@ func TestDownloadSanitizesFilename(t *testing.T) {
 	// The injected quote must be neutralized (no second quoted segment / header).
 	if strings.Contains(cd, "Set-Cookie") && strings.Contains(cd, "\n") {
 		t.Fatalf("header injection not prevented: %q", cd)
+	}
+}
+
+func TestAQuotaRefusalAnswersTooManyRequestsWhateverTheHandlerChose(t *testing.T) {
+	refusal := &tenantgate.QuotaRefusal{
+		Org: "acme", Workspace: "west", Scope: "workspace", Quota: "decisions_per_month",
+		Period: "2026-12", Limit: 100, Used: 100,
+	}
+	// A handler maps a command's error to the status it knows for that
+	// command; a quota refusal wrapped inside one still answers as itself.
+	for _, chosen := range []int{http.StatusBadRequest, http.StatusConflict, http.StatusInternalServerError} {
+		rec := httptest.NewRecorder()
+		httpx.Error(rec, chosen, fmt.Errorf("decide: %w", refusal))
+
+		if rec.Code != http.StatusTooManyRequests {
+			t.Fatalf("handler chose %d: status = %d, want 429", chosen, rec.Code)
+		}
+		var body struct {
+			Error  string `json:"error"`
+			Code   string `json:"code"`
+			Quota  string `json:"quota"`
+			Scope  string `json:"scope"`
+			Period string `json:"period"`
+			Limit  int64  `json:"limit"`
+			Used   int64  `json:"used"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if body.Code != tenantgate.QuotaRefusalCode || body.Quota != "decisions_per_month" ||
+			body.Scope != "workspace" || body.Period != "2026-12" || body.Limit != 100 || body.Used != 100 {
+			t.Fatalf("body = %+v", body)
+		}
+		if !strings.Contains(body.Error, "acme/west") {
+			t.Fatalf("the refusal does not name the workspace: %q", body.Error)
+		}
 	}
 }

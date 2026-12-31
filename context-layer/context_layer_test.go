@@ -361,9 +361,23 @@ func TestFeatureVersioningAndCache(t *testing.T) {
 	id := identity.Identity{Org: "demo", Workspace: "main", Actor: "dev"}
 	h := command.NewHandler(log)
 	st := store.NewMemory()
+	// Each reprojection rebuilds the read models from the log. The runtime it
+	// starts keeps consuming, so the previous one is stopped first: two live
+	// runtimes would both apply the next event to the same store.
+	stop := func() {}
+	// Cleanup reads stop when the test ends, so it stops the last runtime.
+	t.Cleanup(func() { stop() })
 	reproject := func() {
-		if err := projection.New(log, st, entities.Projector{}, features.Projector{}).Start(ctx); err != nil {
+		stop()
+		runCtx, cancel := context.WithCancel(ctx)
+		rt := projection.New(log, st, entities.Projector{}, features.Projector{})
+		if err := rt.Start(runCtx); err != nil {
+			cancel()
 			t.Fatal(err)
+		}
+		stop = func() {
+			cancel()
+			rt.Wait()
 		}
 	}
 	def := func() {

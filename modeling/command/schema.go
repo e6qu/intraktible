@@ -20,15 +20,19 @@ import (
 	"github.com/e6qu/intraktible/modeling/events"
 	"github.com/e6qu/intraktible/platform/eventlog"
 	"github.com/e6qu/intraktible/platform/identity"
+	"github.com/e6qu/intraktible/platform/tenantgate"
 )
 
 const maxClaimRetries = 3
 
 // Handler owns modeling governance commands.
 type Handler struct {
-	log eventlog.Log
-	now func() time.Time
-	mu  sync.Mutex
+	log        eventlog.Log
+	now        func() time.Time
+	mu         sync.Mutex
+	quotas     tenantgate.Quotas
+	publishers domain.TrustedPublishers
+	verifier   ContentVerifier
 }
 
 // NewHandler constructs a Handler with the system clock.
@@ -40,6 +44,22 @@ func NewHandler(log eventlog.Log) *Handler {
 func (h *Handler) WithNow(now func() time.Time) *Handler {
 	h.now = now
 	return h
+}
+
+// WithQuotas makes the handler ask the tenancy control plane for admission
+// before a model artifact comes into existence: when one is registered from
+// outside, and when a training job that will produce one is accepted.
+func (h *Handler) WithQuotas(q tenantgate.Quotas) *Handler {
+	h.quotas = q
+	return h
+}
+
+// admitArtifact asks whether the tenant may hold one more model artifact.
+func (h *Handler) admitArtifact(ctx context.Context, id identity.Identity) error {
+	if h.quotas == nil {
+		return nil
+	}
+	return h.quotas.AdmitArtifact(ctx, id, h.now())
 }
 
 type schemaState struct {

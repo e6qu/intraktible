@@ -10,6 +10,7 @@ import (
 	"github.com/e6qu/intraktible/platform/eventlog"
 	"github.com/e6qu/intraktible/platform/identity"
 	"github.com/e6qu/intraktible/platform/store"
+	"github.com/e6qu/intraktible/platform/testutil"
 )
 
 // fakeAlertCmd records the alert/resolve commands and mutates the stored stats to
@@ -102,7 +103,20 @@ func TestDriftSchedulerFiringEdge(t *testing.T) {
 
 	cmd := &fakeAlertCmd{store: s}
 	not := &fakeNotifier{}
-	sched := NewScheduler(s, cmd, not, 0)
+	tenants := &testutil.TenantSwitch{}
+	sched := NewScheduler(s, cmd, not, 0).WithTenants(tenants)
+
+	// While the workspace is suspended its drifted model neither alerts nor
+	// notifies.
+	tenants.Refuse("demo", "main", "workspace_suspended")
+	held, err := sched.Tick(ctx)
+	if err != nil {
+		t.Fatalf("suspended tick: %v", err)
+	}
+	if held.Alerted != 0 || cmd.alerted != 0 || not.delivered != 0 {
+		t.Fatalf("a suspended workspace's drift alert fired: %+v delivered=%d", held, not.delivered)
+	}
+	tenants.Allow("demo", "main")
 
 	// First sweep: crosses ok→firing, so it alerts and delivers exactly once.
 	sum, err := sched.Tick(ctx)

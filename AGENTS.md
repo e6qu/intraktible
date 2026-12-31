@@ -29,11 +29,12 @@ Manager over a shared `platform/`, plus a credit-lending compliance vertical.
 
 - **Real and tested:** the event-sourced core, decision execution, governed authoring and delivery,
   experiments and outcomes, case operations, context data and connectors, the modeling pipeline, the
-  agent runtime, solution packs, SSO/SCIM/RBAC, encryption and erasure, the scheduler, backup and
+  agent runtime, solution packs, SSO/SCIM/RBAC, the tenancy control plane (status, membership, and
+  quotas govern requests and background work), encryption and erasure, the scheduler, backup and
   restore.
-- **Not real:** the tenancy control plane records lifecycle events without the
-  behaviour. [PLAN.md](PLAN.md) §8b.8–§8b.9 state
-  exactly what exists; §8b.9a (tranches E9–E12) is the corrective program and the current work.
+- **Not converged:** agents, model intake, and traffic splitting are each modelled twice with
+  different rigor. [PLAN.md](PLAN.md) §8b.9a (tranches E9–E12) is the corrective program; E12 is
+  what remains.
 
 Do not treat a document's claim as evidence. A previous round marked a tranche delivered when its
 endpoints only recorded intent — check the code path that acts.

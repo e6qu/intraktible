@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,6 +25,7 @@ import (
 	"github.com/e6qu/intraktible/platform/identity"
 	"github.com/e6qu/intraktible/platform/projection"
 	"github.com/e6qu/intraktible/platform/store"
+	"github.com/e6qu/intraktible/platform/testutil"
 )
 
 func waitApplied(t *testing.T, runtime *projection.Runtime, log eventlog.Log) {
@@ -227,6 +229,39 @@ func TestTrainingWorkerReproducesSignedArtifactAndRegistersLineage(t *testing.T)
 	if err != nil || !found || model.Lineage == nil || model.Lineage.SnapshotHash != rowsHash {
 		t.Fatalf("model=%+v found=%v err=%v", model, found, err)
 	}
+
+	// A trained artifact is promoted on the bytes the platform stored for it.
+	// Bytes altered in the store are refused; the untouched ones are accepted.
+	reviewer := identity.Identity{Org: id.Org, Workspace: id.Workspace, Actor: "validator"}
+	blobKey := store.Key(id.Org, id.Workspace, second.Publication.StorageRef)
+	stored, found, err := store.GetDoc[artifactBlob](ctx, st, artifactBlobCollection, blobKey)
+	if err != nil || !found {
+		t.Fatalf("stored artifact found=%v err=%v", found, err)
+	}
+	tampered := stored
+	tampered.Content.SnapshotHash = "another snapshot"
+	if err := store.PutDoc(ctx, st, artifactBlobCollection, blobKey, tampered); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := modeling.ChangeArtifactStage(
+		ctx, reviewer, second.ArtifactID, domain.ArtifactValidated, "reviewed",
+	); err == nil || !strings.Contains(err.Error(), "hash mismatch") {
+		t.Fatalf("validated a trained artifact whose stored bytes were altered: %v", err)
+	}
+	if err := store.PutDoc(ctx, st, artifactBlobCollection, blobKey, stored); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := modeling.ChangeArtifactStage(
+		ctx, reviewer, second.ArtifactID, domain.ArtifactValidated, "reviewed",
+	); err != nil {
+		t.Fatal(err)
+	}
+	waitApplied(t, runtime, log)
+	validated, found, err := modelprojection.ReadArtifact(ctx, st, id, second.ArtifactID)
+	if err != nil || !found || validated.Stage != domain.ArtifactValidated ||
+		validated.Content == nil || validated.Content.Hash != second.Lineage.ArtifactHash {
+		t.Fatalf("validated=%+v content=%+v found=%v err=%v", validated, validated.Content, found, err)
+	}
 }
 
 func TestSnapshotWorkerPublishesVerifiedPointInTimeRows(t *testing.T) {
@@ -338,10 +373,21 @@ func TestSnapshotWorkerPublishesVerifiedPointInTimeRows(t *testing.T) {
 	waitApplied(t, runtime, log)
 
 	vault := erasure.NewVault(st).WithNow(func() time.Time { return now })
+	tenants := &testutil.TenantSwitch{}
 	service := New(
 		modeling, st, WithNow(func() time.Time { return now }),
-		WithContentSealer(vault),
+		WithContentSealer(vault), WithTenants(tenants),
 	)
+	// While the workspace is suspended no worker claims its queued job.
+	tenants.Refuse(id.Org, id.Workspace, "workspace_suspended")
+	queuedAt := log.Head()
+	if held, err := service.Tick(ctx, "worker-a"); err != nil || held || log.Head() != queuedAt {
+		t.Fatalf(
+			"a suspended workspace's job was worked: worked=%v err=%v head %d -> %d",
+			held, err, queuedAt, log.Head(),
+		)
+	}
+	tenants.Allow(id.Org, id.Workspace)
 	worked, err := service.Tick(ctx, "worker-a")
 	if err != nil || !worked {
 		t.Fatalf("tick worked=%v err=%v", worked, err)

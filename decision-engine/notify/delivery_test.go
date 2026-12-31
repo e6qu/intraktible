@@ -95,6 +95,7 @@ type rig struct {
 	dispatcher *notify.Dispatcher
 	crasher    *notify.Dispatcher
 	notifier   *notify.Notifier
+	tenants    *testutil.TenantSwitch
 	mu         sync.Mutex
 	documents  map[string]string
 }
@@ -102,14 +103,18 @@ type rig struct {
 func start(t *testing.T) *rig {
 	t.Helper()
 	log, st := testutil.NewLogStore(t)
-	r := &rig{clock: &clock{at: time.Date(2026, 5, 1, 9, 0, 0, 0, time.UTC)}, documents: map[string]string{}}
+	r := &rig{
+		clock:     &clock{at: time.Date(2026, 5, 1, 9, 0, 0, 0, time.UTC)},
+		documents: map[string]string{}, tenants: &testutil.TenantSwitch{},
+	}
 	source := func(_ context.Context, id identity.Identity, ref string) (notify.Artifact, bool, error) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		body, ok := r.documents[id.Org+"/"+id.Workspace+"/"+ref]
 		return notify.Artifact{ContentType: "text/plain", Body: []byte(body)}, ok, nil
 	}
-	r.dispatcher = notify.NewDispatcher(log, st, http.DefaultClient).WithNow(r.clock.now).WithSource(docKind, source)
+	r.dispatcher = notify.NewDispatcher(log, st, http.DefaultClient).
+		WithNow(r.clock.now).WithSource(docKind, source).WithTenants(r.tenants)
 	r.crasher = notify.NewDispatcher(log, st, &http.Client{Transport: crashing{}}).WithNow(r.clock.now).WithSource(docKind, source)
 	r.notifier = notify.NewNotifier(log, st, http.DefaultClient).WithNow(r.clock.now)
 	handler := notify.NewHandler(log).WithNow(r.clock.now)
@@ -228,6 +233,33 @@ func TestADeliverySurvivesALostWorker(t *testing.T) {
 	r.sweep(t)
 	if target.hits() != 1 {
 		t.Fatalf("an accepted delivery was sent %d times", target.hits())
+	}
+}
+
+// A suspended workspace's owed delivery is not sent while it is suspended,
+// and is sent once the workspace is resumed.
+func TestASuspendedWorkspacesDeliveryWaitsUntilItIsResumed(t *testing.T) {
+	r := start(t)
+	target := newEndpoint(t, 200)
+	r.channel(t, map[string]any{"url": target.URL, "name": "notices"})
+	artifact := r.retain(tenant, "decision-1", "You were declined because of X.")
+	deliveryID, err := r.dispatcher.Request(context.Background(), tenant, notify.SendCmd{
+		Channel: "notices", Kind: docKind, Ref: "decision-1", Subject: "applicant/7", Artifact: artifact,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r.tenants.Refuse(tenant.Org, tenant.Workspace, "workspace_suspended")
+	r.sweep(t)
+	if v := r.view(t, deliveryID); target.hits() != 0 || v.Status != notify.StatusPending || len(v.Attempts) != 0 {
+		t.Fatalf("a suspended workspace's delivery was attempted: hits=%d view=%+v", target.hits(), v)
+	}
+
+	r.tenants.Allow(tenant.Org, tenant.Workspace)
+	r.sweep(t)
+	if v := r.view(t, deliveryID); target.hits() != 1 || v.Status != notify.StatusAccepted {
+		t.Fatalf("the resumed workspace's delivery was not sent: hits=%d view=%+v", target.hits(), v)
 	}
 }
 

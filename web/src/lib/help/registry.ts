@@ -1076,7 +1076,7 @@ export const HELP = new Map<string, PageHelp>([
       summary:
         'Issue and manage the API keys that authenticate calls to the decision API. Admin only.',
       capabilities: [
-        'Create a key scoped to an environment and role.',
+        'Create a key scoped to an environment (sandbox, staging, production, or any) and a role, for an actor who is a member of the workspace.',
         'Rotate a key (the old secret keeps working for an hour) or revoke it.',
         'See each key’s scope, role, and status.',
         'Copy a ready-made curl command for the decision API.'
@@ -1085,7 +1085,7 @@ export const HELP = new Map<string, PageHelp>([
         {
           name: 'Mint a key and call the API',
           steps: [
-            'Set Name and Actor, pick a Role and Scope, and optionally an expiry.',
+            'Set Name and Actor, pick a Role and Scope, and optionally an expiry. The actor must hold a membership of this workspace at or above the role (grant one under Tenancy).',
             'Click Create key — the secret is shown once.',
             'Click Copy in the revealed-secret box; the secret is stored hashed and cannot be retrieved again.',
             'Use the curl command shown (also under How you’ll call the decision API): X-Api-Key against /v1/flows/{slug}/{env}/decide.'
@@ -1218,37 +1218,55 @@ export const HELP = new Map<string, PageHelp>([
     {
       title: 'Tenant administration',
       summary:
-        'Manage organizations, their workspaces, and workspace memberships. An organization’s first admin credential is revealed once. Admin only.',
+        'Organizations, their workspaces, and who may act in each. It is enforced: a suspended organization, workspace or membership is refused on its next request, and a quota at its limit refuses the metered work. The operator sees every organization; administrators see their own.',
       capabilities: [
-        'Create an organization; its first admin key is shown exactly once.',
-        'Suspend, resume, or delete an organization (deletion is blocked while workspaces exist).',
-        'Create and lifecycle-manage workspaces within an organization.',
-        'Grant and revoke workspace memberships; the last active admin is protected.'
+        'Create an organization; its first administrator key is shown exactly once.',
+        'Suspend, resume, or delete an organization or a workspace. A suspended one refuses every request and holds its queued work; a deleted one’s keys and sessions stop, and its key is never reused.',
+        'Set quotas for workspaces, decisions per UTC month, and model artifacts, and read usage against them.',
+        'Grant, suspend, resume, re-role, and revoke memberships. A credential acts with the lower of its own role and its membership’s; the last active administrator is protected.',
+        'Bind a sign-on provider’s email domain to a workspace, so a first sign-on grants the membership.'
       ],
       journeys: [
         {
           name: 'Create an organization',
           steps: [
-            'Fill Key, Display name, Plan, and Initial admin under Create organization.',
+            'As the deployment’s operator, fill Key, Display name, and First administrator under Create organization.',
             'Click Create & mint admin key.',
             'Copy the revealed admin key id and secret — they are shown once and cannot be retrieved again.',
-            'Use that key to manage the new org’s workspaces and memberships.'
+            'Use that key to manage the new organization’s workspaces and memberships.'
           ]
         },
         {
-          name: 'Suspend and resume an organization',
+          name: 'Suspend and resume a workspace',
           steps: [
-            'Click Suspend on an active organization and confirm the reason.',
-            'A suspended org cannot create workspaces and is marked suspended.',
-            'Click Resume to reactivate it.'
+            'Click Suspend on an active workspace and give the reason.',
+            'Every request from that workspace’s keys and sessions is now refused with workspace_suspended, and its scheduled and queued work does not run.',
+            'Click Resume to admit it again; held work continues.'
           ]
         },
         {
-          name: 'Grant and revoke membership',
+          name: 'Set a quota and read usage',
+          steps: [
+            'Select the organization or workspace and enter its limits; 0 is no limit.',
+            'Click Set quotas. A workspace is held to its own limit and to its organization’s.',
+            'The meters show the current UTC month’s decisions and the artifacts that exist. A quota at its limit answers 429 quota_exhausted, and the first refusal at each limit is recorded.'
+          ]
+        },
+        {
+          name: 'Manage a membership',
           steps: [
             'Select an organization, then a workspace.',
-            'Under Grant membership, enter the actor and pick a role, then Grant.',
-            'Revoke a member from the table; the last active admin cannot be revoked (grant another admin first).'
+            'Under Grant membership, enter the actor and pick a role, then Grant. An API key can only be minted for a member, at or below the membership’s role.',
+            'Change a member’s role in the table, or Suspend and Resume them. A suspended member’s sessions and keys are refused until resumed.',
+            'Revoke ends the membership; the last active administrator cannot be revoked (grant another first). A member the identity provider deprovisioned is re-admitted by an administrator, not by signing on again.'
+          ]
+        },
+        {
+          name: 'Bind a sign-on domain',
+          steps: [
+            'As the operator, select the organization and open Sign-on bindings.',
+            'Enter the provider’s configured name and an email domain, and choose the workspace and default role.',
+            'Click Bind. A user of that provider with a verified address in the domain lands in that workspace, and their first sign-on grants the membership.'
           ]
         }
       ]

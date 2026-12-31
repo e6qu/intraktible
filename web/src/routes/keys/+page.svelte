@@ -9,6 +9,7 @@
   import RelativeTime from '#lib/RelativeTime.svelte';
   import Badge from '#lib/Badge.svelte';
   import CodeSnippet from '#lib/CodeSnippet.svelte';
+  import KeyHolderMembership from '#lib/KeyHolderMembership.svelte';
   import { lifecycleTone } from '#lib/badge';
   import { user } from '#lib/session';
   import { copyText } from '#lib/clipboard';
@@ -17,13 +18,13 @@
     createApiKey,
     rotateApiKey,
     revokeApiKey,
-    ApiError,
     ROLES,
     SCOPES,
     type ManagedApiKey,
     type Role,
     type Scope,
-    type CreateApiKeyRequest
+    type CreateApiKeyRequest,
+    isRoleForbidden
   } from '#lib/api';
 
   // Authenticates via the session cookie (empty key → no X-Api-Key header).
@@ -70,7 +71,7 @@
     } catch (e) {
       // Listing keys is admin-only; a real 403 gets the "restricted" state (keyed on
       // the status, not a fragile message-substring match), anything else is an error.
-      if (e instanceof ApiError && e.status === 403) {
+      if (isRoleForbidden(e)) {
         forbidden = true;
       } else {
         error = msg(e);
@@ -166,8 +167,10 @@
 <main>
   <h1><Icon name="connect" size={20} /> API keys</h1>
   <p class="muted">
-    Durable keys for the decision API, scoped to an environment and a role. A key's secret is shown
-    once at creation (and on rotation) — copy it now; it is stored hashed and cannot be retrieved.
+    Durable keys for the decision API, scoped to an environment and a role. A key is minted for a
+    member of this workspace and acts with the lower of its own role and that membership's: suspend
+    or revoke the membership and the key stops. A key's secret is shown once at creation (and on
+    rotation) — copy it now; it is stored hashed and cannot be retrieved.
   </p>
 
   <details class="api-usage">
@@ -228,6 +231,7 @@
           {busy ? 'Creating…' : 'Create key'}
         </button>
       </div>
+      <KeyHolderMembership {actor} {role} />
     </form>
   {/if}
 

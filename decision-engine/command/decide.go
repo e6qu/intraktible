@@ -27,6 +27,7 @@ import (
 	"github.com/e6qu/intraktible/platform/identity"
 	"github.com/e6qu/intraktible/platform/store"
 	"github.com/e6qu/intraktible/platform/telemetry"
+	"github.com/e6qu/intraktible/platform/tenantgate"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
@@ -139,6 +140,8 @@ type DecideHandler struct {
 	sealer      PIISealer
 	consent     ConsentGate
 	sharing     SharingGate
+	tenants     *tenantgate.Checker
+	quotas      tenantgate.Quotas
 	tracer      trace.Tracer
 	// evalTimeout bounds per-node expression/Code evaluation so a CPU-heavy
 	// expression a flow author ships can't tie up the synchronous decide.
@@ -168,6 +171,11 @@ func WithExperiments(handler *experiments.Handler) DecideOption {
 // WithNow overrides the clock used to stamp recorded decision events
 // (deterministic tests, the demo seeder).
 func WithNow(now func() time.Time) DecideOption { return func(h *DecideHandler) { h.now = now } }
+
+// WithQuotas makes every new decision ask the tenancy control plane for
+// admission before it is started. A decision that is refused records nothing
+// on the decision stream.
+func WithQuotas(q tenantgate.Quotas) DecideOption { return func(h *DecideHandler) { h.quotas = q } }
 
 // WithFeatures supplies the feature provider that resolves an EntityRef's
 // features at decide time. Without it, EntityRef is ignored.
@@ -921,6 +929,12 @@ func (h *DecideHandler) appendDecisionStarted(
 	if err != nil {
 		return eventlog.Envelope{}, fmt.Errorf("decision-engine: marshal %s: %w", events.TypeDecisionStarted, err)
 	}
+	at := h.now()
+	if h.quotas != nil {
+		if err := h.quotas.AdmitDecision(ctx, id, at); err != nil {
+			return eventlog.Envelope{}, err
+		}
+	}
 	unique := ""
 	if keyHash != "" {
 		unique = idempotencyClaim(payload.Slug, payload.Environment, keyHash)
@@ -928,7 +942,7 @@ func (h *DecideHandler) appendDecisionStarted(
 	return h.log.Append(ctx, eventlog.Envelope{
 		Org: id.Org, Workspace: id.Workspace, Actor: id.Actor,
 		Stream: events.StreamDecisions, Type: events.TypeDecisionStarted,
-		Time: h.now(), Payload: encoded, Unique: unique,
+		Time: at, Payload: encoded, Unique: unique,
 	})
 }
 

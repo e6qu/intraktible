@@ -19,16 +19,21 @@ twice. The corrective program is four serialized tranches, E9–E12, specified i
 `PLAN.md` §8b.9a. The owner delegated the build-or-cut choices; they are
 recorded there as decided.
 
-**State:** E9 is delivered (PR #193, merged 2026-12-30 as `8ed0804`, CI green).
-E10 is open as PR #194 from branch `e10-ecosystem-made-real` (cut from
-`8ed0804`). On the branch, not on `main`: providers govern connectors, the
-extension contract is published, `comms/` is replaced by one outbound
-delivery subsystem in `decision-engine/notify`, solution packs install through
-governed authoring with verified publisher signatures, and the unread
-evidence-source field is removed. Every local gate passed on 2026-12-30 (static
-checks, race tests including Postgres, supply-chain gates, and the native,
-wasm-demo, and embedded Playwright suites). **Next:** get PR #194 green and
-merged (the user merges); after it merges, E11 in `DO_NEXT.md`.
+**State:** E9 is delivered (PR #193, merged 2026-12-30 as `8ed0804`) and so is
+E10 (PR #194, squash-merged 2026-12-31 as `b2aa8bf`): providers govern
+connectors, the extension contract is published, `comms/` is replaced by one
+outbound delivery subsystem in `decision-engine/notify`, solution packs install
+through governed authoring with verified publisher signatures, and the unread
+evidence-source field is removed.
+
+E11 is PR #195 from branch `e11-tenancy-governs-access`, rebased onto
+`b2aa8bf`: tenancy governs access and background work, the decision and
+artifact quotas are metered, external model artifacts have a trust anchor and
+their bytes are checked, a case evidence link must name a record that exists,
+and SCIM deprovisioning ends memberships. Every local gate passed on
+2026-12-31 (static checks, race tests against Postgres, supply-chain gates, and
+the native, wasm-demo, and embedded Playwright suites). **Next:** watch the
+PR's CI; the owner merges. Start E12 only after E11 merges.
 
 ## Standing rules (user-issued, non-negotiable)
 
@@ -68,15 +73,11 @@ crypto-shred erasure; the leader-elected scheduler; backup and restore; the
 wasm demo, which runs the real backend. The frontend calls the real `/v1` API
 on every page.
 
-**Not real** (evidence in `DO_NEXT.md`; one-line register in `BUGS.md`). On
-`main` the provider lifecycle and solution packs are also still ledgers and
-`comms/` still has no sender; the branch fixes all three.
-
-- A case evidence link is not checked against the record it names.
-- Tenancy suspension, deletion, membership, and all quotas except the workspace
-  count change nobody's access.
-- External model-artifact "verification" checks a signature against a key from
-  the same request.
+**Not real.** Nothing known, once E11 merges. On `main` today tenancy changes
+nobody's access, external artifact "verification" trusts a key from the same
+request, and a case evidence link is unchecked (E11 fixes those). What remains
+after it is E12: agents, model intake, and traffic splitting are each modelled
+twice (`BUGS.md` F-14).
 
 **Not re-audited on 2026-12-30:** the internals of the decision engine, Case
 Manager, and agent governance. Earlier rounds covered them and nothing read
@@ -96,5 +97,8 @@ since contradicts those rounds.
 - `GET /source` is the AGPL source offer; an operator running a modified build
   sets `INTRAKTIBLE_SOURCE_URL`.
 - Pre-commit hooks are not installed in this checkout: run the gates by hand.
+- A key is minted only for a member. Tests and scripts that need a second
+  actor grant the membership first (`web/e2e/actor.ts`, the seeder's
+  `keyActions`); the dev key is the deployment's operator and needs none.
 - Local Docker for macOS distorts fsync-bound measurements; throughput numbers
   in `docs/PERFORMANCE.md` are from Linux.

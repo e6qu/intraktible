@@ -1587,6 +1587,23 @@ func TestDecideEnvironmentScopeEnforced(t *testing.T) {
 		map[string]any{"data": map[string]any{}}, http.StatusNotFound, nil)
 }
 
+// A key scoped to staging decides in staging and nowhere else.
+func TestAStagingScopedKeyCallsOnlyStaging(t *testing.T) {
+	log, st := testutil.NewLogStore(t)
+	svc := service.New(command.NewHandler(log), command.NewDecideHandler(log, st), preapproval.NewHandler(log), st)
+	id := identity.Identity{Org: "demo", Workspace: "main", Actor: "author"}
+	api := testutil.StartAPIScoped(t, log, st, "staging-key", auth.Staging, id, svc.Routes,
+		flows.Projector{}, history.Projector{})
+
+	for _, environment := range []string{"sandbox", "production"} {
+		api.Request(t, http.MethodPost, "/v1/flows/x/"+environment+"/decide",
+			map[string]any{"data": map[string]any{}}, http.StatusForbidden, nil)
+	}
+	// In staging the scope gate passes: the refusal is the unknown flow.
+	api.Request(t, http.MethodPost, "/v1/flows/x/staging/decide",
+		map[string]any{"data": map[string]any{}}, http.StatusNotFound, nil)
+}
+
 // TestWriteEnvironmentScopeEnforced proves the change-control write paths (deploy,
 // rollback, schedule, promote, deployment-request) honor the caller's environment
 // scope, not just the per-flow grant + role. A sandbox-scoped admin key cannot push

@@ -21,6 +21,7 @@ import (
 	"github.com/e6qu/intraktible/platform/identity"
 	"github.com/e6qu/intraktible/platform/projection"
 	"github.com/e6qu/intraktible/platform/store"
+	"github.com/e6qu/intraktible/platform/testutil"
 )
 
 type failEventOnceLog struct {
@@ -232,13 +233,26 @@ func TestDecisionRecoveryAbandonsIndeterminateAtLeastOnceEffect(t *testing.T) {
 	publishFlow(t, ctx, base, st, id, "recover-risk", "Recover risk", flowtest.ConnectGraph())
 	failing := &failEventOnceLog{Log: base, eventType: events.TypeEffectSucceeded}
 	connector := &recoveryConnector{delivery: effect.AtLeastOnce}
-	handler := command.NewDecideHandler(failing, st, command.WithConnectors(connector))
+	tenants := &testutil.TenantSwitch{}
+	handler := command.NewDecideHandler(
+		failing, st, command.WithConnectors(connector), command.WithTenants(tenants),
+	)
 
 	if _, err := handler.Decide(
 		ctx, id, "recover-risk", "sandbox", map[string]any{}, command.EntityRef{},
 	); err == nil {
 		t.Fatal("injected success-record failure did not interrupt the decision")
 	}
+	// A suspended workspace's interrupted decision is left unclaimed.
+	tenants.Refuse(id.Org, id.Workspace, "workspace_suspended")
+	held, err := handler.RecoverInterrupted(ctx, "worker-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if held.Claimed != 0 || held.Abandoned != 0 || held.Recovered != 0 {
+		t.Fatalf("a suspended workspace's decision was recovered: %+v", held)
+	}
+	tenants.Allow(id.Org, id.Workspace)
 	summary, err := handler.RecoverInterrupted(ctx, "worker-a")
 	if err != nil {
 		t.Fatal(err)

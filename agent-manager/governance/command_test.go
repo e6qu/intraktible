@@ -20,6 +20,7 @@ import (
 	"github.com/e6qu/intraktible/platform/identity"
 	"github.com/e6qu/intraktible/platform/projection"
 	"github.com/e6qu/intraktible/platform/store"
+	"github.com/e6qu/intraktible/platform/testutil"
 )
 
 func TestGovernedReleaseLifecycleReplaysExactly(t *testing.T) {
@@ -207,7 +208,9 @@ func TestSchedulerActivatesExpiresAndContainsCriticalIncidents(t *testing.T) {
 		}
 	}
 	rebuild()
-	scheduler := NewScheduler(projected, handler).WithNow(func() time.Time { return now })
+	tenants := &testutil.TenantSwitch{}
+	scheduler := NewScheduler(projected, handler).
+		WithNow(func() time.Time { return now }).WithTenants(tenants)
 	summary, err := scheduler.Tick(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -216,6 +219,13 @@ func TestSchedulerActivatesExpiresAndContainsCriticalIncidents(t *testing.T) {
 		t.Fatalf("early scheduler summary = %+v", summary)
 	}
 	now = activateAt
+	// A suspended workspace's scheduled deployment is not activated.
+	tenants.Refuse(operator.Org, operator.Workspace, "workspace_suspended")
+	summary, err = scheduler.Tick(ctx)
+	if err != nil || summary != (TickSummary{}) {
+		t.Fatalf("a suspended workspace was swept: summary=%+v err=%v", summary, err)
+	}
+	tenants.Allow(operator.Org, operator.Workspace)
 	summary, err = scheduler.Tick(ctx)
 	if err != nil || summary.Activated != 1 {
 		t.Fatalf("activation summary=%+v err=%v", summary, err)

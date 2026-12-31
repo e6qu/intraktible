@@ -24,11 +24,11 @@ binary · a pluggable append-only **event log** (file WAL, SQLite, Postgres, NAT
 projections (memory, SQLite, Postgres) · a modular monolith that also splits into services ·
 OIDC/SAML SSO, SCIM, RBAC · a pluggable AI provider.
 
-**Honest status.** The core above is implemented and tested. One newer surface is **not** what
-its name suggests: tenant suspension and quotas currently record lifecycle events without
-enforcing anything. It is being made
-real or removed — see [PLAN.md](PLAN.md) §8b.8–§8b.9a and [BUGS.md](BUGS.md). Where intraktible is
-thin compared with commercial platforms is in [docs/GAPS.md](docs/GAPS.md).
+**Honest status.** Everything above is implemented and tested, including the tenancy control
+plane: organization, workspace, and membership status govern every request and every background
+job, and quotas refuse the work they meter. What is still open is in [BUGS.md](BUGS.md) and
+[PLAN.md](PLAN.md) §8b.9a (three concepts are modelled twice and are being converged). Where
+intraktible is thin compared with commercial platforms is in [docs/GAPS.md](docs/GAPS.md).
 
 Start at **[AGENTS.md](AGENTS.md)** to contribute; **[PLAN.md](PLAN.md)** has the architecture and
 roadmap; a runnable walkthrough is in **[docs/EXAMPLE.md](docs/EXAMPLE.md)**.
@@ -130,6 +130,7 @@ runbook: [docs/DEPLOY.md](docs/DEPLOY.md); backups/DR: [docs/DR.md](docs/DR.md).
 | `INTRAKTIBLE_AI_STUB` | Opt in to the deterministic canned Stub provider (dev/tests only — never silently substituted) |
 | `INTRAKTIBLE_AI_PRICES` | Per-model token prices (e.g. `gpt-4o=2.5/10`, USD per million input/output tokens) to derive AI run cost on the Observability page |
 | `INTRAKTIBLE_SOURCE_URL` | Where the source of **your** build is published, if you run a modified version. `GET /source` and the page footer offer it to every user, as AGPL §13 requires; unset, they point at this build's commit in the upstream repository |
+| `INTRAKTIBLE_ARTIFACT_TRUSTED_PUBLISHERS` | The publishers whose signatures an external model artifact may carry, as `name=key,name=key` with base64url Ed25519 public keys. Unset, no external artifact can be registered. An artifact is promoted only after the platform fetches its bytes from the `https` location it was registered with and finds the registered hash |
 | `INTRAKTIBLE_MODELING_COMPUTE_UNIT_USD` | What you pay for one modeling compute unit, in USD. Without it the feature catalogue reports compute units and no cost |
 | `INTRAKTIBLE_POSTGRES_DSN` | Postgres DSN for `--store=postgres` / `--log=postgres` |
 | `INTRAKTIBLE_MONITORING_TOKEN` | Optional deployment-only bearer credential (at least 32 non-whitespace characters) for `GET /monitoring/observation`. The endpoint reports projection, event-log, scheduler/worker, and process evidence using `e6qu.monitoring/v2`; without a token it refuses every caller |

@@ -104,29 +104,45 @@ type SnapshotView struct {
 
 // ArtifactView is one verified signed artifact registered with a model.
 type ArtifactView struct {
-	Org            string                             `json:"org"`
-	Workspace      string                             `json:"workspace"`
-	ArtifactID     string                             `json:"artifact_id"`
-	ArtifactHash   string                             `json:"artifact_hash"`
-	JobID          string                             `json:"job_id"`
-	ModelName      string                             `json:"model_name"`
-	Origin         domain.ArtifactOrigin              `json:"origin"`
-	Stage          domain.ArtifactStage               `json:"stage"`
-	OwnerTeam      string                             `json:"owner_team"`
-	Format         string                             `json:"format"`
-	Runtime        string                             `json:"runtime"`
-	SizeBytes      int64                              `json:"size_bytes"`
-	Dependencies   []domain.ArtifactDependency        `json:"dependencies"`
-	Vulnerability  *domain.VulnerabilityEvidence      `json:"vulnerability,omitempty"`
-	Explanation    domain.ExplanationContract         `json:"explanation"`
-	Purpose        string                             `json:"purpose"`
-	RetentionUntil time.Time                          `json:"retention_until"`
-	External       *domain.ArtifactRegistration       `json:"external_registration,omitempty"`
-	StageHistory   []ArtifactStageHistory             `json:"stage_history"`
-	Lineage        decisionevents.ModelLineage        `json:"lineage"`
-	Publication    decisionevents.TrainingPublication `json:"publication"`
-	RegisteredBy   string                             `json:"registered_by"`
-	RegisteredAt   time.Time                          `json:"registered_at"`
+	Org            string                        `json:"org"`
+	Workspace      string                        `json:"workspace"`
+	ArtifactID     string                        `json:"artifact_id"`
+	ArtifactHash   string                        `json:"artifact_hash"`
+	JobID          string                        `json:"job_id"`
+	ModelName      string                        `json:"model_name"`
+	Origin         domain.ArtifactOrigin         `json:"origin"`
+	Stage          domain.ArtifactStage          `json:"stage"`
+	OwnerTeam      string                        `json:"owner_team"`
+	Format         string                        `json:"format"`
+	Runtime        string                        `json:"runtime"`
+	SizeBytes      int64                         `json:"size_bytes"`
+	Dependencies   []domain.ArtifactDependency   `json:"dependencies"`
+	Vulnerability  *domain.VulnerabilityEvidence `json:"vulnerability,omitempty"`
+	Explanation    domain.ExplanationContract    `json:"explanation"`
+	Purpose        string                        `json:"purpose"`
+	RetentionUntil time.Time                     `json:"retention_until"`
+	External       *domain.ArtifactRegistration  `json:"external_registration,omitempty"`
+	// Publisher names the trusted publisher whose key verified an external
+	// artifact's signature.
+	Publisher string `json:"publisher,omitempty"`
+	// Content is the platform's latest check of the artifact's bytes against
+	// its hash, made at each promotion; absent until the first.
+	Content      *domain.ContentVerification        `json:"content,omitempty"`
+	StageHistory []ArtifactStageHistory             `json:"stage_history"`
+	Lineage      decisionevents.ModelLineage        `json:"lineage"`
+	Publication  decisionevents.TrainingPublication `json:"publication"`
+	RegisteredBy string                             `json:"registered_by"`
+	RegisteredAt time.Time                          `json:"registered_at"`
+}
+
+// registeredReason says what a registration's signature was checked against.
+// A registration with no publisher predates the deployment's list of trusted
+// publishers: its signature matched only the key the request itself supplied.
+func registeredReason(publisher string) string {
+	if publisher == "" {
+		return "signature matched the key supplied with the registration; no trusted publisher"
+	}
+	return fmt.Sprintf("signature verified against trusted publisher %q", publisher)
 }
 
 // ArtifactStageHistory is one replayable promotion or archive transition.
@@ -465,9 +481,10 @@ func applyDatasetEvent(ctx context.Context, envelope eventlog.Envelope, st store
 				Vulnerability: &registration.Vulnerability,
 				Explanation:   registration.Explanation, Purpose: registration.Purpose,
 				RetentionUntil: registration.RetentionUntil, External: &registration,
+				Publisher: payload.Publisher,
 				StageHistory: []ArtifactStageHistory{{
 					To: domain.ArtifactRegistered, ChangedBy: envelope.Actor,
-					ChangedAt: envelope.Time, Reason: "external signature and provenance verified",
+					ChangedAt: envelope.Time, Reason: registeredReason(payload.Publisher),
 				}},
 				RegisteredBy: envelope.Actor, RegisteredAt: envelope.Time,
 			},
@@ -486,6 +503,9 @@ func applyDatasetEvent(ctx context.Context, envelope eventlog.Envelope, st store
 					)
 				}
 				view.Stage = payload.To
+				if payload.Content != nil {
+					view.Content = payload.Content
+				}
 				view.StageHistory = append(view.StageHistory, ArtifactStageHistory{
 					From: payload.From, To: payload.To, ChangedBy: envelope.Actor,
 					ChangedAt: envelope.Time, Reason: payload.Reason,

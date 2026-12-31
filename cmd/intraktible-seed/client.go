@@ -20,17 +20,20 @@ import (
 // the notifications projector keys recipients on the mentioned handle.
 const (
 	actorDev       = "dev"
-	actorAva       = "ava.chen"        // admin — Head of Decisioning
-	actorMarcus    = "marcus.reed"     // approver — Risk Approver
-	actorPriya     = "priya.nair"      // editor — Flow Author
-	actorDiego     = "diego.santos"    // operator — Case Analyst
-	actorLena      = "lena.hoff"       // viewer — Audit & Compliance
-	actorSvcProd   = "svc-prod"        // production decide traffic
-	actorSvcCI     = "svc-ci"          // sandbox decide traffic
-	actorSvcSched  = "svc-scheduler"   // SLA sweeps / scheduled checks
-	actorSvcBI     = "svc-bi"          // analytics read-only (rotated)
-	actorSvcOldPtr = "svc-partner"     // decommissioned partner (revoked)
-	devAPIKey      = "dev-sandbox-key" // #nosec G101 -- the well-known public dev key, not a secret
+	actorAva       = "ava.chen"      // admin — Head of Decisioning
+	actorMarcus    = "marcus.reed"   // approver — Risk Approver
+	actorPriya     = "priya.nair"    // editor — Flow Author
+	actorDiego     = "diego.santos"  // operator — Case Analyst
+	actorLena      = "lena.hoff"     // viewer — Audit & Compliance
+	actorSvcProd   = "svc-prod"      // production decide traffic
+	actorSvcCI     = "svc-ci"        // sandbox decide traffic
+	actorSvcSched  = "svc-scheduler" // SLA sweeps / scheduled checks
+	actorSvcBI     = "svc-bi"        // analytics read-only (rotated)
+	actorSvcOldPtr = "svc-partner"   // decommissioned partner (revoked)
+	// A model-audit contractor whose engagement ended: a membership with no
+	// key, suspended mid-window.
+	actorContractor = "noor.haddad"
+	devAPIKey       = "dev-sandbox-key" // #nosec G101 -- the well-known public dev key, not a secret
 )
 
 // seeder drives the assembled backend's http.Handler in-process: the same REST

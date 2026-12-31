@@ -44,6 +44,10 @@ func TestScopeCovers(t *testing.T) {
 		{auth.Sandbox, auth.Sandbox, true},
 		{auth.Sandbox, auth.Production, false}, // the escalation we deny
 		{auth.Production, auth.Sandbox, false},
+		{auth.Staging, auth.Staging, true},
+		{auth.Staging, auth.Production, false}, // staging is not a step towards production
+		{auth.Production, auth.Staging, false},
+		{auth.ScopeAll, auth.Staging, true},
 		{"dev/*", "dev/pr-1", true},
 		{"dev/*", auth.Production, false},
 		{"", auth.Sandbox, false}, // no scope covers nothing
@@ -56,7 +60,7 @@ func TestScopeCovers(t *testing.T) {
 }
 
 func TestValidScope(t *testing.T) {
-	for _, s := range []auth.Scope{auth.Sandbox, auth.Production, auth.ScopeAll, "dev/*"} {
+	for _, s := range []auth.Scope{auth.Sandbox, auth.Staging, auth.Production, auth.ScopeAll, "dev/*"} {
 		if !auth.ValidScope(s) {
 			t.Errorf("ValidScope(%q) = false, want true", s)
 		}

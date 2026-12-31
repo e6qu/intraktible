@@ -228,10 +228,16 @@ type BackfillPublished struct {
 	Manifest domain.BackfillManifest `json:"manifest"`
 }
 
-// ArtifactRegistered records externally built signed metadata without loading
-// or embedding artifact bytes.
+// ArtifactRegistered records the signed metadata of an externally built
+// artifact. The bytes are not embedded; they are fetched and hashed when the
+// artifact is promoted.
 type ArtifactRegistered struct {
 	Registration domain.ArtifactRegistration `json:"registration"`
+	// Publisher names the trusted publisher whose key verified the
+	// registration's signature. It is empty on registrations recorded before
+	// the deployment kept a list of publishers, which verified only that the
+	// signature matched the key the same request supplied.
+	Publisher string `json:"publisher,omitempty"`
 }
 
 // ArtifactStageChanged records independently governed promotion or archive.
@@ -240,6 +246,9 @@ type ArtifactStageChanged struct {
 	From       domain.ArtifactStage `json:"from"`
 	To         domain.ArtifactStage `json:"to"`
 	Reason     string               `json:"reason"`
+	// Content is the platform's check of the artifact's bytes, made for each
+	// promotion. The caller cannot supply it.
+	Content *domain.ContentVerification `json:"content,omitempty"`
 }
 
 // QualityIncidentAcknowledged records operator ownership of an actionable

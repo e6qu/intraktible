@@ -4,6 +4,7 @@ package schedule
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -12,10 +13,12 @@ import (
 	"github.com/e6qu/intraktible/case-manager/command"
 	"github.com/e6qu/intraktible/case-manager/domain"
 	"github.com/e6qu/intraktible/case-manager/events"
+	decisionevents "github.com/e6qu/intraktible/decision-engine/events"
 	"github.com/e6qu/intraktible/platform/eventlog"
 	"github.com/e6qu/intraktible/platform/identity"
 	"github.com/e6qu/intraktible/platform/projection"
 	"github.com/e6qu/intraktible/platform/store"
+	"github.com/e6qu/intraktible/platform/testutil"
 )
 
 func TestQueueAssistRequiresEvidenceSupportedByPinnedCaseType(t *testing.T) {
@@ -71,14 +74,25 @@ func TestTickBreachesOverdueCasesPerTenant(t *testing.T) {
 	}
 
 	now := time.Now().UTC().AddDate(0, 0, 10) // well past the 1-day SLA
-	s := &Scheduler{store: st, cmd: h, now: func() time.Time { return now }}
+	tenants := &testutil.TenantSwitch{}
+	s := (&Scheduler{store: st, cmd: h, now: func() time.Time { return now }}).WithTenants(tenants)
 
+	// A suspended workspace's overdue case is not breached; the other
+	// tenant's still is.
+	tenants.Refuse(b.Org, b.Workspace, "workspace_suspended")
 	sum, err := s.Tick(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sum.Breached != 2 {
-		t.Fatalf("breached = %d, want 2 (one overdue per tenant)", sum.Breached)
+	if sum.Breached != 1 {
+		t.Fatalf("breached = %d, want 1 (the suspended tenant's case must wait)", sum.Breached)
+	}
+	tenants.Allow(b.Org, b.Workspace)
+	if sum, err = s.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if sum.Breached != 1 {
+		t.Fatalf("breached = %d, want 1 (the resumed tenant's overdue case)", sum.Breached)
 	}
 
 	stopLive()
@@ -153,6 +167,17 @@ func TestReconcileAssistsUsesPinnedPolicyWithoutChangingCaseWork(t *testing.T) {
 		CompanyName: "Acme", CaseType: "edd", Priority: domain.PriorityNormal,
 	})
 	if err != nil {
+		t.Fatal(err)
+	}
+	started, err := json.Marshal(decisionevents.DecisionStarted{DecisionID: "decision-1", FlowID: "flow-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := log.Append(ctx, eventlog.Envelope{
+		Org: id.Org, Workspace: id.Workspace, Actor: id.Actor,
+		Stream: decisionevents.StreamDecisions, Type: decisionevents.TypeDecisionStarted,
+		Time: time.Date(2026, 7, 1, 9, 0, 0, 0, time.UTC), Payload: started,
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := handler.LinkEvidence(ctx, id, events.CaseEvidenceLinked{

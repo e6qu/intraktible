@@ -16,6 +16,7 @@ import (
 	"github.com/e6qu/intraktible/platform/identity"
 	platformscheduler "github.com/e6qu/intraktible/platform/scheduler"
 	"github.com/e6qu/intraktible/platform/store"
+	"github.com/e6qu/intraktible/platform/tenantgate"
 )
 
 // StartWorkers launches a bounded cross-tenant worker pool. Work discovery is
@@ -53,13 +54,21 @@ func (h *Handler) Tick(ctx context.Context, owner string) (bool, error) {
 		if err := json.Unmarshal(record.Doc, &view); err != nil {
 			return false, fmt.Errorf("population: decode job projection %q: %w", record.Key, err)
 		}
+		if view.State != StateCancelling && view.State != StateQueued && view.State != StateRunning {
+			continue
+		}
+		// A refused tenant's job stays as it is: nothing claimed, nothing closed.
+		runnable, err := h.tenants.Run(ctx, view.Org, view.Workspace)
+		if err != nil {
+			return false, err
+		}
+		if !runnable {
+			continue
+		}
 		if view.State == StateCancelling {
 			if view.Running == 0 {
 				return true, h.finishCancelled(ctx, view)
 			}
-			continue
-		}
-		if view.State != StateQueued && view.State != StateRunning {
 			continue
 		}
 		index, attempt, found := claimable(view, h.now())
@@ -269,10 +278,11 @@ func itemOutcomeClaim(jobID string, index, attempt int) string {
 // Scheduler expires retained result manifests. The append-only input and audit
 // facts remain; projected output bodies become inaccessible.
 type Scheduler struct {
-	log    eventlog.Log
-	store  store.Store
-	now    func() time.Time
-	leader *platformscheduler.Leader
+	log     eventlog.Log
+	store   store.Store
+	now     func() time.Time
+	leader  *platformscheduler.Leader
+	tenants *tenantgate.Checker
 }
 
 func NewScheduler(log eventlog.Log, st store.Store) *Scheduler {
@@ -283,6 +293,15 @@ func (s *Scheduler) WithNow(now func() time.Time) *Scheduler {
 	s.now = now
 	return s
 }
+
+// WithTenants makes the retention sweep skip tenants the control plane refuses.
+func (s *Scheduler) WithTenants(gate tenantgate.Gate) *Scheduler {
+	s.tenants = tenantgate.NewChecker(gate, "population_retention")
+	return s
+}
+
+// Gated reports whether the retention sweep consults the tenancy control plane.
+func (s *Scheduler) Gated() bool { return s.tenants.Wired() }
 
 // WithLeader elects one leader per sweep epoch across redundant replicas.
 func (s *Scheduler) WithLeader(ldr *platformscheduler.Leader) *Scheduler {
@@ -302,6 +321,13 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 		}
 		if !view.State.terminal() || view.State == StateExpired ||
 			view.ExpiresAt.IsZero() || s.now().Before(view.ExpiresAt) {
+			continue
+		}
+		runnable, err := s.tenants.Run(ctx, view.Org, view.Workspace)
+		if err != nil {
+			return err
+		}
+		if !runnable {
 			continue
 		}
 		id, err := identity.New(view.Org, view.Workspace, "population-retention")

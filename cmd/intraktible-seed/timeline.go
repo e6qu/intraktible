@@ -150,12 +150,20 @@ func (s *seeder) scheduleActions(anchor time.Time) []action {
 	}
 }
 
-// keyLifecycleActions rotate the analytics key and revoke the decommissioned
-// partner key mid-window.
+// keyLifecycleActions rotate the analytics key, end the decommissioned
+// partner's access (its key and the membership the key acted under), and
+// suspend the contractor whose engagement ended, mid-window.
 func (s *seeder) keyLifecycleActions(anchor time.Time) []action {
+	const memberships = "/v1/orgs/demo/workspaces/main/memberships/"
 	return []action{
 		{at: anchor.Add(-300 * time.Hour), name: "revoke partner key", run: func() {
 			s.call(actorAva, http.MethodDelete, "/v1/api-keys/"+s.id("key:svc-partner"), nil, nil)
+			s.call(actorAva, http.MethodPost, memberships+actorSvcOldPtr+"/revoke",
+				map[string]any{"reason": "Partner integration decommissioned."}, nil)
+		}},
+		{at: anchor.Add(-200 * time.Hour), name: "suspend contractor", run: func() {
+			s.call(actorAva, http.MethodPost, memberships+actorContractor+"/suspend",
+				map[string]any{"reason": "Audit engagement ended; access held pending renewal."}, nil)
 		}},
 		{at: anchor.Add(-120 * time.Hour), name: "rotate analytics key", run: func() {
 			var res struct {

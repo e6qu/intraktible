@@ -44,11 +44,21 @@ var (
 		Name: "intraktible_scheduler_ticks_total",
 		Help: "Scheduler sweeps, by scheduler and outcome (ok|error).",
 	}, []string{"scheduler", "outcome"})
+
+	tenantSkips = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "intraktible_background_tenant_skips_total",
+		Help: "Background work not run because its tenant is suspended, deleted, or unregistered, by worker and reason.",
+	}, []string{"worker", "reason"})
+	quotaRefusals = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "intraktible_quota_refusals_total",
+		Help: "Metered work refused because a tenant's quota is exhausted, by quota and scope.",
+	}, []string{"quota", "scope"})
 )
 
 func init() {
 	reg.MustRegister(
-		httpRequests, httpDuration, projectionApplied, projectionErrors, schedulerTicks,
+		httpRequests, httpDuration, projectionApplied, projectionErrors, schedulerTicks, tenantSkips,
+		quotaRefusals,
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 	)
@@ -89,6 +99,19 @@ func SetProjectionApplied(seq uint64) { projectionApplied.Set(float64(seq)) }
 
 // IncProjectionErrors counts a live-apply failure.
 func IncProjectionErrors() { projectionErrors.Inc() }
+
+// RecordTenantSkip counts one piece of background work that did not run
+// because of its tenant's state. worker and reason are fixed vocabularies, so
+// the series stay low cardinality.
+func RecordTenantSkip(worker, reason string) {
+	tenantSkips.WithLabelValues(worker, reason).Inc()
+}
+
+// RecordQuotaRefusal counts one piece of metered work a quota refused. quota
+// and scope are fixed vocabularies.
+func RecordQuotaRefusal(quota, scope string) {
+	quotaRefusals.WithLabelValues(quota, scope).Inc()
+}
 
 // RecordSchedulerTick counts one scheduler sweep (outcome "ok" or "error").
 func RecordSchedulerTick(scheduler, outcome string) {

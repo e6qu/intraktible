@@ -78,6 +78,44 @@ func TestStartRunCompletesAsynchronously(t *testing.T) {
 	}
 }
 
+func TestASuspendedWorkspacesRunStaysQueuedUntilItIsResumed(t *testing.T) {
+	log, st := testutil.NewLogStore(t)
+	reg := ai.NewRegistry()
+	reg.Register(ai.Stub{})
+	id := identity.Identity{Org: "demo", Workspace: "main", Actor: "dev"}
+	tenants := &testutil.TenantSwitch{}
+	h := command.NewHandler(log, st, reg, command.WithTenants(tenants))
+	ctx, cancel := context.WithCancel(context.Background())
+	h.StartWorkers(ctx, 2)
+	defer func() { cancel(); h.DrainWorkers() }()
+	seedAgent(t, st, id, "echo")
+
+	tenants.Refuse(id.Org, id.Workspace, "workspace_suspended")
+	runID, err := h.StartRun(context.Background(), id, "echo", "hello")
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepted := log.Head()
+	if !testutil.Eventually(t, func() bool { return tenants.Asked() > 0 }) {
+		t.Fatal("no worker picked the run up to ask whether its workspace may run")
+	}
+	time.Sleep(50 * time.Millisecond)
+	if _, done := terminalStatus(t, log, runID); done || log.Head() != accepted {
+		t.Fatalf("a suspended workspace's run was worked: head %d -> %d", accepted, log.Head())
+	}
+
+	tenants.Allow(id.Org, id.Workspace)
+	if _, err := h.RecoverRunning(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !testutil.Eventually(t, func() bool {
+		s, ok := terminalStatus(t, log, runID)
+		return ok && s == "completed"
+	}) {
+		t.Fatal("the resumed workspace's run never completed")
+	}
+}
+
 // TestStartRunPersistsBeyondLocalWakeQueue proves the local bounded channel is
 // only a wake-up optimization. Durable acceptance must not depend on which API
 // replica happens to receive the request; a worker poller can discover every

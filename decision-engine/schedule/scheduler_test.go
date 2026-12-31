@@ -10,6 +10,7 @@ import (
 	"github.com/e6qu/intraktible/decision-engine/flows"
 	"github.com/e6qu/intraktible/platform/identity"
 	"github.com/e6qu/intraktible/platform/store"
+	"github.com/e6qu/intraktible/platform/testutil"
 )
 
 type fakeCmd struct {
@@ -89,5 +90,32 @@ func TestSchedulerRevertsExpiredTimeBox(t *testing.T) {
 	}
 	if sum.Reverted != 1 || len(cmd.reverted) != 1 || cmd.reverted[0] != "expired" {
 		t.Fatalf("expected only the expired time-box reverted: %+v", cmd.reverted)
+	}
+}
+
+func TestASuspendedWorkspacesScheduleWaitsUntilItIsResumed(t *testing.T) {
+	ctx := context.Background()
+	st := store.NewMemory()
+	now := time.Date(2026, 6, 22, 12, 0, 0, 0, time.UTC)
+	seedSchedule(t, st, View{ScheduleID: "due", FlowID: "f1", Environment: "sandbox", Version: 5, At: now.Add(-time.Minute), Status: StatusPending})
+
+	tenants := &testutil.TenantSwitch{}
+	tenants.Refuse("demo", "main", "workspace_suspended")
+	cmd := &fakeCmd{}
+	s := (&Scheduler{store: st, cmd: cmd, now: func() time.Time { return now }}).WithTenants(tenants)
+	sum, err := s.Tick(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.Activated != 0 || len(cmd.activated) != 0 {
+		t.Fatalf("a suspended workspace's due schedule was activated: %+v", cmd.activated)
+	}
+
+	tenants.Allow("demo", "main")
+	if sum, err = s.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if sum.Activated != 1 || len(cmd.activated) != 1 {
+		t.Fatalf("the resumed workspace's due schedule was not activated: %+v", cmd.activated)
 	}
 }

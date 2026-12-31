@@ -19,7 +19,7 @@ const sessionCookie = "session"
 // LoginHandler exchanges a valid API key for a session cookie, so the builder UI
 // can authenticate once instead of sending the key on every request. It is a
 // public endpoint (mounted outside the authenticated chain).
-func LoginHandler(keyring *auth.Keyring, sessions auth.SessionStore) http.HandlerFunc {
+func LoginHandler(keyring *auth.Keyring, sessions auth.SessionStore, access TenantAccess) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			APIKey string `json:"api_key"`
@@ -31,6 +31,13 @@ func LoginHandler(keyring *auth.Keyring, sessions auth.SessionStore) http.Handle
 		key, ok := keyring.Resolve(req.APIKey)
 		if !ok {
 			Error(w, http.StatusUnauthorized, errors.New("invalid api key"))
+			return
+		}
+		// A key the tenancy control plane refuses buys no session: the caller
+		// learns why here rather than on the first request the session makes.
+		principal := Principal{Role: auth.ParseRole(string(key.Role)), Scope: key.Scope, Platform: key.Platform}
+		if _, err := access(r.Context(), key.Identity, principal, false); err != nil {
+			WriteAccessError(w, err)
 			return
 		}
 		// Carry the key's scope and platform authority into the session so the

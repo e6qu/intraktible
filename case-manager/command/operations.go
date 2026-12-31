@@ -141,7 +141,9 @@ func (h *Handler) SetPriority(ctx context.Context, id identity.Identity, caseID 
 	return h.appendUnique(ctx, id, events.TypeCasePriorityChanged, payload, priorityClaim(caseID, state.priorityCount))
 }
 
-// LinkEvidence adds an immutable typed evidence relationship exactly once.
+// LinkEvidence adds an immutable typed evidence relationship exactly once. The
+// subject must be a record in the caller's workspace: a link to something that
+// does not exist is refused, so it can never satisfy an evidence requirement.
 func (h *Handler) LinkEvidence(ctx context.Context, id identity.Identity, link events.CaseEvidenceLinked) (eventlog.Envelope, error) {
 	if err := id.Valid(); err != nil {
 		return eventlog.Envelope{}, err
@@ -151,8 +153,14 @@ func (h *Handler) LinkEvidence(ctx context.Context, id identity.Identity, link e
 		strings.TrimSpace(link.SubjectID) == "" || strings.TrimSpace(link.Label) == "" {
 		return eventlog.Envelope{}, errors.New("case-manager: case_id, evidence_id, kind, subject_type, subject_id, and label are required")
 	}
-	if !domain.EvidenceKind(link.Kind).Linkable() || !domain.EvidenceKind(link.SubjectType).Linkable() {
-		return eventlog.Envelope{}, errors.New("case-manager: evidence kind and subject_type must be decision, entity, agent_run, connector, case, or alert")
+	if !domain.EvidenceKind(link.Kind).Linkable() {
+		return eventlog.Envelope{}, errors.New("case-manager: evidence kind must be decision, entity, agent_run, connector, case, or alert")
+	}
+	// A requirement is met by the kind, and the record is found by the subject
+	// type: they must be the same thing, or one kind's requirement could be met
+	// with another kind's record.
+	if link.SubjectType != link.Kind {
+		return eventlog.Envelope{}, fmt.Errorf("case-manager: evidence subject_type %q must equal its kind %q", link.SubjectType, link.Kind)
 	}
 	if link.ContentHash != "" && !validSHA256(link.ContentHash) {
 		return eventlog.Envelope{}, errors.New("case-manager: evidence content_hash must be a lowercase SHA-256 hex digest")
@@ -167,6 +175,9 @@ func (h *Handler) LinkEvidence(ctx context.Context, id identity.Identity, link e
 		return eventlog.Envelope{}, fmt.Errorf("case-manager: evidence %q is already linked", link.EvidenceID)
 	}
 	if err := h.validateRequirement(ctx, id, state, link.Requirement, link.Kind); err != nil {
+		return eventlog.Envelope{}, err
+	}
+	if err := h.requireEvidenceSubject(ctx, id, link.CaseID, domain.EvidenceKind(link.Kind), link.SubjectID); err != nil {
 		return eventlog.Envelope{}, err
 	}
 	payload, err := json.Marshal(link)
@@ -480,7 +491,7 @@ func (h *Handler) validateRequirement(ctx context.Context, id identity.Identity,
 }
 
 func (h *Handler) caseTypeAtVersion(ctx context.Context, id identity.Identity, key string, version int) (PublishedCaseType, error) {
-	recorded, err := h.log.Read(ctx, 0)
+	recorded, err := h.log.ReadTenantStream(ctx, id.Org, id.Workspace, events.StreamCases, 0)
 	if err != nil {
 		return PublishedCaseType{}, fmt.Errorf("case-manager: read case type version: %w", err)
 	}
@@ -507,7 +518,7 @@ func (h *Handler) caseTypeAtVersion(ctx context.Context, id identity.Identity, k
 }
 
 func (h *Handler) workState(ctx context.Context, id identity.Identity, caseID string) (workState, error) {
-	recorded, err := h.log.Read(ctx, 0)
+	recorded, err := h.readCaseFoldStreams(ctx, id)
 	if err != nil {
 		return workState{}, fmt.Errorf("case-manager: read work state: %w", err)
 	}

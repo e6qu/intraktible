@@ -698,32 +698,39 @@ on the server as well.
   by stream, type, actor, and time (the filter lives in the URL and is shareable),
   and export matching rows to CSV. _Admin only._
 - **API keys.** Issue and manage the keys that authenticate decision-API calls. Create
-  a key scoped to an environment and role, rotate it with a grace window, or revoke
-  it. _Admin only._
+  a key for a member of the workspace, scoped to an environment (sandbox, staging,
+  production, or any) and a role no higher than the membership's; rotate it with a grace
+  window, or revoke it. _Admin only._
 
-### Record tenants (organizations, workspaces, memberships)
+### Administer tenants (organizations, workspaces, memberships, quotas)
 
-Spans: **Tenancy** (`/tenancy`), CLI (`intraktible tenancy`). Admin only.
+Spans: **Tenancy** (`/tenancy`), **API keys** (`/keys`), CLI (`intraktible tenancy`). The
+deployment's operator sees every organization; an organization's administrators see their own.
 
-> **This is a provisioning record, not access control.** Suspending or deleting an
-> organization or workspace, or revoking a membership, does not change what any API key
-> or session can do. Only the workspace count is enforced. Access is governed by API
-> keys, SSO, SCIM, and roles.
+What is set here is enforced on the next request: a suspended or deleted organization or
+workspace, and a suspended or revoked membership, are refused with a typed 403, and their
+scheduled and queued work does not run.
 
-1. A platform principal (the bootstrap/platform API key) creates an **organization**:
-   key, display name, workspace quota, and an initial admin actor. The response
-   returns the organization's **first admin key**, shown exactly once. Outcome: an
-   organization record with a default `main` workspace, an admin member, and a
-   working admin key.
-2. An org admin (or the platform principal) records **workspaces** within the org and
-   their lifecycle (suspend/resume/delete). Creation is refused past the org's
-   workspace quota. Outcome: a workspace record.
-3. Record **memberships** of actors with a role (viewer/operator/editor/approver/
-   admin). The **last active admin** of a workspace cannot be revoked. Outcome: a
-   register of who belongs to which workspace.
-4. The platform principal can mark an organization suspended, resumed, or deleted;
-   deletion is refused while any workspace is still active. Outcome: an audited
-   lifecycle record.
+1. The operator (the deployment's own key) creates an **organization**: key, display name, and a
+   first administrator. The response returns that administrator's key, shown exactly once.
+   Outcome: an organization with a `main` workspace, an admin member, and a working key.
+2. The operator sets the organization's **quotas** — workspaces, decisions per UTC month, model
+   artifacts; 0 is no limit — and an administrator sets a workspace's own. Outcome: at its limit a
+   quota answers 429 `quota_exhausted`, and the usage meters show what is used.
+3. An administrator of the organization's `main` workspace creates **workspaces** and suspends,
+   resumes, or deletes them. Outcome: a suspended workspace refuses every request and holds its
+   work; a deleted one's keys and sessions stop, and its key is never reused.
+4. An administrator grants, re-roles, suspends, resumes, and revokes **memberships**. A
+   credential acts with the lower of its own role and its membership's, and an API key is minted
+   only for a member. The last active admin of a workspace cannot be removed. Outcome: the
+   membership is the access record — ending it ends the access.
+5. The operator **binds a sign-on domain**: a configured provider's verified email domain goes to
+   a workspace with a default role, and a first sign-on grants the membership. With SCIM,
+   deactivating a person in the identity provider suspends their memberships. Outcome: access
+   follows the directory without a redeploy.
+6. The operator suspends, resumes, or deletes an organization; deletion is refused while any
+   workspace is not deleted. Outcome: every member of a suspended organization is told why on
+   their next request.
 
 ### Operate a resilient production deployment
 

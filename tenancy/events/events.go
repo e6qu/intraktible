@@ -27,18 +27,32 @@ const (
 )
 
 const (
-	TypeMembershipGranted   = "tenancy.membership.granted"
-	TypeMembershipRevoked   = "tenancy.membership.revoked"
-	TypeMembershipSuspended = "tenancy.membership.suspended"
-	TypeMembershipResumed   = "tenancy.membership.resumed"
+	TypeMembershipGranted     = "tenancy.membership.granted"
+	TypeMembershipRevoked     = "tenancy.membership.revoked"
+	TypeMembershipSuspended   = "tenancy.membership.suspended"
+	TypeMembershipResumed     = "tenancy.membership.resumed"
+	TypeMembershipRoleChanged = "tenancy.membership.role_changed"
 )
 
-// OrganizationCreated records the creation of a new organization.
+const (
+	TypeSSOBindingCreated = "tenancy.sso_binding.created"
+	TypeSSOBindingRemoved = "tenancy.sso_binding.removed"
+)
+
+// TypeQuotaExhausted records the first refusal of a quota in a period.
+const TypeQuotaExhausted = "tenancy.quota.exhausted"
+
+// OrganizationCreated records the creation of a new organization. When
+// AdminActor is set the event also creates the organization's main workspace
+// and that actor's administrator membership in it, so an organization never
+// exists without them. Events recorded before the field existed are followed
+// by separate workspace and membership events instead.
 type OrganizationCreated struct {
-	OrgKey    string                    `json:"org_key"`
-	Display   string                    `json:"display"`
-	Config    domain.OrganizationConfig `json:"config"`
-	CreatedBy string                    `json:"created_by"`
+	OrgKey     string                    `json:"org_key"`
+	Display    string                    `json:"display"`
+	Config     domain.OrganizationConfig `json:"config"`
+	CreatedBy  string                    `json:"created_by"`
+	AdminActor string                    `json:"admin_actor,omitempty"`
 }
 
 // OrganizationConfigured records a configuration change to an organization.
@@ -108,13 +122,54 @@ type WorkspaceDeleted struct {
 	DeletedBy string `json:"deleted_by"`
 }
 
-// MembershipGranted records a membership grant.
+// MembershipGranted records a membership grant. Source is domain.SourceManual
+// for an administrator's grant (and for every grant recorded before sources
+// existed), or the sign-on provider that granted it at first sign-in.
 type MembershipGranted struct {
 	OrgKey    string                `json:"org_key"`
 	Workspace string                `json:"workspace"`
 	Actor     string                `json:"actor"`
 	Role      domain.MembershipRole `json:"role"`
 	GrantedBy string                `json:"granted_by"`
+	Source    string                `json:"source,omitempty"`
+}
+
+// MembershipRoleChanged records a change of a membership's role.
+type MembershipRoleChanged struct {
+	OrgKey    string                `json:"org_key"`
+	Workspace string                `json:"workspace"`
+	Actor     string                `json:"actor"`
+	Role      domain.MembershipRole `json:"role"`
+	ChangedBy string                `json:"changed_by"`
+}
+
+// SSOBindingCreated records that a sign-on provider's users in one email
+// domain belong to a workspace.
+type SSOBindingCreated struct {
+	Binding   domain.SSOBinding `json:"binding"`
+	CreatedBy string            `json:"created_by"`
+}
+
+// SSOBindingRemoved records the removal of a sign-on binding.
+type SSOBindingRemoved struct {
+	Provider  string `json:"provider"`
+	Domain    string `json:"domain"`
+	Reason    string `json:"reason"`
+	RemovedBy string `json:"removed_by"`
+}
+
+// QuotaExhausted records that a quota refused work for the first time at a
+// limit in a period. Period is the UTC month ("2006-01") of the refusal; a
+// monthly quota's Used is that month's count, a standing quota's is the count
+// at the refusal.
+type QuotaExhausted struct {
+	OrgKey    string            `json:"org_key"`
+	Workspace string            `json:"workspace,omitempty"`
+	Scope     domain.QuotaScope `json:"scope"`
+	Quota     domain.Quota      `json:"quota"`
+	Period    string            `json:"period"`
+	Limit     int64             `json:"limit"`
+	Used      int64             `json:"used"`
 }
 
 // MembershipRevoked records a membership revocation.

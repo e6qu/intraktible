@@ -82,6 +82,13 @@ func (h *DecideHandler) RecoverInterrupted(ctx context.Context, owner string) (R
 		if generation.leaseUntil.After(now) {
 			continue
 		}
+		runnable, err := h.tenants.Run(ctx, generation.id.Org, generation.id.Workspace)
+		if err != nil {
+			return summary, err
+		}
+		if !runnable {
+			continue
+		}
 		attempt := generation.claim.Attempt + 1
 		if attempt > maxDecisionRecoveryAttempts {
 			claimed, claimErr := h.claimDecisionRecovery(ctx, generation, owner, attempt)
