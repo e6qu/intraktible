@@ -9,6 +9,7 @@
 package projection
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -108,6 +109,14 @@ type Runtime struct {
 	tx         store.TxStore // non-nil when the store supports atomic transactions
 	projectors []owned
 	build      string // who a durable store records as the writer; unused by an ephemeral one
+
+	// written is the progress document as this runtime last committed it, and
+	// decoded is what it holds. A store that returns a document as it was written
+	// returns these bytes again when no other process has written since, and the
+	// runtime then need not decode it for every event. Only the goroutine that
+	// applies events touches them.
+	written []byte
+	decoded progress
 
 	mu       sync.Mutex
 	err      error
@@ -287,7 +296,7 @@ func (r *Runtime) bootstrapDurable(ctx context.Context) (err error) {
 	if err := ensureProgress(ctx, tx); err != nil {
 		return err
 	}
-	prog, _, err := readProgressLocked(ctx, tx)
+	prog, _, err := r.readProgressLocked(ctx, tx)
 	if err != nil {
 		return fmt.Errorf("projection: lock progress for bootstrap: %w", err)
 	}
@@ -459,7 +468,7 @@ func (r *Runtime) applyContiguous(ctx context.Context, e eventlog.Envelope) erro
 			_ = tx.Rollback()
 		}
 	}()
-	prog, found, err := readProgressLocked(ctx, tx)
+	prog, found, err := r.readProgressLocked(ctx, tx)
 	if err != nil {
 		return fmt.Errorf("projection: lock progress: %w", err)
 	}
@@ -516,16 +525,24 @@ func (r *Runtime) applyContiguous(ctx context.Context, e eventlog.Envelope) erro
 	if err := applyTo(ctx, e, tx, behind); err != nil {
 		return err
 	}
+	// prog may be the remembered document itself, and is about to change: it is
+	// remembered again only once the store has what it changed to.
+	r.written = nil
 	for _, p := range behind {
 		prog.Projectors[p.Name()] = mark{Seq: e.Seq, Build: r.build}
 	}
-	if err := store.PutDoc(ctx, tx, progressCollection, progressKey, prog); err != nil {
+	doc, err := json.Marshal(prog)
+	if err != nil {
+		return fmt.Errorf("projection: encode progress: %w", err)
+	}
+	if err := tx.Put(ctx, progressCollection, progressKey, doc); err != nil {
 		return fmt.Errorf("projection: write progress: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("projection: commit seq %d: %w", e.Seq, err)
 	}
 	committed = true
+	r.written, r.decoded = doc, prog
 	r.setApplied(e.Seq)
 	return nil
 }
@@ -552,10 +569,13 @@ func (r *Runtime) gapIsPermanent(ctx context.Context, durable, next uint64) (boo
 // exclusive lock (GetForUpdate), so concurrent writers serialize on it — the
 // store.Tx contract guarantees the lock on every backend. found is false when the
 // document is not there at all.
-func readProgressLocked(ctx context.Context, tx store.Tx) (prog progress, found bool, err error) {
+func (r *Runtime) readProgressLocked(ctx context.Context, tx store.Tx) (prog progress, found bool, err error) {
 	raw, ok, err := tx.GetForUpdate(ctx, progressCollection, progressKey)
 	if err != nil {
 		return progress{}, false, err
+	}
+	if ok && r.written != nil && bytes.Equal(raw, r.written) {
+		return r.decoded, true, nil
 	}
 	if ok {
 		if err := json.Unmarshal(raw, &prog); err != nil {
