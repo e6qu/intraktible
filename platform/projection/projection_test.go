@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -192,6 +193,48 @@ func BenchmarkDurableApply(b *testing.B) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	rt := projection.New(log, st, counter{})
+	if err := rt.Start(ctx); err != nil {
+		b.Fatal(err)
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := log.Append(context.Background(), eventlog.Envelope{
+			Org: "demo", Workspace: "main", Actor: "t", Stream: "s", Type: "e",
+		}); err != nil {
+			b.Fatal(err)
+		}
+	}
+	for rt.Applied() < uint64(b.N) {
+		// spin until the live consumer has folded every appended event
+	}
+	b.StopTimer()
+}
+
+// idle is a projector that folds nothing: most projectors ignore most events.
+type idle struct{ name string }
+
+func (i idle) Name() string          { return i.name }
+func (i idle) Collections() []string { return nil }
+
+func (idle) Apply(context.Context, eventlog.Envelope, store.Store) error { return nil }
+
+// BenchmarkDurableApplyFullSet is BenchmarkDurableApply with as many projectors as
+// the monolith runs, so the number includes what it costs to keep progress for
+// each of them in the document every event rewrites.
+func BenchmarkDurableApplyFullSet(b *testing.B) {
+	st, err := store.NewSQLite(filepath.Join(b.TempDir(), "p.db"))
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	log := eventlog.NewMemory()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	projectors := []projection.Projector{counter{}}
+	for i := 0; i < 47; i++ {
+		projectors = append(projectors, idle{name: "idle-read-model-" + strconv.Itoa(i)})
+	}
+	rt := projection.New(log, st, projectors...)
 	if err := rt.Start(ctx); err != nil {
 		b.Fatal(err)
 	}
