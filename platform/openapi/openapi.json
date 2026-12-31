@@ -16907,8 +16907,10 @@
           },
           "runtime": {
             "type": "string",
+            "description": "The trainer. The logistic runtime fits the train partition. The boosted runtime fits gradient-boosted trees on the train partition and reads the validation partition to decide where to stop, so its evaluation scores the test partition only.",
             "enum": [
-              "intraktible-logistic/v1"
+              "intraktible-logistic/v1",
+              "intraktible-gbm/v1"
             ]
           },
           "code_revision": {
@@ -16916,22 +16918,55 @@
           },
           "parameters": {
             "type": "object",
+            "description": "Trainer controls. A control the chosen runtime does not read is refused; an omitted or zero control takes the runtime's default.",
             "properties": {
               "iterations": {
                 "type": "integer",
-                "minimum": 0
+                "minimum": 0,
+                "description": "Logistic runtime only: gradient-descent steps (default 500)."
               },
               "learning_rate": {
                 "type": "number",
-                "minimum": 0
+                "minimum": 0,
+                "description": "Step size (logistic, default 0.5) or shrinkage per tree (boosted, default 0.1, at most 1)."
               },
               "l2": {
                 "type": "number",
-                "minimum": 0
+                "minimum": 0,
+                "description": "Penalty on weights (logistic, default 0) or on leaf values (boosted, default 1)."
               },
               "folds": {
                 "type": "integer",
-                "minimum": 0
+                "minimum": 0,
+                "description": "Cross-validation folds (default 5; 1 disables)."
+              },
+              "trees": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2000,
+                "description": "Boosted runtime only: boosting rounds (default 100)."
+              },
+              "depth": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 8,
+                "description": "Boosted runtime only: splits on a tree's longest path (default 3)."
+              },
+              "min_leaf": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Boosted runtime only: fewest training rows a leaf may hold (default 20)."
+              },
+              "bins": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 256,
+                "description": "Boosted runtime only: candidate thresholds per feature, plus one (default 32)."
+              },
+              "patience": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Boosted runtime only: rounds without a better validation log-loss before boosting stops (default 10)."
               }
             }
           },

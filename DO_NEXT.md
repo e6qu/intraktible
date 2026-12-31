@@ -31,10 +31,18 @@ builder; the reasoning is recorded there.
 
 Parts, in order. Each is delivered through domain, job, HTTP, OpenAPI, SDKs, CLI, UI, and docs.
 
-1. **Gradient-boosted training — not started.** `decision-engine/models/train.go` fits logistic
-   only; `modeling/domain/artifact.go` accepts one runtime (`RuntimeLogisticV1`), and
-   `modeling/service/worker.go` `trainModel` refuses any other. The served `gbm` kind and its
-   evaluator exist (`decision-engine/models/models.go`).
+1. **Gradient-boosted training — built.** `models.FitGBM`
+   (`decision-engine/models/gbm_train.go`): histogram splits over quantile bins, Newton leaf
+   values, shrinkage, early stopping on validation rows, nothing sampled. Runtime
+   `intraktible-gbm/v1` (`modeling/domain/artifact.go`); a request carries only its runtime's
+   parameters. The job's evaluation scores only partitions the fit did not read
+   (`TrainingRuntime.ReadsPartition`), so a boosted fit needs a test partition and says so.
+   Cross-validation now records the folds it scored and fails if none can be. The modeling page
+   offers the method with its own controls and shows each artifact's training report. Evidence:
+   `gbm_train_test.go`, `modeling/service/worker_gbm_test.go`, `modeling/domain/artifact_test.go`,
+   `web/src/lib/training.test.ts`, `web/e2e/modeling.spec.ts`. Still to do for this part: a
+   boosted challenger in the demo seed (after parts 2 and 3, so the seed is regenerated once) and
+   the docs (GAPS 3, COMPETITIVE, JOURNEYS, decision-engine README).
 2. **Calibration and score scaling — not started.** `models.Spec` has no calibration or scaling;
    `Prediction` carries `score` and `probability` only.
 3. **Input population stability — not started.** `decision-engine/models/drift.go` keeps a

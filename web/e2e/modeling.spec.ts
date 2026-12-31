@@ -257,7 +257,10 @@ test('a modeler builds a point-in-time snapshot and a validator approves the tra
   );
   // This model's own evaluation evidence, not another's.
   await expect(
-    trainingPanel.locator('article.card', { hasText: modelName }).filter({ hasText: /AUC \d/ })
+    trainingPanel
+      .getByTestId('evaluation-evidence')
+      .locator('article.card', { hasText: modelName })
+      .filter({ hasText: /AUC \d/ })
   ).toHaveCount(1);
 
   const lineage = page.getByRole('region', { name: 'Lineage & challenger evidence' });
@@ -266,4 +269,82 @@ test('a modeler builds a point-in-time snapshot and a validator approves the tra
   const lineagePre = lineage.locator('pre');
   await expect(lineagePre).toContainText(snapshot.snapshot_id);
   await expect(lineagePre).toContainText(training.artifact_id);
+});
+
+test('a modeler trains gradient-boosted trees from the page and reads what the fit reported', async ({
+  page,
+  request
+}) => {
+  const suffix = Math.random().toString(36).slice(2, 8);
+  const owner = await secondActor(request, 'editor', suffix);
+  const checker = await secondActor(request, 'approver', suffix);
+  // The governed cohort and its snapshot; the logistic model it trains is the
+  // champion the boosted one is trained beside.
+  const governed = await trainGovernedModel(request, suffix, owner, checker);
+  const boostedName = `${governed.modelName}-boosted`;
+
+  await page.goto('/modeling');
+  const panel = page.getByRole('region', { name: 'Training & independent evaluation' });
+  const form = panel.locator('form', { hasText: 'Reproducible training' });
+  await form.getByLabel('Model name').fill(boostedName);
+  await form.getByLabel('Snapshot').selectOption(governed.snapshotId);
+
+  // Each method offers its own controls and no other's.
+  await expect(form.getByLabel('Iterations', { exact: true })).toBeVisible();
+  await expect(form.getByLabel('Trees', { exact: true })).toHaveCount(0);
+  await form.getByLabel('Method').selectOption({ label: 'Gradient-boosted trees' });
+  await expect(form.getByLabel('Iterations', { exact: true })).toHaveCount(0);
+  await expect(form.getByText(/needs a test partition/)).toBeVisible();
+  await form.getByLabel('Trees', { exact: true }).fill('20');
+  await form.getByLabel('Depth', { exact: true }).fill('2');
+  // The cohort is ten applicants; the default leaf of twenty rows could never split it.
+  await form.getByLabel('Smallest leaf (rows)').fill('1');
+  await form.getByLabel('Code revision').fill(`e2e-boosted@${suffix}`);
+  await form.getByRole('button', { name: 'Queue deterministic fit' }).click();
+
+  // The job is durable work for a worker: wait for the artifact it publishes.
+  await expect
+    .poll(
+      async () => {
+        const listed = await request.get('/v1/modeling/artifacts', { headers: owner.headers });
+        const body = (await listed.json()) as {
+          artifacts: { model_name: string; runtime: string }[];
+        };
+        return body.artifacts.find((artifact) => artifact.model_name === boostedName)?.runtime;
+      },
+      { timeout: 30_000 }
+    )
+    .toBe('intraktible-gbm/v1');
+
+  await page.getByRole('button', { name: 'Reload evidence' }).click();
+  const card = panel.locator('article.card', { hasText: boostedName }).first();
+  await expect(card).toContainText('Gradient-boosted trees');
+  await expect(card).toContainText('decision-path attribution');
+  const report = card.getByTestId('training-report');
+  await report.locator('summary').click();
+  await expect(report).toContainText('Trees');
+  await expect(report).toContainText('share of split gain');
+  await expect(report.getByRole('rowheader', { name: 'signal_sum_30d' })).toBeVisible();
+  // A boosted model has no coefficient, and the table does not pretend it has.
+  await expect(report.getByRole('columnheader', { name: 'Coefficient' })).toHaveCount(0);
+
+  // The logistic champion beside it reports its own way.
+  const champion = panel.locator('article.card', { hasText: governed.modelName }).filter({
+    hasNotText: boostedName
+  });
+  const championReport = champion.first().getByTestId('training-report');
+  await championReport.locator('summary').click();
+  await expect(championReport).toContainText('Iterations');
+  await expect(championReport.getByRole('columnheader', { name: 'Coefficient' })).toBeVisible();
+
+  // What the job registered is a boosted model with lineage, served like any other.
+  const model = await request.get(`/v1/models/${boostedName}`, { headers: owner.headers });
+  expect(model.ok(), await model.text()).toBeTruthy();
+  const view = (await model.json()) as {
+    spec: { kind: string; trees: unknown[] };
+    lineage?: { runtime: string };
+  };
+  expect(view.spec.kind).toBe('gbm');
+  expect(view.spec.trees.length).toBeGreaterThan(0);
+  expect(view.lineage?.runtime).toBe('intraktible-gbm/v1');
 });

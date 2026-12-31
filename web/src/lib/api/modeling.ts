@@ -3,7 +3,9 @@
 // Governed modeling: source schemas, data quality, datasets, training and
 // evaluation jobs, artifacts, and lineage.
 
+import type { TrainingRuntime } from '../enums.generated';
 import { authHeaders, errorOrStatus, type EventAck, modelingJSON, recordingFetch } from './core';
+import type { TrainReport } from './models';
 
 export type SchemaKind = 'entity' | 'event';
 
@@ -269,17 +271,30 @@ export interface DatasetRow {
   knowledge_at: string;
 }
 
+/**
+ * The trainer controls. learning_rate, l2, and folds mean the same to both runtimes;
+ * iterations is the logistic runtime's alone, and trees, depth, min_leaf, bins, and
+ * patience are the boosted runtime's. The server refuses a control the runtime does
+ * not read. An omitted control takes the runtime's default.
+ */
+export interface TrainingParameters {
+  iterations?: number;
+  learning_rate?: number;
+  l2?: number;
+  folds?: number;
+  trees?: number;
+  depth?: number;
+  min_leaf?: number;
+  bins?: number;
+  patience?: number;
+}
+
 export interface TrainingRequest {
   model_name: string;
   snapshot_id: string;
-  runtime: 'intraktible-logistic/v1';
+  runtime: TrainingRuntime;
   code_revision: string;
-  parameters: {
-    iterations?: number;
-    learning_rate?: number;
-    l2?: number;
-    folds?: number;
-  };
+  parameters: TrainingParameters;
   seed: number;
   idempotency_key: string;
 }
@@ -419,6 +434,8 @@ export interface ModelArtifact {
     evaluation_hash: string;
     signature: string;
     public_key: string;
+    /** What the fit reported; absent on an external artifact. */
+    training_report?: TrainReport;
   };
   registered_by: string;
   registered_at: string;

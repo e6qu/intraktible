@@ -204,7 +204,9 @@ export async function defineModel(
 
 export interface FeatureImportance {
   feature: string;
-  coefficient: number;
+  /** The raw-space logistic coefficient; absent for a model that has none. */
+  coefficient?: number;
+  /** Share of the total, 0 to 1: of standardized weight (logistic) or of split gain (boosted). */
   importance: number;
 }
 
@@ -212,13 +214,22 @@ export interface TrainReport {
   rows: number;
   positives: number;
   features: string[];
+  /** Gradient-descent steps of a logistic fit, or boosting rounds of a boosted one. */
   iterations: number;
   train_log_loss: number;
+  /** Folds that were scored; 0 when cross-validation did not run. */
   folds: number;
   cv_auc: number;
   cv_log_loss: number;
   cv_accuracy: number;
   importance: FeatureImportance[];
+  /** Boosted fits only: trees in the published model. */
+  trees?: number;
+  /** Boosted fits only: rows that decided where boosting stopped. */
+  validation_rows?: number;
+  validation_log_loss?: number;
+  /** Boosted fits only: fewer trees were kept than were asked for. */
+  stopped_early?: boolean;
 }
 
 export interface TrainRow {

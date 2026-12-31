@@ -28,6 +28,7 @@ import (
 	"github.com/e6qu/intraktible/decision-engine/policy"
 	"github.com/e6qu/intraktible/decision-engine/population"
 	"github.com/e6qu/intraktible/decision-engine/preapproval"
+	modelingdomain "github.com/e6qu/intraktible/modeling/domain"
 	"github.com/e6qu/intraktible/platform/auth"
 )
 
@@ -112,6 +113,7 @@ var enums = []tsEnum{
 		governance.AssistCancelledStatus,
 	)},
 	{"ModelKind", "", strs(models.KindLogistic, models.KindGBM, models.KindExpression, models.KindExternal)},
+	{"TrainingRuntime", "TRAINING_RUNTIMES", strs(modelingdomain.RuntimeLogisticV1, modelingdomain.RuntimeGBMV1)},
 	{"PreApprovalStatus", "", strs(preapproval.StatusActive, preapproval.StatusRevoked)},
 	{"DeploymentRequestStatus", "", strs(flows.RequestPending, flows.RequestApproved, flows.RequestRejected)},
 	{"MonitorOp", "", strs(monitor.OpGreaterThan, monitor.OpLessThan)},

@@ -664,7 +664,7 @@
             {#each trainReport.importance as fi (fi.feature)}
               <tr>
                 <td>{fi.feature}</td>
-                <td>{fi.coefficient.toFixed(4)}</td>
+                <td>{fi.coefficient === undefined ? '' : fi.coefficient.toFixed(4)}</td>
                 <td>{(fi.importance * 100).toFixed(1)}%</td>
               </tr>
             {/each}

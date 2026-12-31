@@ -319,7 +319,7 @@ func (s *Service) evaluateModel(
 	if datasetSpec == nil || datasetSpec.Label.Kind != domain.LabelBinary {
 		return errors.New("modeling: independent binary evaluation requires a binary dataset")
 	}
-	scored, err := scoreHoldoutRows(datasetSpec, spec, rows)
+	scored, err := scoreHoldoutRows(blob.Content.Request.Runtime, datasetSpec, spec, rows)
 	if err != nil {
 		return err
 	}
@@ -505,7 +505,7 @@ func (s *Service) trainModel(
 	if s.models == nil {
 		return errors.New("modeling: training requires the decision-engine model registry")
 	}
-	if job.TrainingRequest.Runtime != domain.RuntimeLogisticV1 {
+	if !job.TrainingRequest.Runtime.Valid() {
 		return fmt.Errorf("modeling: unsupported training runtime %q", job.TrainingRequest.Runtime)
 	}
 	if job.SnapshotManifest.SnapshotID != job.TrainingRequest.SnapshotID {
@@ -554,24 +554,12 @@ func (s *Service) trainModel(
 			job.TrainingRequest.Runtime, datasetSpec.Label.Kind,
 		)
 	}
-	trainingRows := make([]decisionmodels.Row, 0, len(rows))
-	for _, row := range rows {
-		if row.Partition != "train" || !row.LabelPresent {
-			continue
-		}
-		label, err := domain.NumericLabel(datasetSpec.Label, row.Label)
-		if err != nil {
-			return err
-		}
-		trainingRows = append(trainingRows, decisionmodels.Row{
-			Features: row.Features, Label: label,
-		})
+	trainingRows, err := labelledRows(datasetSpec, rows, "train")
+	if err != nil {
+		return err
 	}
 	parameters := job.TrainingRequest.Parameters
-	spec, report, err := decisionmodels.FitLogistic(trainingRows, decisionmodels.TrainOptions{
-		Features: datasetSpec.Features, Iterations: parameters.Iterations,
-		LearningRate: parameters.LearningRate, L2: parameters.L2, Folds: parameters.Folds,
-	})
+	spec, report, err := fitRuntime(job.TrainingRequest.Runtime, datasetSpec, rows, trainingRows, parameters)
 	if err != nil {
 		return err
 	}
@@ -580,7 +568,7 @@ func (s *Service) trainModel(
 	); err != nil {
 		return err
 	}
-	evaluationRows, err := scoreHoldoutRows(datasetSpec, spec, rows)
+	evaluationRows, err := scoreHoldoutRows(job.TrainingRequest.Runtime, datasetSpec, spec, rows)
 	if err != nil {
 		return err
 	}
@@ -673,6 +661,56 @@ func (s *Service) trainModel(
 		return nil
 	}
 	return err
+}
+
+// labelledRows are a partition's rows that carry a label, as the trainers read them.
+func labelledRows(
+	datasetSpec *domain.DatasetSpec, rows []domain.DatasetRow, partition string,
+) ([]decisionmodels.Row, error) {
+	selected := make([]decisionmodels.Row, 0, len(rows))
+	for _, row := range rows {
+		if row.Partition != partition || !row.LabelPresent {
+			continue
+		}
+		label, err := domain.NumericLabel(datasetSpec.Label, row.Label)
+		if err != nil {
+			return nil, err
+		}
+		selected = append(selected, decisionmodels.Row{Features: row.Features, Label: label})
+	}
+	return selected, nil
+}
+
+// fitRuntime runs the trainer a runtime names over the training partition. The
+// boosted runtime also reads the validation partition, to decide where to stop; the
+// test partition is read by neither, and is what the evaluation that follows scores.
+func fitRuntime(
+	runtime domain.TrainingRuntime,
+	datasetSpec *domain.DatasetSpec,
+	rows []domain.DatasetRow,
+	trainingRows []decisionmodels.Row,
+	parameters domain.TrainingParameters,
+) (decisionmodels.Spec, decisionmodels.TrainReport, error) {
+	switch runtime {
+	case domain.RuntimeLogisticV1:
+		return decisionmodels.FitLogistic(trainingRows, decisionmodels.TrainOptions{
+			Features: datasetSpec.Features, Iterations: parameters.Iterations,
+			LearningRate: parameters.LearningRate, L2: parameters.L2, Folds: parameters.Folds,
+		})
+	case domain.RuntimeGBMV1:
+		validationRows, err := labelledRows(datasetSpec, rows, "validation")
+		if err != nil {
+			return decisionmodels.Spec{}, decisionmodels.TrainReport{}, err
+		}
+		return decisionmodels.FitGBM(trainingRows, validationRows, decisionmodels.GBMOptions{
+			Features: datasetSpec.Features, Trees: parameters.Trees, Depth: parameters.Depth,
+			LearningRate: parameters.LearningRate, MinLeaf: parameters.MinLeaf, L2: parameters.L2,
+			Bins: parameters.Bins, Folds: parameters.Folds, Patience: parameters.Patience,
+		})
+	default:
+		return decisionmodels.Spec{}, decisionmodels.TrainReport{}, fmt.Errorf(
+			"modeling: unsupported training runtime %q", runtime)
+	}
 }
 
 func verifyArtifactBlob(blob artifactBlob) error {
@@ -1044,16 +1082,17 @@ func (s *Service) resolveLabel(
 	return found, found != nil, schemaVersion, nil
 }
 
-// scoreHoldoutRows labels and scores the non-train rows of a snapshot with
-// the given model spec.
+// scoreHoldoutRows labels and scores, with the given model spec, the rows of a
+// snapshot that the runtime's fit did not read.
 func scoreHoldoutRows(
+	runtime domain.TrainingRuntime,
 	datasetSpec *domain.DatasetSpec,
 	spec decisionmodels.Spec,
 	rows []domain.DatasetRow,
 ) ([]domain.ScoredRow, error) {
 	scored := make([]domain.ScoredRow, 0, len(rows))
 	for _, row := range rows {
-		if row.Partition == "train" || !row.LabelPresent {
+		if runtime.ReadsPartition(row.Partition) || !row.LabelPresent {
 			continue
 		}
 		label, err := domain.NumericLabel(datasetSpec.Label, row.Label)
@@ -1077,6 +1116,11 @@ func scoreHoldoutRows(
 			Partition: row.Partition, Segments: row.Segments,
 			ObservationAt: row.ObservationAt,
 		})
+	}
+	if len(scored) == 0 {
+		return nil, fmt.Errorf(
+			"modeling: runtime %s leaves no labelled rows to evaluate: its fit reads every partition this snapshot has labels in",
+			runtime)
 	}
 	return scored, nil
 }
