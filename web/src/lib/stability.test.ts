@@ -7,7 +7,7 @@ import {
   boundLabel,
   peakShare,
   stabilityBand,
-  stabilityLabel
+  stabilityReading
 } from './stability';
 
 describe('reading a stability index', () => {
@@ -17,8 +17,31 @@ describe('reading a stability index', () => {
     expect(stabilityBand(0.1)).toBe('moderate');
     expect(stabilityBand(0.2499)).toBe('moderate');
     expect(stabilityBand(0.25)).toBe('significant');
-    expect(stabilityLabel(1.3)).toBe('significant drift');
-    expect(stabilityLabel(0.15)).toBe('moderate shift');
+  });
+});
+
+describe('reading an index against the samples behind it', () => {
+  it('does not call a large index from a handful of observations a shift', () => {
+    expect(stabilityReading(2.738, undefined)).toEqual({
+      tone: 'unjudged',
+      label: 'too few observations to judge'
+    });
+  });
+
+  it('says when an index is what sampling alone produces', () => {
+    expect(stabilityReading(0.49, 0.97)).toEqual({
+      tone: 'unjudged',
+      label: 'within sampling noise (0.970)'
+    });
+  });
+
+  it('bands an index that clears the noise', () => {
+    expect(stabilityReading(1.3, 0.023)).toEqual({
+      tone: 'significant',
+      label: 'significant drift'
+    });
+    expect(stabilityReading(0.15, 0.023)).toEqual({ tone: 'moderate', label: 'moderate shift' });
+    expect(stabilityReading(0.05, 0.023)).toEqual({ tone: 'stable', label: 'stable' });
   });
 });
 

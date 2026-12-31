@@ -14,14 +14,34 @@ export function stabilityBand(psi: number): StabilityBand {
   return 'significant';
 }
 
-const BAND_LABEL: Record<StabilityBand, string> = {
-  stable: 'stable',
-  moderate: 'moderate shift',
-  significant: 'significant drift'
-};
+function bandLabel(band: StabilityBand): string {
+  switch (band) {
+    case 'stable':
+      return 'stable';
+    case 'moderate':
+      return 'moderate shift';
+    case 'significant':
+      return 'significant drift';
+  }
+}
 
-export function stabilityLabel(psi: number): string {
-  return BAND_LABEL[stabilityBand(psi)];
+/**
+ * What an index says once the size of the samples behind it is taken into account.
+ * `noise` is the index sampling alone reaches one time in twenty for those samples;
+ * it is absent when they are too small to judge at all.
+ */
+export interface Reading {
+  /** How to colour it: a band, or neutral when the index is not evidence. */
+  tone: StabilityBand | 'unjudged';
+  label: string;
+}
+
+export function stabilityReading(psi: number, noise: number | undefined): Reading {
+  if (noise === undefined) return { tone: 'unjudged', label: 'too few observations to judge' };
+  if (psi <= noise)
+    return { tone: 'unjudged', label: `within sampling noise (${noise.toFixed(3)})` };
+  const band = stabilityBand(psi);
+  return { tone: band, label: bandLabel(band) };
 }
 
 /**

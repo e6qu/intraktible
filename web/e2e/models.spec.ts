@@ -372,24 +372,35 @@ test('an operator sees which input of a model has shifted since the baseline', a
   const utilization = inputs.getByRole('row', { name: /utilization/ });
   const tenure = inputs.getByRole('row', { name: /tenure_years/ });
   await expect(utilization).toContainText('significant drift');
-  await expect(tenure).toContainText('stable');
+  // Tenure has not moved at all, and the page says an index that small is what
+  // sampling alone produces instead of ranking it.
+  await expect(tenure).toContainText('within sampling noise');
   // The input that moved furthest is listed first.
   await expect(inputs.locator('tbody tr').first()).toContainText('utilization');
-  // Every later applicant is in the top group, which held a tenth of the baseline.
+  // Twenty applicants make four groups of five. Every later applicant is in the top
+  // one, which now holds those twenty and its own five of the forty.
+  await expect(utilization.locator('.group')).toHaveCount(4);
   await expect(utilization.locator('.group').last()).toHaveAttribute(
     'title',
-    /^above 0\.\d+: baseline 10\.0%, now 55\.0%$/
+    /^above 0\.\d+: baseline 25\.0%, now 62\.5%$/
   );
 
   // The page shows what the API reports.
   const report = await request.get(`/v1/models/${name}/drift`, { headers });
   const body = (await report.json()) as {
     has_input_baseline: boolean;
-    features: { feature: string; psi: number; drifting: boolean; count: number }[];
+    features: {
+      feature: string;
+      psi: number;
+      psi_noise: number;
+      drifting: boolean;
+      count: number;
+    }[];
   };
   expect(body.has_input_baseline).toBe(true);
   expect(body.features.map((feature) => feature.feature)).toEqual(['utilization', 'tenure_years']);
   expect(body.features[0].psi).toBeGreaterThan(0.25);
+  expect(body.features[0].psi).toBeGreaterThan(body.features[0].psi_noise);
   expect(body.features[0].drifting).toBe(true);
   expect(body.features[1].psi).toBe(0);
   expect(body.features[1].drifting).toBe(false);

@@ -109,8 +109,14 @@ func TestABaselineIsCutIntoGroupsOfAboutEqualShare(t *testing.T) {
 // A value far outside anything the baseline saw still lands in a group: the end
 // groups have no outer limit.
 func TestAValueOutsideTheBaselineRangeIsStillCounted(t *testing.T) {
-	baseline := distributionOf(600, 650, 700, 750, 800)
-	current := distributionOf(100, 100, 5000, 5000)
+	var seen, now []float64
+	for i := 0; i < 50; i++ {
+		seen = append(seen, 600+float64(i)*4) // 600 to 796
+	}
+	for i := 0; i < 20; i++ {
+		now = append(now, 100, 5000)
+	}
+	baseline, current := distributionOf(seen...), distributionOf(now...)
 	drift := inputDrift(
 		map[string]InputDistribution{"fico": baseline},
 		map[string]InputDistribution{"fico": current},
@@ -127,6 +133,40 @@ func TestAValueOutsideTheBaselineRangeIsStillCounted(t *testing.T) {
 	}
 	if !drift.Drifting {
 		t.Fatalf("a population at the two extremes has shifted: psi=%v", *drift.PSI)
+	}
+}
+
+// A handful of observations leaves groups empty by chance, and the index that
+// produces is large. It is reported, with nothing to judge it against, and the input
+// is not called drifting.
+func TestAHandfulOfObservationsIsNotCalledAShift(t *testing.T) {
+	var seen []float64
+	for i := 0; i < 52; i++ {
+		seen = append(seen, 600+float64(i)*4)
+	}
+	baseline := distributionOf(seen...)
+	few := inputDrift(
+		map[string]InputDistribution{"fico": baseline},
+		map[string]InputDistribution{"fico": distributionOf(612, 640, 655, 700, 704, 731, 760, 772, 790)},
+	)[0]
+	if few.PSI == nil || few.PSINoise != nil || few.Drifting {
+		t.Fatalf("nine observations: psi=%v noise=%v drifting=%v", few.PSI, few.PSINoise, few.Drifting)
+	}
+	// Enough to judge, and drawn from the same range: the index is under the level
+	// chance alone reaches, whatever its size.
+	var again []float64
+	for i := 0; i < 26; i++ {
+		again = append(again, 602+float64(i)*8)
+	}
+	same := inputDrift(
+		map[string]InputDistribution{"fico": baseline},
+		map[string]InputDistribution{"fico": distributionOf(again...)},
+	)[0]
+	if same.PSINoise == nil || *same.PSI > *same.PSINoise || same.Drifting {
+		t.Fatalf("the same population again: psi=%v noise=%v drifting=%v", *same.PSI, same.PSINoise, same.Drifting)
+	}
+	if len(same.Bins) != 5 {
+		t.Fatalf("26 observations are cut into %d groups, want 5 of about five each", len(same.Bins))
 	}
 }
 
@@ -312,6 +352,11 @@ func TestAnInputThatShiftsShowsInItsStabilityIndexAndOneThatDoesNotStaysLow(t *t
 	}
 	if earned.PSI == nil || *earned.PSI >= 0.1 || earned.Drifting {
 		t.Fatalf("income did not shift, psi = %v", *earned.PSI)
+	}
+	// 1,500 against 1,500 leaves little to chance: the shift is far past the noise
+	// level and the unshifted input is inside it.
+	if utilization.PSINoise == nil || *utilization.PSINoise > 0.05 || *earned.PSI > *earned.PSINoise {
+		t.Fatalf("noise level %v; income psi %v", utilization.PSINoise, *earned.PSI)
 	}
 	if utilization.Count != 1500 || utilization.BaselineCount != 1500 {
 		t.Fatalf("counts: window %d, baseline %d", utilization.Count, utilization.BaselineCount)

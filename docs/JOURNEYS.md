@@ -397,25 +397,40 @@ Spans: **Models** (`/models`), referenced from a flow's **predict** node.
    refused outside sandbox. A version approved before lineage was required keeps
    serving until it is redefined.
 4. Expand the model's **Drift** readout on the Models page and **capture a baseline**.
-   Outcome: the current score distribution is recorded as the reference for drift.
+   Outcome: the current score distribution, and the distribution of each input a
+   logistic or boosted model was scored on, are recorded as the reference for drift.
 5. Set a drift monitor: alert when **PSI** (Population Stability Index) exceeds a
    threshold. Outcome: the model's drift status shows the current PSI versus the
    baseline and whether the monitor is firing; the drift state surfaces on the model
-   list and in the model-risk inventory.
-6. Record the realized business fact on the completed decision or its experiment:
+   list and in the model-risk inventory. An index is read against what sampling alone
+   would show for the number of predictions behind it: under that it reads *within
+   sampling noise*, with too few predictions *too few observations to judge*, and
+   neither fires an alert.
+6. Read **Input stability** under the score distribution: one row per input, the one
+   that has moved furthest first, with its PSI, the share of applicants in each
+   baseline group then and now, and the means. Choose a window to see a recent shift
+   that all-time figures dilute. Outcome: which input changed, and by how much, before
+   the predictions show it.
+7. Record the realized business fact on the completed decision or its experiment:
    choose an outcome key, binary or continuous value, event time, source-system
    record, and label version. A later correction supersedes the prior value without
    erasing its history. The backend derives the flow/version/environment, experiment
    arm, and Predict-node/model lineage from immutable execution evidence; callers do
    not author those facts.
-7. On Models, select that outcome key as **Performance evidence** (and the Predict node
+8. On Models, select that outcome key as **Performance evidence** (and the Predict node
    only when the flow invokes the same model more than once). Outcome: current,
    corrected binary outcomes produce calibration, accuracy, Brier score, and realized
    AUC for the exact model-version and experiment cohort. The model-specific actuals
    endpoint remains compatibility-only.
-8. When model logic is redefined, recapture its drift baseline and collect new
-   current-version outcomes. Outcome: prediction, baseline, and performance evidence
-   restart as one homogeneous version cohort instead of blending unlike models.
+9. When model logic is redefined, recapture its drift baseline and collect new
+   current-version outcomes. Outcome: prediction, input, baseline, and performance
+   evidence restart as one homogeneous version cohort instead of blending unlike models.
+10. Open a decision the model scored. Under its **Predict** step the trace shows what
+    the model gave a reference applicant, what it gave this one, the score in points
+    where the model has a scale, and a bar for each input: right if it raised the
+    probability, left if it lowered it. Outcome: the reason for a score, as it was
+    recorded when the decision was made. A model that cannot attribute its score (an
+    expression, an external endpoint, a tree written by hand) shows none.
 
 ### Watch a flow with monitors and get alerted
 
@@ -598,11 +613,18 @@ sections of the **Models** entry.
    censored, verifies the content hash after writing the encrypted blob, and
    publishes the immutable manifest. Admin-only **JSON/CSV export** is hash-verified.
 4. The modeler queues a **deterministic training** job pinned to snapshot/code/
-   runtime/parameters/seed. The worker writes and re-reads a content-addressed
-   artifact, signs it Ed25519, and registers full production lineage. An
-   **independent evaluation** records AUC/log-loss/Brier, calibration, threshold
+   runtime/parameters/seed, choosing the **method**: logistic regression or
+   gradient-boosted trees, each with its own controls. **Calibrate on the validation
+   partition** fits the model's probabilities to observed rates, and **Report a score
+   in points** sets base points, base odds, and the points that double the odds. The
+   worker writes and re-reads a content-addressed artifact, signs it Ed25519, and
+   registers full production lineage; the artifact card shows what the fit reported.
+   An **independent evaluation** records AUC/log-loss/Brier, calibration and its
+   error (beside the error without the calibration, when there is one), threshold
    cost, Wilson intervals, segment/intersection fairness, temporal slices, and
-   leakage findings.
+   leakage findings. It scores only rows the fit did not read: a boosted or a
+   calibrated fit reads the validation partition, so it is evaluated on the test
+   partition alone and fails if there is none.
 5. A validator clears the artifact supply-chain gate (`validated` → `production`),
    records independent validation attesting leakage/calibration/fairness/threshold
    review against the signed hashes, and approves the model. Retirement is blocked

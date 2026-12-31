@@ -5,7 +5,7 @@
      its band, and the means as description. -->
 <script lang="ts">
   import type { ModelDrift } from '#lib/api';
-  import { binSummary, peakShare, stabilityBand, stabilityLabel } from '#lib/stability';
+  import { binSummary, peakShare, stabilityReading } from '#lib/stability';
 
   let { drift }: { drift: ModelDrift } = $props();
 
@@ -39,7 +39,7 @@
       <thead>
         <tr>
           <th scope="col">Input</th>
-          <th scope="col">Share of applicants, by baseline tenth</th>
+          <th scope="col">Share of applicants, by baseline group</th>
           <th scope="col">PSI</th>
           <th scope="col">Mean, baseline → now</th>
         </tr>
@@ -67,8 +67,9 @@
             </td>
             <td class="index">
               {#if input.psi !== undefined}
+                {const reading = $derived(stabilityReading(input.psi, input.psi_noise))}
                 <span class="value">{input.psi.toFixed(3)}</span>
-                <span class="band {stabilityBand(input.psi)}">{stabilityLabel(input.psi)}</span>
+                <span class="band {reading.tone}">{reading.label}</span>
               {:else}
                 <span class="muted">no observations in this window</span>
               {/if}
@@ -174,6 +175,10 @@
     font-size: 0.78rem;
     background: color-mix(in srgb, var(--ok) 16%, transparent);
     color: var(--ok);
+  }
+  .band.unjudged {
+    background: var(--surface-2);
+    color: var(--fg-muted);
   }
   .band.moderate {
     background: color-mix(in srgb, var(--warn) 18%, transparent);

@@ -15,8 +15,8 @@ Each entry carries the evidence needed to act on it cold; the one-line register 
 The corrective program (PLAN §8b.9a, E9–E12) is complete: PRs #193, #194, #195, and #197.
 
 **In flight:** tranche E13, credit modeling depth, on branch `e13-credit-modeling-depth` (cut from
-`6c40498`). Spec and exit evidence: PLAN §8b.9b. The owner left the choice of next work to the
-builder; the reasoning is recorded there.
+`6c40498`): built, not yet merged. Spec and exit evidence: PLAN §8b.9b. The owner left the choice
+of next work to the builder; the reasoning is recorded there.
 
 ### Carried over
 
@@ -29,25 +29,22 @@ builder; the reasoning is recorded there.
 
 ### E13 — credit modeling depth
 
-Parts, in order. Each is delivered through domain, job, HTTP, OpenAPI, SDKs, CLI, UI, and docs.
+All three parts are built (PLAN §8b.9b lists the evidence and what the build added to the
+design). What is left:
 
-1. **Gradient-boosted training — built.** `models.FitGBM`
-   (`decision-engine/models/gbm_train.go`): histogram splits over quantile bins, Newton leaf
-   values, shrinkage, early stopping on validation rows, nothing sampled. Runtime
-   `intraktible-gbm/v1` (`modeling/domain/artifact.go`); a request carries only its runtime's
-   parameters. The job's evaluation scores only partitions the fit did not read
-   (`TrainingRuntime.ReadsPartition`), so a boosted fit needs a test partition and says so.
-   Cross-validation now records the folds it scored and fails if none can be. The modeling page
-   offers the method with its own controls and shows each artifact's training report. Evidence:
-   `gbm_train_test.go`, `modeling/service/worker_gbm_test.go`, `modeling/domain/artifact_test.go`,
-   `web/src/lib/training.test.ts`, `web/e2e/modeling.spec.ts`. Still to do for this part: a
-   boosted challenger in the demo seed (after parts 2 and 3, so the seed is regenerated once) and
-   the docs (GAPS 3, COMPETITIVE, JOURNEYS, decision-engine README).
-2. **Calibration and score scaling — not started.** `models.Spec` has no calibration or scaling;
-   `Prediction` carries `score` and `probability` only.
-3. **Input population stability — not started.** `decision-engine/models/drift.go` keeps a
-   Welford mean and variance per input (`FeatureStat`) and reports a z-shift
-   (`ModelStats.FeatureDrift`); the prediction PSI beside it is the pattern to follow.
+1. **Land it.** Open the PR from `e13-credit-modeling-depth`, watch CI, and ask the owner before
+   merging (squash, one line). After the merge: add its line to `WHAT_WE_DID.md`, put the PR
+   number and commit on the E13 paragraphs of `PLAN.md` and `BUGS.md`, and mark §8b.9b delivered.
+2. **Follow-ups the tranche left open**, none started, none scheduled:
+   - the sandbox quick fit (`POST /v1/models/train`, `decision-engine/models/train.go`) is
+     logistic-only; the governed job is the one that fits trees, calibrates, and scales;
+   - no alert is sent on an input's stability index, only on the prediction index
+     (`decision-engine/models/scheduler.go`);
+   - `platform/projection` resumes a durable store from its checkpoint and never rebuilds for a
+     changed projector, so a model baseline captured by an earlier build has no input
+     distributions until it is captured again. The drift report says so
+     (`has_input_baseline: false`). A projector version that forces a rebuild would remove the
+     class of problem; it is a platform change, not a modeling one.
 
 ---
 

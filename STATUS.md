@@ -22,7 +22,9 @@ gradient-boosted trees (they are already served), calibrating a probability
 and scaling it to points, and measuring input drift as a population stability
 index. No new dependency.
 
-**State:** branch `e13-credit-modeling-depth`, cut from `6c40498`. No PR yet.
+**State:** branch `e13-credit-modeling-depth`, cut from `6c40498`. All three
+parts are built and their exit evidence is met by test (PLAN §8b.9b); the PR is
+the next step, and merging it is the owner's call.
 
 ## Standing rules (user-issued, non-negotiable)
 
@@ -90,5 +92,11 @@ since contradicts those rounds.
 - A key is minted only for a member. Tests and scripts that need a second
   actor grant the membership first (`web/e2e/actor.ts`, the seeder's
   `keyActions`); the dev key is the deployment's operator and needs none.
+- `web/static/demo-seed.json` is generated and ignored by git: `make demo-seed`
+  writes it, and the demo Playwright server regenerates it. A projection store
+  that resumes from a checkpoint does not rebuild for a changed projector; a
+  rebuild is `intraktible replay` into a fresh store.
+- A stability index (PSI) is only evidence past `psi_noise`; tests of drift or
+  alerts need about five observations a group on each side.
 - Local Docker for macOS distorts fsync-bound measurements; throughput numbers
   in `docs/PERFORMANCE.md` are from Linux.

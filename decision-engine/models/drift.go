@@ -13,6 +13,7 @@ import (
 	"github.com/e6qu/intraktible/decision-engine/events"
 	"github.com/e6qu/intraktible/platform/eventlog"
 	"github.com/e6qu/intraktible/platform/identity"
+	"github.com/e6qu/intraktible/platform/stats"
 	"github.com/e6qu/intraktible/platform/store"
 )
 
@@ -58,6 +59,27 @@ func (h Histogram) total() int {
 // the log. Rule of thumb: <0.1 stable, 0.1–0.25 moderate shift, >0.25 significant.
 func PSI(base, cur Histogram) (float64, bool) {
 	return stabilityIndex(base[:], cur[:])
+}
+
+// psiNoise is the PSI that sampling alone reaches one time in twenty for these two
+// histograms: the deciles either of them uses are the groups. ok is false when
+// either holds too few predictions to judge.
+func psiNoise(base, cur Histogram) (float64, bool) {
+	used := 0
+	for i := range base {
+		if base[i] > 0 || cur[i] > 0 {
+			used++
+		}
+	}
+	return stats.StabilityNoise(used, base.total(), cur.total())
+}
+
+// shifted reports whether a PSI is past the threshold and past what sampling alone
+// would show. A window of a few predictions leaves deciles empty by chance, and the
+// index that produces is large and means nothing.
+func shifted(psi, threshold float64, base, cur Histogram) bool {
+	noise, judged := psiNoise(base, cur)
+	return judged && threshold > 0 && psi > threshold && psi > noise
 }
 
 // maxDailyDays caps how many per-day histograms are retained for windowing.
@@ -123,20 +145,21 @@ type ActualBucket struct {
 }
 
 // Firing reports whether the model's PSI over the given window exceeds its
-// configured threshold. windowDays > 0 measures the most recent day-buckets; 0
-// uses the cumulative histogram. ok is false when drift is undefined (no
-// baseline, no threshold, or an empty side) — the scheduler treats that as not
-// firing. It shares the windowing + PSI math with Drift so the read endpoint and
-// the scheduler never diverge.
+// configured threshold and what sampling alone would show. windowDays > 0 measures
+// the most recent day-buckets; 0 uses the cumulative histogram. ok is false when
+// drift is undefined (no baseline, no threshold, or an empty side) — the scheduler
+// treats that as not firing. It shares the windowing + PSI math with Drift so the
+// read endpoint and the scheduler never diverge.
 func (st ModelStats) Firing(windowDays int) (psi float64, firing, ok bool) {
 	if !st.HasBaseline || st.Threshold <= 0 {
 		return 0, false, false
 	}
-	psi, ok = PSI(st.BaselineHist, st.histFor(windowDays))
+	hist := st.histFor(windowDays)
+	psi, ok = PSI(st.BaselineHist, hist)
 	if !ok {
 		return 0, false, false
 	}
-	return psi, psi > st.Threshold, true
+	return psi, shifted(psi, st.Threshold, st.BaselineHist, hist), true
 }
 
 // histFor returns the histogram to measure drift over: a recent window (latest
@@ -157,9 +180,13 @@ type DriftReport struct {
 	WindowDays   int       `json:"window_days"` // 0 = all-time (cumulative)
 	HasBaseline  bool      `json:"has_baseline"`
 	PSI          *float64  `json:"psi,omitempty"`
-	Threshold    float64   `json:"threshold,omitempty"`
-	Firing       bool      `json:"firing"`   // PSI exceeds the (set) threshold, computed live
-	Alerting     bool      `json:"alerting"` // the drift scheduler has pushed an alert (firing edge crossed)
+	// PSINoise is the PSI sampling alone reaches one time in twenty for the two
+	// counts; absent when either holds too few predictions to judge.
+	PSINoise  *float64 `json:"psi_noise,omitempty"`
+	Threshold float64  `json:"threshold,omitempty"`
+	// Firing: PSI exceeds the (set) threshold and PSINoise, computed live.
+	Firing   bool `json:"firing"`
+	Alerting bool `json:"alerting"` // the drift scheduler has pushed an alert (firing edge crossed)
 	// InputsRecorded says this version of the model has recorded what it was scored
 	// on. A logistic or boosted model does from its first prediction; an expression
 	// or an external model names no inputs, and never does.
@@ -477,7 +504,10 @@ func Drift(ctx context.Context, s store.Store, id identity.Identity, model strin
 		// threshold is set); firing additionally requires the threshold to be crossed.
 		if psi, ok := PSI(st.BaselineHist, hist); ok {
 			rep.PSI = &psi
-			rep.Firing = st.Threshold > 0 && psi > st.Threshold
+			if noise, judged := psiNoise(st.BaselineHist, hist); judged {
+				rep.PSINoise = &noise
+			}
+			rep.Firing = shifted(psi, st.Threshold, st.BaselineHist, hist)
 		}
 	}
 	all, recorded, err := readInputs(ctx, s, id.Org, id.Workspace, model, inputsAll)

@@ -85,6 +85,36 @@ func TestDistributionDrift(t *testing.T) {
 	}
 }
 
+// A baseline of six decisions and four since: one disposition unseen by chance puts
+// the index far past any threshold. That is not a shift, and the rule says why it
+// did not fire.
+func TestAStabilityRuleDoesNotFireOnAHandfulOfDecisions(t *testing.T) {
+	rule := Rule{Metric: MetricDistributionDriftPSI, Op: OpGreaterThan, Threshold: 0.25}
+	few := Evaluate(Snapshot{
+		Metrics:  analytics.FlowMetrics{ByDisposition: map[string]int{"approve": 4}},
+		Baseline: &Baseline{Approve: 0.5, Decline: 0.17, Refer: 0.33, Total: 6},
+	}, rule)
+	if !few.Computable || few.Actual <= rule.Threshold || few.Firing || !few.WithinNoise {
+		t.Fatalf("ten decisions in all: %+v", few)
+	}
+	// The same mix over a hundred times the decisions is a shift.
+	many := Evaluate(Snapshot{
+		Metrics:  analytics.FlowMetrics{ByDisposition: map[string]int{"approve": 400}},
+		Baseline: &Baseline{Approve: 0.5, Decline: 0.17, Refer: 0.33, Total: 600},
+	}, rule)
+	if !many.Firing || many.WithinNoise {
+		t.Fatalf("a thousand decisions in all: %+v", many)
+	}
+	// An index under its threshold is simply not firing; noise has nothing to add.
+	steady := Evaluate(Snapshot{
+		Metrics:  analytics.FlowMetrics{ByDisposition: map[string]int{"approve": 2, "decline": 1, "refer": 1}},
+		Baseline: &Baseline{Approve: 0.5, Decline: 0.17, Refer: 0.33, Total: 6},
+	}, rule)
+	if steady.Firing || steady.WithinNoise {
+		t.Fatalf("an index under its threshold: %+v", steady)
+	}
+}
+
 func TestDistributionDriftPSIandKL(t *testing.T) {
 	base := &Baseline{Approve: 0.7, Decline: 0.1, Refer: 0.2, Total: 100}
 	snap := Snapshot{

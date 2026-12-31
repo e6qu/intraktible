@@ -4,7 +4,7 @@
      Everything goes through the documented /v1/models API. -->
 <script lang="ts">
   import InputStability from './InputStability.svelte';
-  import { stabilityBand, stabilityLabel } from '#lib/stability';
+  import { stabilityReading } from '#lib/stability';
   import ModelSections from '#lib/ModelSections.svelte';
   import { onMount, tick } from 'svelte';
   import { page } from '$app/state';
@@ -284,9 +284,20 @@
     if (d.count === 0) return { tone: 'neutral', label: 'no data' };
     if (!d.has_baseline || d.psi == null) return { tone: 'neutral', label: 'no baseline' };
     if (d.firing) return { tone: 'danger', label: 'drifting' };
-    if (d.psi >= 0.25) return { tone: 'danger', label: 'significant' };
-    if (d.psi >= 0.1) return { tone: 'warn', label: 'moderate' };
-    return { tone: 'ok', label: 'stable' };
+    // An index is evidence only once it clears what sampling alone produces.
+    switch (stabilityReading(d.psi, d.psi_noise).tone) {
+      case 'unjudged':
+        return {
+          tone: 'neutral',
+          label: d.psi_noise === undefined ? 'too few to judge' : 'within noise'
+        };
+      case 'significant':
+        return { tone: 'danger', label: 'significant' };
+      case 'moderate':
+        return { tone: 'warn', label: 'moderate' };
+      case 'stable':
+        return { tone: 'ok', label: 'stable' };
+    }
   }
   // Fetch every model's all-time drift status concurrently. A single failure does
   // not blank the registry, but it must land as an explicit unavailable badge.
@@ -1146,8 +1157,9 @@
                         </select>
                       </label>
                       {#if drift.psi != null}
-                        <span class="psi {stabilityBand(drift.psi)}">
-                          PSI {drift.psi.toFixed(3)} · {stabilityLabel(drift.psi)}
+                        <span class="psi {stabilityReading(drift.psi, drift.psi_noise).tone}">
+                          PSI {drift.psi.toFixed(3)} · {stabilityReading(drift.psi, drift.psi_noise)
+                            .label}
                         </span>
                         {#if drift.firing}<span class="psi significant" data-testid="drift-firing">
                             ⚠ firing (&gt; {drift.threshold})
@@ -1440,6 +1452,10 @@
     font-size: 0.78rem;
     background: color-mix(in srgb, var(--ok, #16a34a) 16%, transparent);
     color: var(--ok, #16a34a);
+  }
+  .psi.unjudged {
+    background: var(--surface-2);
+    color: var(--fg-muted);
   }
   .psi.moderate {
     background: color-mix(in srgb, #d97706 18%, transparent);

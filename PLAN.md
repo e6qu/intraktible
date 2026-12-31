@@ -659,6 +659,42 @@ on held-out rows is lower than the uncalibrated one's, and doubling the odds mov
 exactly the configured amount; an input whose live distribution shifts shows a population
 stability index above 0.25 while an unshifted one stays below 0.1.
 
+*Built, and met by test:* `modeling/service/worker_gbm_test.go` (one hash twice; the boosted fit
+scores an AUC of 0.97 or more on the test partition where the logistic fit stays at 0.7 or less;
+a calibrated fit halves its held-out calibration error), `decision-engine/models/explain_test.go`
+(doubling the odds adds exactly the configured points; contributions and baseline sum to the
+log-odds of the probability), and `decision-engine/models/inputs_test.go` (the shifted input
+reads 1.30, the unshifted one 0.012). The tranche is delivered when its PR merges.
+
+What the build added to the design:
+
+- **A fit is evaluated only on rows it did not read.** A boosted fit and a calibration both read
+  the validation partition, so their evaluation scores the test partition alone and the job fails
+  if there is none. Which partitions were read belongs to the request, not the runtime.
+- **Every prediction that can be attributed records why.** A logistic model is explained against
+  a reference (the training means), a boosted one along its decision path; contributions and
+  baseline sum to the log-odds of the probability the decision was made on. The decision page
+  shows them. The logistic runtime's contract had named this explanation before anything computed
+  it.
+- **An index is read against sampling noise.** With a handful of observations a group is empty by
+  chance and the index is large: the demo's nine predictions in a week read 2.7. Each index now
+  comes with the level sampling alone reaches one time in twenty for the counts behind it
+  (`platform/stats.StabilityNoise`, checked against simulation), inputs are cut into fewer groups
+  when there are few observations, and nothing under that level is called drift or fires an
+  alert. This applies to a model's prediction index and its alerts and to a flow's
+  `distribution_drift_psi` rule, which had the same flaw.
+- **Input distributions are stored apart from the stats document** the scheduler reads for every
+  model, on a fixed logarithmic grid so that days add up and a replay lands every value where it
+  landed before. The grid's resolution, about 4% of a value's size, is the stated limit.
+- **Artifacts published before this change still verify.** Verification serializes the stored
+  content again, so every field added to it is omitted when empty, and a test holds an artifact
+  serialized by the previous release.
+
+Not done here: the sandbox quick fit (`POST /v1/models/train`) stays logistic-only; no alert is
+sent on an input's index; a projection store that resumes from a checkpoint keeps the documents
+the previous build wrote, so a baseline captured before this change carries no input
+distributions until it is captured again (the report says so) or the projections are rebuilt.
+
 ### 8b.10 Parallel organisational release track
 
 No code PR can manufacture customer trust or regulatory evidence. A production offering also requires
@@ -686,8 +722,9 @@ deployment-owned observers remain the source for priced resources.
   served in pure Go, and an external model is called over HTTP).
 - **Not code:** certifications, penetration tests, data-provider relationships, model-validation
   staffing (§8b.10).
-- **Possible, unscheduled:** GBM training (serving exists); a MySQL connector; message- or
-  signal-driven resume; email and SMS delivery.
+- **Possible, unscheduled:** neural-network training and hyperparameter search; fitting the
+  Scorecard node's bands from data; alerts on an input's stability index; a MySQL connector;
+  message- or signal-driven resume; email and SMS delivery.
 
 ## 10. Open questions
 

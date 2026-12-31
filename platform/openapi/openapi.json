@@ -472,7 +472,7 @@
           "models"
         ],
         "summary": "Prediction-drift report for a model",
-        "description": "Returns the model's distribution of predicted probabilities (deciles) and, once a baseline is captured, the PSI vs that baseline (<0.1 stable, 0.1\u20130.25 moderate, >0.25 significant), plus each input's stability against the baseline over the same window (features[], the input that has moved furthest first). An input's psi is the population stability index over bins[]: groups of the input's values that each held about a tenth of the baseline, the first and last without an outer limit, each with the share of the baseline and of the window that fell in it. drifting is a psi above 0.25. mean, std, mean_shift and var_ratio describe the two distributions and do not decide drifting. Inputs are counted on a logarithmic grid, so values closer together than about 4% of their size are not told apart. inputs_recorded says this version of the model has recorded what it was scored on: a logistic or boosted model does from its first prediction, an expression or external model never does. has_input_baseline is false when the baseline was captured before any inputs were recorded; capture it again to measure them. ?window=Nd measures only the most recent N day-buckets (a windowed view; absent = all-time). firing is set when the prediction PSI exceeds the configured monitor threshold.",
+        "description": "Returns the model's distribution of predicted probabilities (deciles) and, once a baseline is captured, the PSI vs that baseline (<0.1 stable, 0.1\u20130.25 moderate, >0.25 significant), plus each input's stability against the baseline over the same window (features[], the input that has moved furthest first). An input's psi is the population stability index over bins[]: groups of the input's values that each held about an equal share of the baseline (ten groups, or fewer when either side has too few observations to put about five in each), the first and last without an outer limit, each with the share of the baseline and of the window that fell in it. psi_noise is the index sampling alone reaches one time in twenty for those two counts and that many groups; it is absent when there are too few observations to judge. drifting is a psi above 0.25 and above psi_noise, so a large index from a handful of observations is not called a shift. The report's own psi_noise is the same for the prediction distribution. mean, std, mean_shift and var_ratio describe the two distributions and do not decide drifting. Inputs are counted on a logarithmic grid, so values closer together than about 4% of their size are not told apart. inputs_recorded says this version of the model has recorded what it was scored on: a logistic or boosted model does from its first prediction, an expression or external model never does. has_input_baseline is false when the baseline was captured before any inputs were recorded; capture it again to measure them. ?window=Nd measures only the most recent N day-buckets (a windowed view; absent = all-time). firing is set when the prediction PSI exceeds the configured monitor threshold and psi_noise.",
         "parameters": [
           {
             "name": "name",
@@ -21324,7 +21324,7 @@
       },
       "MonitorRule": {
         "type": "object",
-        "description": "A threshold rule over a flow's live metrics.",
+        "description": "A threshold rule over a flow's live metrics. distribution_drift is the largest change in any disposition's share since the captured baseline; distribution_drift_psi and distribution_drift_kl are the population stability index and the Kullback-Leibler divergence over the same mix. A distribution_drift_psi rule fires only when the index is also past what sampling alone would show for the number of decisions in the baseline and since: under that, its status reads within_noise.",
         "required": [
           "metric",
           "op",
@@ -21341,17 +21341,17 @@
               "decline_rate",
               "avg_latency_ms",
               "volume",
-              "distribution_drift"
+              "distribution_drift",
+              "distribution_drift_psi",
+              "distribution_drift_kl"
             ]
           },
           "op": {
             "type": "string",
+            "description": "gt fires when the metric is above the threshold, lt when it is below.",
             "enum": [
-              ">",
-              ">=",
-              "<",
-              "<=",
-              "=="
+              "gt",
+              "lt"
             ]
           },
           "threshold": {

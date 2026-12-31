@@ -13,6 +13,9 @@ const (
 	modelEntityType = "model_applicant"
 	modelDataset    = "default-risk-development"
 	modelName       = "default-risk-candidate"
+	// challengerName is a boosted model trained beside the champion on the same
+	// snapshot. It is evaluated and not yet validated: a challenger in waiting.
+	challengerName = "default-risk-challenger"
 )
 
 type modelSeedRow struct {
@@ -315,6 +318,8 @@ func (s *seeder) runModelingJobs(anchor time.Time) {
 		}, nil,
 	)
 
+	s.trainChallenger(snapshot.SnapshotID)
+
 	var backfill struct {
 		JobID      string `json:"job_id"`
 		BackfillID string `json:"backfill_id"`
@@ -328,6 +333,36 @@ func (s *seeder) runModelingJobs(anchor time.Time) {
 	}, &backfill)
 	s.waitModelingJob(backfill.JobID)
 	s.setID("modeling:backfill", backfill.BackfillID)
+}
+
+// trainChallenger fits gradient-boosted trees on the champion's snapshot, scored in
+// points, and has them independently evaluated. The cohort is ten applicants, so a
+// leaf may hold one.
+func (s *seeder) trainChallenger(snapshotID string) {
+	var training struct {
+		JobID      string `json:"job_id"`
+		ArtifactID string `json:"artifact_id"`
+	}
+	s.call(actorPriya, http.MethodPost, "/v1/modeling/training-jobs", map[string]any{
+		"model_name": challengerName, "snapshot_id": snapshotID,
+		"runtime": "intraktible-gbm/v1", "code_revision": "demo-model-notebook@2026.07",
+		"parameters": map[string]any{
+			"trees": 20, "depth": 2, "min_leaf": 1, "learning_rate": 0.3,
+			"scaling": map[string]any{"base_points": 600, "base_odds": 30, "pdo": 20},
+		},
+		"seed": 20260731, "idempotency_key": "demo-challenger-training-2026",
+	}, &training)
+	s.waitModelingJob(training.JobID)
+	var evaluation struct {
+		JobID string `json:"job_id"`
+	}
+	s.call(actorPriya, http.MethodPost, "/v1/modeling/evaluation-jobs", map[string]any{
+		"artifact_id": training.ArtifactID, "snapshot_id": snapshotID,
+		"purpose":         "challenger_comparison",
+		"idempotency_key": "demo-challenger-evaluation-2026",
+		"options":         map[string]any{},
+	}, &evaluation)
+	s.waitModelingJob(evaluation.JobID)
 }
 
 func (s *seeder) waitModelingJob(jobID string) {

@@ -65,7 +65,9 @@ Flow model and versioning:
     `expression` score, or an `external` BYO model served over an egress-guarded HTTP endpoint).
     `POST /v1/models/train` **fits** a logistic model from a labelled dataset (deterministic gradient
     descent + k-fold cross-validation + feature importance) and defines it — a servable model from data,
-    not hand-authored coefficients. Both doors produce a model with **no lineage**: it serves the
+    not hand-authored coefficients. A governed training job also fits gradient-boosted trees
+    (`intraktible-gbm/v1`: histogram splits, Newton leaf values, early stopping on the validation
+    partition, nothing sampled), and can calibrate either kind and put it on a points scale. Both doors produce a model with **no lineage**: it serves the
     sandbox only, and requesting or granting its approval is refused. A model reaches other
     environments from a governed training job (`POST /v1/modeling/training-jobs`) or from a signed
     artifact in the `intraktible-model-spec` format, whose bytes the platform fetches, checks against
@@ -74,12 +76,21 @@ Flow model and versioning:
     **Predict** node references one by name; when graph traversal reaches it, the
     interpreter yields the exact current record to the shell, which evaluates
     (or, for `external`, calls) it and records the result before resuming under
-    `predict.<output>` ({score, probability}). The in-process kinds need no external runtime
-    (the §9 ONNX-at-scale non-goal stands);
+    `predict.<output>` ({score, probability}). A logistic or logit-link `gbm` spec may carry a
+    `calibration` ({slope, offset} on the log-odds) and a `scaling` ({base_points, base_odds, pdo}),
+    which adds `points`. Where the model can attribute its score, the prediction also records
+    `contributions` and a `baseline` in log-odds, summing to the log-odds of the probability: a
+    logistic model against its `reference`, a boosted model along its decision path (trained trees
+    carry the `cover` that needs; a tree written by hand without it is not explained). The
+    in-process kinds need no external runtime (the §9 ONNX-at-scale non-goal stands);
     `external` is the bring-your-own-serving escape hatch. **Drift:** `GET /v1/models/{name}/drift`
     reports the model's predicted-probability distribution (deciles) + the PSI vs a captured baseline
-    (`POST …/baseline`) — `<0.1` stable, `0.1–0.25` moderate, `>0.25` significant — **and per-input-feature
-    covariate drift** (standardized mean shift + variance ratio vs the baseline, a leading indicator).
+    (`POST …/baseline`) — `<0.1` stable, `0.1–0.25` moderate, `>0.25` significant — **and each
+    input's PSI** over groups of about equal baseline share, with each group's share then and now.
+    Inputs are counted on a fixed logarithmic grid (`decision-engine/models/inputs.go`), all-time,
+    per day, and as a snapshot taken with the baseline. Every index comes with `psi_noise`, what
+    sampling alone reaches one time in twenty for the counts behind it; an index under it, or from
+    too few observations to judge, is not drift and fires no alert.
     **Performance:** generalized `POST /v1/outcomes` records an idempotent,
     decision-linked binary or continuous business fact with event/source/label-version
     lineage; `POST /v1/outcomes/{id}/corrections` supersedes its current value without
@@ -247,7 +258,10 @@ Execution runtime, decide API, and decision history (the decision event stream, 
   informs bulk decisions" loop: decide a population once, pre-approve the winners, honor them instantly.
 - **Monitors (`decision-engine/monitor`):** thresholds over a flow's live metrics — `failure_rate`,
   `refer_rate`, `automation_rate`, `approve_rate`, `decline_rate`, `avg_latency_ms`, `volume`, and
-  **`distribution_drift`** — each a rule `{metric, op (gt|lt), threshold}` that **fires** when breached.
+  **`distribution_drift`** (and its `_psi` and `_kl` forms) — each a rule
+  `{metric, op (gt|lt), threshold}` that **fires** when breached. A `distribution_drift_psi` rule
+  fires only when the index is also past what sampling alone would show for the decisions in the
+  baseline and since; under that its status reads `within_noise`.
   The evaluator is a pure function of a snapshot (metrics + an optional baseline); status (`actual` /
   `computable` / `firing`) is computed at read time, never stored, so it stays correct as decisions
   accrue (a metric with no data reads "no data", not a false 0). **Distribution drift** measures the

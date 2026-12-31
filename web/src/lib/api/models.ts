@@ -282,8 +282,13 @@ export interface FeatureDrift {
   baseline_count: number;
   /** Population stability index over bins; absent when the window holds no observations. */
   psi?: number;
+  /**
+   * The index sampling alone reaches one time in twenty for these counts and groups;
+   * absent when either side has too few observations to judge.
+   */
+  psi_noise?: number;
   bins: FeatureBin[];
-  /** A psi above 0.25. */
+  /** A psi above 0.25 and above psi_noise. */
   drifting: boolean;
   // The moments describe the two distributions; they do not decide drifting.
   mean: number;
@@ -302,7 +307,10 @@ export interface ModelDrift {
   window_days: number;
   has_baseline: boolean;
   psi?: number;
+  /** As FeatureDrift.psi_noise, for the prediction distribution. */
+  psi_noise?: number;
   threshold?: number;
+  /** The psi is past the threshold and past psi_noise. */
   firing: boolean;
   alerting: boolean;
   /**

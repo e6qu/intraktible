@@ -55,7 +55,9 @@ export const HELP = new Map<string, PageHelp>([
           name: 'Train and validate a governed model',
           steps: [
             'Choose a published snapshot, model name, and exact code revision.',
-            'Queue deterministic training and wait for the signed artifact.',
+            'Pick the Method: logistic regression or gradient-boosted trees, each with its own controls.',
+            'Tick Calibrate on the validation partition to fit probabilities to observed rates, and Report a score in points to set base points, base odds, and the points that double the odds.',
+            'Queue deterministic training and wait for the signed artifact; open What the fit reported on its card.',
             'Verify the stored artifact bytes and signature.',
             'Queue an independent evaluation over an exact artifact and snapshot.',
             'Use Lineage or Champion / challenger to review evidence before model approval.'
@@ -484,6 +486,7 @@ export const HELP = new Map<string, PageHelp>([
             'Read the verdict card: the disposition, its reason, and a pre-approval tag when a stored grant was honoured.',
             'Check Reason codes for the adverse-action detail.',
             'Follow the Node trace timeline — each step is a node, its output, and at a split the branch taken.',
+            'Under a Predict step, read why the model scored as it did: what it gave a reference applicant, what it gave this one, the points where the model has a scale, and a bar for each input (right raised the probability, left lowered it).',
             'Compare the Input and Output panels; the fields list links to the flow, the policy, and the opened case.'
           ]
         },
@@ -950,7 +953,9 @@ export const HELP = new Map<string, PageHelp>([
             'Click Drift on the model’s row to expand its drift panel.',
             'Once predictions exist, click Capture baseline — PSI compares later traffic against it.',
             'Set alert PSI > and click Set monitor to alert when drift crosses the threshold.',
-            'Read the panel: the PSI value and its label (stable, moderate shift, significant drift), the decile histogram, and ⚠ firing when over threshold.'
+            'Read the panel: the PSI value and its label (stable, moderate shift, significant drift), the decile histogram, and ⚠ firing when over threshold.',
+            'A label of within sampling noise or too few observations to judge means the PSI is no larger than chance would make it for that many predictions; neither fires an alert.',
+            'Under the histogram, Input stability lists each input with its own PSI, the one that has moved furthest first. Hover a pair of bars for that group’s share of applicants at the baseline and now.'
           ]
         },
         {

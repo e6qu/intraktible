@@ -93,6 +93,11 @@ export interface MonitorStatus {
   actual: number;
   computable: boolean;
   firing: boolean;
+  /**
+   * A stability index past its threshold that does not fire: too few decisions to tell
+   * a shift from what sampling alone produces.
+   */
+  within_noise?: boolean;
 }
 
 export interface Monitor {

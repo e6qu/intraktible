@@ -636,11 +636,18 @@ func spotCheck(srv *server.Server) string {
 		} `json:"models"`
 	}
 	get("/v1/models", &models)
-	requireEq("models", len(models.Models), 8)
-	// Every seeded model is approved, and none got there without lineage: one
-	// was trained by the platform, the rest were read from signed artifacts.
+	requireEq("models", len(models.Models), 9)
+	// Every seeded model but the challenger is approved, and none got there without
+	// lineage: one was trained by the platform, the rest were read from signed
+	// artifacts. The challenger is trained and evaluated, and waits for validation.
 	var trained, sourced int
 	for _, model := range models.Models {
+		if model.Name == challengerName {
+			if model.ApprovedVersion != 0 || model.Lineage == nil || model.Lineage.ArtifactID == "" {
+				fatalf("round trip: the challenger should be trained and unapproved: %+v", model)
+			}
+			continue
+		}
 		if model.Version != model.ApprovedVersion {
 			fatalf("round trip: model %s is not approved at its current version", model.Name)
 		}
@@ -684,12 +691,12 @@ func spotCheck(srv *server.Server) string {
 		Artifacts []json.RawMessage `json:"artifacts"`
 	}
 	get("/v1/modeling/artifacts", &artifacts)
-	requireEq("modeling artifacts", len(artifacts.Artifacts), 1+len(modelSpecs()))
+	requireEq("modeling artifacts", len(artifacts.Artifacts), 2+len(modelSpecs()))
 	var evaluations struct {
 		Evaluations []json.RawMessage `json:"evaluations"`
 	}
 	get("/v1/modeling/evaluations", &evaluations)
-	requireEq("modeling evaluations", len(evaluations.Evaluations), 1)
+	requireEq("modeling evaluations", len(evaluations.Evaluations), 2)
 	var materializations struct {
 		Materializations []json.RawMessage `json:"materializations"`
 	}
@@ -737,7 +744,7 @@ func spotCheck(srv *server.Server) string {
 		fatalf("round trip: %d notifications, want >= 12 (dev sees the shared reviewer queue)", len(inbox.Notifications))
 	}
 
-	return fmtName("10 flows, %d decisions (%d failed, %d suspended), %d cases, 7 agents, %d runs, 8 models, 8 signed model artifacts, 8 preapprovals, %d monitors, %d notifications",
+	return fmtName("10 flows, %d decisions (%d failed, %d suspended), %d cases, 7 agents, %d runs, 9 models, 9 signed model artifacts, 8 preapprovals, %d monitors, %d notifications",
 		decisions.Total, failed.Total, suspended.Total, len(cases.Cases), len(runs.Runs), monitors, len(inbox.Notifications))
 }
 

@@ -7,6 +7,7 @@ import (
 	"math"
 	"sort"
 
+	"github.com/e6qu/intraktible/platform/stats"
 	"github.com/e6qu/intraktible/platform/store"
 )
 
@@ -194,8 +195,9 @@ func inputsOver(ctx context.Context, s store.Store, org, workspace, model string
 	return total, nil
 }
 
-// stabilityGroups is how many groups of about equal baseline share an input's
-// values are cut into.
+// stabilityGroups is the most groups of about equal baseline share an input's
+// values are cut into. A small sample is cut into fewer, so that each group can
+// expect enough observations for the index to mean something.
 const stabilityGroups = 10
 
 // significantShift is the population stability index above which a distribution is
@@ -203,8 +205,8 @@ const stabilityGroups = 10
 const significantShift = 0.25
 
 // stabilityCuts partitions the grid by the baseline: each cut is the last bucket of
-// a group, and the groups each hold about a tenth of the baseline's values, as near
-// as whole buckets allow. The first group reaches down from its cut without limit
+// a group, and the groups each hold about an equal share of the baseline's values,
+// as near as whole buckets allow. The first group reaches down from its cut without limit
 // and the last reaches up from the final cut, so a value outside everything the
 // baseline saw still lands in a group. An input with fewer distinct buckets than
 // groups gets fewer groups.
@@ -212,7 +214,7 @@ const significantShift = 0.25
 // A baseline that sat in one bucket is a constant, and there is no spread to cut.
 // It gets three groups: below it, it, and above it. Anything that is not that value
 // is then a move, as an unseen category would be.
-func stabilityCuts(baseline map[int]int) []int {
+func stabilityCuts(baseline map[int]int, groups int) []int {
 	buckets := make([]int, 0, len(baseline))
 	total := 0
 	for bucket, count := range baseline {
@@ -232,9 +234,9 @@ func stabilityCuts(baseline map[int]int) []int {
 	seen, next := 0, 1
 	for _, bucket := range buckets[:len(buckets)-1] {
 		seen += baseline[bucket]
-		if seen*stabilityGroups >= next*total {
+		if seen*groups >= next*total {
 			cuts = append(cuts, bucket)
-			next = seen*stabilityGroups/total + 1
+			next = seen*groups/total + 1
 		}
 	}
 	return cuts
@@ -292,9 +294,14 @@ type FeatureDrift struct {
 	BaselineCount int `json:"baseline_count"`
 	// PSI is the population stability index over Bins; absent when the window holds
 	// no observations of the input.
-	PSI  *float64     `json:"psi,omitempty"`
-	Bins []FeatureBin `json:"bins"`
-	// Drifting is a PSI above 0.25.
+	PSI *float64 `json:"psi,omitempty"`
+	// PSINoise is the index sampling alone reaches one time in twenty for these two
+	// counts and this many groups. It is absent when either side has too few
+	// observations to judge at all: about five a group.
+	PSINoise *float64     `json:"psi_noise,omitempty"`
+	Bins     []FeatureBin `json:"bins"`
+	// Drifting is a PSI above 0.25 that is also above PSINoise. A large index from
+	// a handful of observations is not a shift.
 	Drifting bool `json:"drifting"`
 	// The moments describe the two distributions; they do not decide Drifting. Two
 	// populations can share a mean and a spread and still differ.
@@ -323,7 +330,8 @@ func inputDrift(baseline, current map[string]InputDistribution) []FeatureDrift {
 			drift.MeanShift = math.Abs(drift.Mean-drift.BaselineMean) / drift.BaselineStd
 			drift.VarRatio = drift.Std / drift.BaselineStd
 		}
-		cuts := stabilityCuts(base.Buckets)
+		cuts := stabilityCuts(base.Buckets,
+			stats.StabilityGroups(stabilityGroups, base.Stat.Count, cur.Stat.Count))
 		baseCounts, curCounts := groupCounts(base.Buckets, cuts), groupCounts(cur.Buckets, cuts)
 		drift.Bins = make([]FeatureBin, len(baseCounts))
 		for i := range baseCounts {
@@ -336,7 +344,10 @@ func inputDrift(baseline, current map[string]InputDistribution) []FeatureDrift {
 		}
 		if index, ok := stabilityIndex(baseCounts, curCounts); ok {
 			drift.PSI = &index
-			drift.Drifting = index > significantShift
+			if noise, judged := stats.StabilityNoise(len(baseCounts), base.Stat.Count, cur.Stat.Count); judged {
+				drift.PSINoise = &noise
+				drift.Drifting = index > significantShift && index > noise
+			}
 		}
 		out = append(out, drift)
 	}

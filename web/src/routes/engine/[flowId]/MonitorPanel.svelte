@@ -58,6 +58,12 @@
       }
     }
   }
+  function monitorState(m: Monitor): string {
+    if (m.status.firing) return 'firing';
+    if (!m.status.computable) return 'no data';
+    // Past its threshold, on too few decisions to tell a shift from chance.
+    return m.status.within_noise ? 'too few to judge' : 'ok';
+  }
   function fmtActual(m: Monitor): string {
     if (!m.status.computable) return 'no data';
     return m.metric.endsWith('_rate')
@@ -302,7 +308,7 @@
         {#each monitors as m (m.monitor_id)}
           <li class={{ firing: m.status.firing }}>
             <span class={['mon-state', { firing: m.status.firing }]}>
-              {m.status.firing ? 'firing' : m.status.computable ? 'ok' : 'no data'}
+              {monitorState(m)}
             </span>
             <span class="mon-rule" data-testid="monitor-rule">
               <b>{m.metric}</b>

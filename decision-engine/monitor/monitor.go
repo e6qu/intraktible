@@ -13,6 +13,7 @@ import (
 
 	"github.com/e6qu/intraktible/decision-engine/analytics"
 	"github.com/e6qu/intraktible/decision-engine/policy"
+	"github.com/e6qu/intraktible/platform/stats"
 )
 
 // Metric identifies the derived quantity a monitor watches. A named type (not a
@@ -76,6 +77,10 @@ type Status struct {
 	Actual     float64 `json:"actual"`
 	Computable bool    `json:"computable"`
 	Firing     bool    `json:"firing"`
+	// WithinNoise marks a stability index that is past its threshold and does not
+	// fire: the baseline and the decisions since are too few to tell a shift from
+	// what sampling alone produces.
+	WithinNoise bool `json:"within_noise,omitempty"`
 }
 
 // Baseline is a captured disposition distribution (shares summing to ~1), the
@@ -107,7 +112,29 @@ func Evaluate(snap Snapshot, r Rule) Status {
 	if !ok {
 		return Status{Computable: false}
 	}
-	return Status{Actual: actual, Computable: true, Firing: breached(actual, r.Op, r.Threshold)}
+	status := Status{Actual: actual, Computable: true, Firing: breached(actual, r.Op, r.Threshold)}
+	if status.Firing && r.Metric == MetricDistributionDriftPSI && r.Op == OpGreaterThan && !pastNoise(snap, actual) {
+		status.Firing, status.WithinNoise = false, true
+	}
+	return status
+}
+
+// pastNoise reports whether a stability index over the disposition mix is more than
+// two samples of these sizes would show by chance. A handful of decisions leaves a
+// disposition unseen, and the index that produces is large and means nothing.
+func pastNoise(snap Snapshot, index float64) bool {
+	current := snap.Metrics.ByDisposition
+	shares := []float64{snap.Baseline.Approve, snap.Baseline.Decline, snap.Baseline.Refer}
+	total, used := 0, 0
+	for i, disposition := range []policy.Disposition{policy.Approve, policy.Decline, policy.Refer} {
+		count := current[string(disposition)]
+		total += count
+		if count > 0 || shares[i] > 0 {
+			used++
+		}
+	}
+	noise, judged := stats.StabilityNoise(used, snap.Baseline.Total, total)
+	return judged && index > noise
 }
 
 func breached(actual float64, op Op, threshold float64) bool {
