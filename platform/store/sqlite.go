@@ -9,7 +9,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"sync"
+	"time"
 
 	_ "modernc.org/sqlite" // pure-Go SQLite driver (CGO-free); registers "sqlite"
 )
@@ -28,6 +30,9 @@ type SQLite struct {
 	wmu sync.Mutex
 }
 
+// writeLockWait bounds a writer's wait for the write lock held by another process.
+const writeLockWait = 24 * time.Hour
+
 // NewSQLite opens (creating if needed) the SQLite store at path.
 func NewSQLite(path string) (*SQLite, error) {
 	// Apply the pragmas via the DSN so they take on EVERY pooled connection — a
@@ -41,7 +46,15 @@ func NewSQLite(path string) (*SQLite, error) {
 	// its write outright (SQLITE_BUSY, which no timeout retries). wmu already keeps
 	// that from happening inside one process; this is what keeps it from happening
 	// between two, which is how the store is used when processes are split by module.
-	dsn := "file:" + path + "?_txlock=immediate&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)"
+	//
+	// busy_timeout is how long a writer waits for the write lock another process
+	// holds. A process rebuilding its read models holds it for as long as the
+	// history takes to replay, so any short bound fails the other processes'
+	// writes, and stops their projections, for being started beside it. The bound
+	// here is a day: in effect a writer waits its turn, as it does behind wmu, and
+	// its caller's context is what ends the wait early.
+	dsn := "file:" + path + "?_txlock=immediate&_pragma=journal_mode(WAL)&_pragma=busy_timeout(" +
+		strconv.FormatInt(writeLockWait.Milliseconds(), 10) + ")&_pragma=foreign_keys(ON)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("store: open sqlite %q: %w", path, err)

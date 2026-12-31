@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/e6qu/intraktible/platform/store"
 )
@@ -142,5 +143,70 @@ func TestSQLiteTransactionsExcludeEachOtherAcrossHandles(t *testing.T) {
 	}
 	if n != handles*rounds {
 		t.Fatalf("count=%d, want %d: an increment was lost between handles", n, handles*rounds)
+	}
+}
+
+// A process that rebuilds its read models holds the store's write lock for as long
+// as that takes. Another process sharing the file waits its turn, as a goroutine in
+// the same process does, and gives up only when its caller does.
+func TestSQLiteWritersInOtherProcessesWaitTheirTurn(t *testing.T) {
+	if testing.Short() {
+		t.Skip("holds a write lock for several seconds")
+	}
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "p.db")
+	open := func() *store.SQLite {
+		s, err := store.NewSQLite(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = s.Close() })
+		return s
+	}
+	rebuilding, other := open(), open()
+
+	long, err := rebuilding.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := long.Put(ctx, "c", "rebuilt", json.RawMessage(`{"n":1}`)); err != nil {
+		t.Fatal(err)
+	}
+	const held = 7 * time.Second
+	committed := make(chan error, 1)
+	go func() {
+		time.Sleep(held)
+		committed <- long.Commit()
+	}()
+	start := time.Now()
+	if err := other.Put(ctx, "c", "waited", json.RawMessage(`{"n":2}`)); err != nil {
+		t.Fatalf("a write that had to wait %s for another process's transaction failed after %s: %v",
+			held, time.Since(start).Round(time.Millisecond), err)
+	}
+	if err := <-committed; err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"rebuilt", "waited"} {
+		if _, found, err := other.Get(ctx, "c", key); err != nil || !found {
+			t.Fatalf("%q is missing after both writers finished (err=%v)", key, err)
+		}
+	}
+
+	// A caller that stops waiting is released promptly, and the lock is not lost.
+	long, err = rebuilding.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	impatient, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+	defer cancel()
+	start = time.Now()
+	if _, err := other.Begin(impatient); err == nil {
+		t.Fatal("a second process began a write transaction while the first held the lock")
+	}
+	if waited := time.Since(start); waited > 3*time.Second {
+		t.Fatalf("a caller that gave up after 300ms was held for %s", waited.Round(time.Millisecond))
+	}
+	if err := long.Commit(); err != nil {
+		t.Fatal(err)
 	}
 }
