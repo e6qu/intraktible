@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // This test walks the source route tree, so its fs path is computed, not literal —
 // the non-literal-fs lint doesn't apply to a build-time source scanner.
-/* eslint-disable security/detect-non-literal-fs-filename */
+/* oxlint-disable security/detect-non-literal-fs-filename */
 import { describe, it, expect } from 'vitest';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';

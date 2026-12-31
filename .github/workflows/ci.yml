@@ -170,9 +170,9 @@ jobs:
         run: npm ci
       - name: format check (prettier)
         run: npm run format:check
-      - name: lint + sast (eslint + security)
+      - name: lint + sast (oxlint + security)
         run: npm run lint
-      - name: typecheck (svelte-check, strict)
+      - name: typecheck (svelte-check and tsc, strict)
         run: npm run check
       - name: unit tests (vitest)
         run: npm run test:unit

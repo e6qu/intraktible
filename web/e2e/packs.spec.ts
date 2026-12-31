@@ -59,9 +59,9 @@ function sign(info: TestInfo, document: unknown, keyFileContents: string): strin
   const keyFile = info.outputPath(`publisher-${stamp}.key`);
   const manifestFile = info.outputPath(`manifest-${stamp}.json`);
   // Both paths are inside this test's own output directory.
-  // eslint-disable-next-line security/detect-non-literal-fs-filename
+  // oxlint-disable-next-line security/detect-non-literal-fs-filename
   writeFileSync(keyFile, keyFileContents, { mode: 0o600 });
-  // eslint-disable-next-line security/detect-non-literal-fs-filename
+  // oxlint-disable-next-line security/detect-non-literal-fs-filename
   writeFileSync(manifestFile, JSON.stringify(document));
   return execFileSync(
     CLI,
