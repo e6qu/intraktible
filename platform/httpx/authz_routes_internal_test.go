@@ -313,6 +313,7 @@ var authorizedRoutes = []struct{ method, path, role string }{
 	{"GET", "/v1/modeling/artifacts", "viewer"},
 	{"POST", "/v1/modeling/artifacts", "editor"},
 	{"GET", "/v1/modeling/artifacts/{artifact_id}", "viewer"},
+	{"POST", "/v1/modeling/artifacts/{artifact_id}/model", "editor"},
 	{"POST", "/v1/modeling/artifacts/{artifact_id}/stage", "approver"},
 	{"GET", "/v1/modeling/artifacts/{artifact_id}/verify", "viewer"},
 	{"POST", "/v1/modeling/backfills", "editor"},

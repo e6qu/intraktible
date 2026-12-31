@@ -1128,7 +1128,34 @@ func (h *Handler) foldRequest(ctx context.Context, id identity.Identity, flowID,
 // its spec (kind + kind-specific shape). The spec is stored opaquely on the models
 // stream; the registry projector materializes it for the Predict node to resolve.
 func (h *Handler) DefineModel(ctx context.Context, id identity.Identity, name string, spec json.RawMessage) (eventlog.Envelope, error) {
-	return h.defineModel(ctx, id, name, spec, nil, nil, "")
+	return h.defineModel(ctx, id, name, spec, nil, nil, nil, "")
+}
+
+// ErrModelWithoutLineage refuses to put a model on the path to production when
+// nothing records where it came from. Such a model serves the sandbox only.
+var ErrModelWithoutLineage = errors.New("decision-engine: the model has no lineage")
+
+// DefineModelFromArtifact registers the model whose spec the platform read from
+// a registered external artifact, naming that artifact as its source. An
+// artifact defines one version of one model.
+func (h *Handler) DefineModelFromArtifact(
+	ctx context.Context,
+	id identity.Identity,
+	name string,
+	spec json.RawMessage,
+	source events.ArtifactSource,
+) (eventlog.Envelope, error) {
+	if strings.TrimSpace(source.ArtifactID) == "" ||
+		len(source.ArtifactHash) != 64 ||
+		strings.TrimSpace(source.Publisher) == "" ||
+		strings.TrimSpace(source.StorageRef) == "" ||
+		source.CheckedAt.IsZero() {
+		return eventlog.Envelope{}, errors.New("decision-engine: model artifact source is incomplete")
+	}
+	return h.defineModel(
+		ctx, id, name, spec, nil, nil, &source,
+		"model.artifact\x00"+id.Org+"\x00"+id.Workspace+"\x00"+source.ArtifactID,
+	)
 }
 
 // DefineModelWithLineage registers a trained model and its signed artifact
@@ -1162,7 +1189,7 @@ func (h *Handler) DefineModelWithLineage(
 		return eventlog.Envelope{}, errors.New("decision-engine: training publication is incomplete")
 	}
 	return h.defineModel(
-		ctx, id, name, spec, &lineage, &training,
+		ctx, id, name, spec, &lineage, &training, nil,
 		"modeling.job.final\x00"+id.Org+"\x00"+id.Workspace+"\x00"+lineage.TrainingJobID,
 	)
 }
@@ -1174,6 +1201,7 @@ func (h *Handler) defineModel(
 	spec json.RawMessage,
 	lineage *events.ModelLineage,
 	training *events.TrainingPublication,
+	source *events.ArtifactSource,
 	unique string,
 ) (eventlog.Envelope, error) {
 	if err := id.Valid(); err != nil {
@@ -1190,7 +1218,7 @@ func (h *Handler) defineModel(
 		return eventlog.Envelope{}, err
 	}
 	payload, err := json.Marshal(events.ModelDefined{
-		Name: name, Spec: spec, Lineage: lineage, Training: training,
+		Name: name, Spec: spec, Lineage: lineage, Training: training, Source: source,
 	})
 	if err != nil {
 		return eventlog.Envelope{}, fmt.Errorf("decision-engine: marshal model: %w", err)
@@ -1242,10 +1270,25 @@ type modelGov struct {
 	latestValidationPassed bool
 	exists                 bool
 	trained                bool
-	artifactID             string
-	snapshotID             string
-	evaluationHash         string
-	retiredVersion         int
+	// sourced is set when the version's spec was read from a registered external
+	// artifact. A version that is neither trained nor sourced has no lineage.
+	sourced        bool
+	artifactID     string
+	snapshotID     string
+	evaluationHash string
+	retiredVersion int
+}
+
+// requireLineage refuses a version that nothing traces to a governed training
+// job or a registered artifact.
+func (g modelGov) requireLineage(name string) error {
+	if g.trained || g.sourced {
+		return nil
+	}
+	return fmt.Errorf(
+		"%w: model %q version %d was defined by hand and serves the sandbox only; train it with a governed training job, or publish its spec as a signed artifact and define the model from that",
+		ErrModelWithoutLineage, name, g.version,
+	)
 }
 
 // foldModelGov folds the models stream for one model into its governance state. Like
@@ -1276,11 +1319,16 @@ func (h *Handler) foldModelGov(ctx context.Context, id identity.Identity, name s
 			g.pendingID, g.pendingVersion, g.pendingBy = "", 0, ""
 			g.validationRecorded, g.latestValidationBy, g.latestValidationPassed = false, "", false
 			g.trained, g.artifactID, g.snapshotID, g.evaluationHash = false, "", "", ""
+			g.sourced = false
 			g.retiredVersion = 0
 			if p.Lineage != nil && p.Training != nil {
 				g.trained = true
 				g.artifactID, g.snapshotID = p.Lineage.ArtifactID, p.Lineage.SnapshotID
 				g.evaluationHash = p.Training.EvaluationHash
+			}
+			if p.Source != nil {
+				g.sourced = true
+				g.artifactID = p.Source.ArtifactID
 			}
 		case events.TypeModelApprovalRequested:
 			var p events.ModelApprovalRequested
@@ -1382,6 +1430,9 @@ func (h *Handler) RequestModelApproval(ctx context.Context, id identity.Identity
 	if g.pendingID != "" {
 		return "", eventlog.Envelope{}, fmt.Errorf("decision-engine: model %q already has a pending approval request", name)
 	}
+	if err := g.requireLineage(name); err != nil {
+		return "", eventlog.Envelope{}, err
+	}
 	reqID := h.newID()
 	payload, err := json.Marshal(events.ModelApprovalRequested{RequestID: reqID, Name: name, Version: g.version})
 	if err != nil {
@@ -1474,12 +1525,14 @@ func (h *Handler) decideModelApproval(ctx context.Context, id identity.Identity,
 			if !g.latestValidationPassed {
 				return eventlog.Envelope{}, fmt.Errorf("decision-engine: latest independent validation by %q failed for model %q version %d", g.latestValidationBy, name, g.version)
 			}
-			if g.trained {
-				if err := h.requireTrainedArtifactStage(
-					ctx, id, g.artifactID, modelingdomain.ArtifactProduction,
-				); err != nil {
-					return eventlog.Envelope{}, err
-				}
+			// A request raised before lineage was required is not approved now.
+			if err := g.requireLineage(name); err != nil {
+				return eventlog.Envelope{}, err
+			}
+			if err := h.requireArtifactStage(
+				ctx, id, g.artifactID, modelingdomain.ArtifactProduction,
+			); err != nil {
+				return eventlog.Envelope{}, err
 			}
 		}
 		typ := events.TypeModelApprovalApproved
@@ -1549,8 +1602,8 @@ func (h *Handler) RecordModelValidation(ctx context.Context, id identity.Identit
 	if rec.Notes == "" {
 		return eventlog.Envelope{}, fmt.Errorf("decision-engine: model validation notes are required")
 	}
-	if g.trained {
-		if err := h.requireTrainedArtifactStage(
+	if g.trained || g.sourced {
+		if err := h.requireArtifactStage(
 			ctx, id, g.artifactID, modelingdomain.ArtifactValidated,
 		); err != nil {
 			return eventlog.Envelope{}, err
@@ -1561,6 +1614,8 @@ func (h *Handler) RecordModelValidation(ctx context.Context, id identity.Identit
 				rec.ArtifactID, g.artifactID,
 			)
 		}
+	}
+	if g.trained {
 		if rec.SnapshotID != g.snapshotID {
 			return eventlog.Envelope{}, fmt.Errorf(
 				"decision-engine: validation snapshot_id %q does not match current snapshot %q",

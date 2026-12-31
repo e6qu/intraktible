@@ -22,6 +22,58 @@ type artifactState struct {
 	owner   string
 	stage   domain.ArtifactStage
 	content domain.ArtifactContent
+	// modelName and format are set for an external artifact, from its registration.
+	modelName string
+	format    string
+}
+
+// ModelSource is a registered external artifact whose bytes are a model spec:
+// what to fetch, the model it defines, and the trusted publisher that signed it.
+type ModelSource struct {
+	Content   domain.ArtifactContent
+	ModelName string
+	Publisher string
+}
+
+// ModelSourceOf reports the artifact as the source of a model. Only an external
+// artifact in the model-spec format, not archived, whose signing key the
+// deployment still trusts, can define one.
+func (h *Handler) ModelSourceOf(
+	ctx context.Context,
+	id identity.Identity,
+	artifactID string,
+) (ModelSource, error) {
+	if err := id.Valid(); err != nil {
+		return ModelSource{}, err
+	}
+	state, err := h.foldArtifact(ctx, id, artifactID)
+	if err != nil {
+		return ModelSource{}, err
+	}
+	if !state.exists {
+		return ModelSource{}, fmt.Errorf("modeling: unknown artifact %q", artifactID)
+	}
+	if state.content.Origin != domain.ArtifactExternal {
+		return ModelSource{}, fmt.Errorf(
+			"modeling: artifact %q was trained by the platform, which already defined its model", artifactID,
+		)
+	}
+	if state.format != domain.ModelSpecFormat {
+		return ModelSource{}, fmt.Errorf(
+			"modeling: artifact %q is in format %q; only a %q artifact holds a model spec the platform can serve",
+			artifactID, state.format, domain.ModelSpecFormat,
+		)
+	}
+	if state.stage == domain.ArtifactArchived {
+		return ModelSource{}, fmt.Errorf("modeling: artifact %q is archived", artifactID)
+	}
+	publisher, trusted := h.publishers.Publisher(state.content.PublicKey)
+	if !trusted {
+		return ModelSource{}, fmt.Errorf(
+			"modeling: artifact %q is signed by a key this deployment does not trust", artifactID,
+		)
+	}
+	return ModelSource{Content: state.content, ModelName: state.modelName, Publisher: publisher}, nil
 }
 
 // ContentVerifier fetches an artifact's bytes and checks them against the
@@ -201,6 +253,7 @@ func (h *Handler) foldArtifact(
 				registration := payload.Registration
 				state = artifactState{
 					exists: true, owner: envelope.Actor, stage: domain.ArtifactRegistered,
+					modelName: registration.ModelName, format: registration.Format,
 					content: domain.ArtifactContent{
 						ArtifactID: artifactID, Origin: domain.ArtifactExternal,
 						Hash: registration.ArtifactHash, SizeBytes: registration.SizeBytes,

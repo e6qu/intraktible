@@ -12,11 +12,11 @@ import (
 	"github.com/e6qu/intraktible/platform/identity"
 )
 
-// requireTrainedArtifactStage folds the artifact supply-chain transitions from
+// requireArtifactStage folds the artifact supply-chain transitions from
 // the authoritative log. A trained model starts at registered in its
 // ModelDefined fact; every subsequent transition must join that exact artifact
 // and preserve the ordered stage history.
-func (h *Handler) requireTrainedArtifactStage(
+func (h *Handler) requireArtifactStage(
 	ctx context.Context,
 	id identity.Identity,
 	artifactID string,
@@ -54,7 +54,7 @@ func (h *Handler) requireTrainedArtifactStage(
 		stage = payload.To
 	}
 	if stage == modelingdomain.ArtifactArchived {
-		return fmt.Errorf("decision-engine: trained artifact %q is archived", artifactID)
+		return fmt.Errorf("decision-engine: artifact %q is archived", artifactID)
 	}
 	switch required {
 	case modelingdomain.ArtifactValidated:
@@ -70,7 +70,7 @@ func (h *Handler) requireTrainedArtifactStage(
 		return fmt.Errorf("decision-engine: unsupported required artifact stage %q", required)
 	}
 	return fmt.Errorf(
-		"decision-engine: trained artifact %q must be %s; current stage is %s",
+		"decision-engine: artifact %q must be %s; current stage is %s",
 		artifactID, required, stage,
 	)
 }

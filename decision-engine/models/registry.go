@@ -80,14 +80,18 @@ type ModelView struct {
 	ApprovedBy      string `json:"approved_by,omitempty"`
 	ApprovedAt      string `json:"approved_at,omitempty"`
 	// Pending is set while a version awaits a checker's decision.
-	Pending        *PendingApproval     `json:"pending,omitempty"`
-	Validations    []ValidationRecord   `json:"validations,omitempty"`
-	Lineage        *events.ModelLineage `json:"lineage,omitempty"`
-	RetiredVersion int                  `json:"retired_version,omitempty"`
-	RetiredBy      string               `json:"retired_by,omitempty"`
-	RetiredAt      string               `json:"retired_at,omitempty"`
-	RetireReason   string               `json:"retire_reason,omitempty"`
-	UpdatedAt      string               `json:"updated_at"`
+	Pending     *PendingApproval     `json:"pending,omitempty"`
+	Validations []ValidationRecord   `json:"validations,omitempty"`
+	Lineage     *events.ModelLineage `json:"lineage,omitempty"`
+	// Source is set when the version's spec was read from a registered external
+	// artifact. A version with neither Lineage nor Source was defined by hand
+	// and can serve the sandbox only.
+	Source         *events.ArtifactSource `json:"source,omitempty"`
+	RetiredVersion int                    `json:"retired_version,omitempty"`
+	RetiredBy      string                 `json:"retired_by,omitempty"`
+	RetiredAt      string                 `json:"retired_at,omitempty"`
+	RetireReason   string                 `json:"retire_reason,omitempty"`
+	UpdatedAt      string                 `json:"updated_at"`
 }
 
 // Approved reports whether the model's current version has four-eyes approval — the
@@ -173,6 +177,7 @@ func applyDefined(ctx context.Context, e eventlog.Envelope, s store.Store) error
 	v.Org, v.Workspace, v.Name = e.Org, e.Workspace, p.Name
 	v.Kind, v.Spec, v.Owner = spec.Kind, p.Spec, e.Actor
 	v.Lineage = p.Lineage
+	v.Source = p.Source
 	v.Version++
 	v.Pending = nil
 	v.RetiredVersion, v.RetiredBy, v.RetiredAt, v.RetireReason = 0, "", "", ""

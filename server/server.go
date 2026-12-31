@@ -164,6 +164,11 @@ type Config struct {
 	// INTRAKTIBLE_AI_STUB). The demo seeder injects a scripted provider here so
 	// seeded agent runs record real provider round-trips. Nil keeps env behavior.
 	AIProvider ai.Provider
+	// ArtifactFetcher, when non-nil, fetches an external model artifact's bytes
+	// in place of the client that carries the deployment's egress policy. Tests
+	// and the demo seeder serve artifacts from inside the process with it. Which
+	// publishers are trusted is still the operator's setting.
+	ArtifactFetcher *http.Client
 }
 
 // Server is the assembled backend: the full HTTP handler (middleware included)
@@ -415,6 +420,10 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 		if err != nil {
 			return nil, err
 		}
+		artifactFetcher := cfg.ArtifactFetcher
+		if artifactFetcher == nil {
+			artifactFetcher = egress.Client(10 * time.Minute)
+		}
 		modelingHandler := modelingcmd.NewHandler(log).WithNow(now).WithQuotas(quotas).
 			WithTrustedPublishers(trustedPublishers)
 		modelingOptions := []modelingservice.Option{
@@ -423,7 +432,7 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 			modelingservice.WithTenants(tenants),
 			// An external artifact's bytes are fetched through the deployment's
 			// egress policy to check their hash before it can be validated.
-			modelingservice.WithArtifactFetcher(egress.Client(10 * time.Minute)),
+			modelingservice.WithArtifactFetcher(artifactFetcher),
 		}
 		if artifactSigningKey != nil {
 			modelingOptions = append(

@@ -7,9 +7,12 @@ package flowtest
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/e6qu/intraktible/decision-engine/events"
+	modelingdomain "github.com/e6qu/intraktible/modeling/domain"
+	modelingevents "github.com/e6qu/intraktible/modeling/events"
 	"github.com/e6qu/intraktible/platform/eventlog"
 	"github.com/e6qu/intraktible/platform/identity"
 )
@@ -45,6 +48,48 @@ func LegacySplitRequest(id identity.Identity, requestID, flowID, environment str
 	return eventlog.Envelope{
 		Org: id.Org, Workspace: id.Workspace, Actor: id.Actor,
 		Stream: events.StreamFlows, Type: events.TypeDeploymentRequested,
+		Time: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), Payload: payload,
+	}
+}
+
+// ArtifactModel is the definition the modeling registry records when it reads
+// a model's spec from a registered artifact. A decision-engine test that runs
+// without that registry appends it to stand in for the registry's work.
+func ArtifactModel(id identity.Identity, name, artifactID string, spec json.RawMessage) eventlog.Envelope {
+	payload, err := json.Marshal(events.ModelDefined{
+		Name: name, Spec: spec,
+		Source: &events.ArtifactSource{
+			ArtifactID: artifactID, ArtifactHash: strings.Repeat("a", 64), Publisher: "model-ci",
+			StorageRef: "https://models.example.test/" + artifactID,
+			CheckedAt:  time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		},
+	})
+	if err != nil {
+		panic(fmt.Sprintf("flowtest: marshal artifact model: %v", err))
+	}
+	return eventlog.Envelope{
+		Org: id.Org, Workspace: id.Workspace, Actor: id.Actor,
+		Stream: events.StreamModels, Type: events.TypeModelDefined,
+		Time: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), Payload: payload,
+	}
+}
+
+// ArtifactPromoted is the modeling registry's record of an artifact reaching
+// the stage, from the one before it.
+func ArtifactPromoted(id identity.Identity, artifactID string, to modelingdomain.ArtifactStage) eventlog.Envelope {
+	from := modelingdomain.ArtifactRegistered
+	if to == modelingdomain.ArtifactProduction {
+		from = modelingdomain.ArtifactValidated
+	}
+	payload, err := json.Marshal(modelingevents.ArtifactStageChanged{
+		ArtifactID: artifactID, From: from, To: to, Reason: "review passed",
+	})
+	if err != nil {
+		panic(fmt.Sprintf("flowtest: marshal artifact stage: %v", err))
+	}
+	return eventlog.Envelope{
+		Org: id.Org, Workspace: id.Workspace, Actor: id.Actor,
+		Stream: modelingevents.StreamModeling, Type: modelingevents.TypeArtifactStageChanged,
 		Time: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), Payload: payload,
 	}
 }

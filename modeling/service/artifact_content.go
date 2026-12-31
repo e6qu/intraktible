@@ -3,6 +3,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -12,7 +13,10 @@ import (
 	"io"
 	"net/http"
 
+	decisionevents "github.com/e6qu/intraktible/decision-engine/events"
 	"github.com/e6qu/intraktible/modeling/domain"
+	"github.com/e6qu/intraktible/platform/eventlog"
+	"github.com/e6qu/intraktible/platform/httpx"
 	"github.com/e6qu/intraktible/platform/identity"
 	"github.com/e6qu/intraktible/platform/store"
 )
@@ -88,6 +92,17 @@ func (s *Service) verifyExternalContent(
 	ctx context.Context,
 	content domain.ArtifactContent,
 ) (domain.ContentVerification, error) {
+	return s.fetchExternalContent(ctx, content, io.Discard)
+}
+
+// fetchExternalContent streams an external artifact's bytes into sink while
+// hashing them, and reports the check. Whatever reached sink is the artifact
+// only if the check passed.
+func (s *Service) fetchExternalContent(
+	ctx context.Context,
+	content domain.ArtifactContent,
+	sink io.Writer,
+) (domain.ContentVerification, error) {
 	if s.fetcher == nil {
 		return domain.ContentVerification{}, errors.New(
 			"modeling: this deployment has no artifact fetcher configured",
@@ -114,7 +129,9 @@ func (s *Service) verifyExternalContent(
 	}
 	digest := sha256.New()
 	// One byte past the declared size is enough to know the artifact is larger.
-	read, err := io.Copy(digest, io.LimitReader(response.Body, content.SizeBytes+1))
+	read, err := io.Copy(
+		io.MultiWriter(digest, sink), io.LimitReader(response.Body, content.SizeBytes+1),
+	)
 	if err != nil {
 		return domain.ContentVerification{}, fmt.Errorf("modeling: read artifact bytes: %w", err)
 	}
@@ -132,4 +149,52 @@ func (s *Service) verifyExternalContent(
 	return domain.ContentVerification{
 		Hash: hash, SizeBytes: read, StorageRef: content.StorageRef, CheckedAt: s.now(),
 	}, nil
+}
+
+// maxModelSpecBytes bounds a model spec read into memory from an artifact.
+const maxModelSpecBytes = 4 << 20
+
+// DefineModelFromArtifact defines the model a registered external artifact
+// holds. The platform fetches the artifact's bytes, checks them against the
+// registered hash, and registers them as the model's spec with the artifact as
+// its source; the caller supplies only the artifact's id.
+func (s *Service) DefineModelFromArtifact(
+	ctx context.Context,
+	id identity.Identity,
+	artifactID string,
+) (eventlog.Envelope, error) {
+	if s.cmd == nil || s.models == nil {
+		return eventlog.Envelope{}, errors.New(
+			"modeling: this deployment has no model registry to define the artifact's model in",
+		)
+	}
+	source, err := s.cmd.ModelSourceOf(ctx, id, artifactID)
+	if err != nil {
+		return eventlog.Envelope{}, err
+	}
+	if source.Content.SizeBytes > maxModelSpecBytes {
+		return eventlog.Envelope{}, fmt.Errorf(
+			"modeling: artifact %q is %d bytes; a model spec is at most %d",
+			artifactID, source.Content.SizeBytes, maxModelSpecBytes,
+		)
+	}
+	var spec bytes.Buffer
+	checked, err := s.fetchExternalContent(ctx, source.Content, &spec)
+	if err != nil {
+		return eventlog.Envelope{}, err
+	}
+	return s.models.DefineModelFromArtifact(
+		ctx, id, source.ModelName, spec.Bytes(),
+		decisionevents.ArtifactSource{
+			ArtifactID: artifactID, ArtifactHash: checked.Hash,
+			Publisher: source.Publisher, StorageRef: checked.StorageRef,
+			CheckedAt: checked.CheckedAt,
+		},
+	)
+}
+
+func (s *Service) defineModelFromArtifact(w http.ResponseWriter, r *http.Request) {
+	httpx.Act(w, r, func(id identity.Identity) (eventlog.Envelope, error) {
+		return s.DefineModelFromArtifact(r.Context(), id, r.PathValue("artifact_id"))
+	})
 }

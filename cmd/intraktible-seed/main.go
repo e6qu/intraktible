@@ -125,24 +125,31 @@ func buildSeed() ([]eventlog.Envelope, demoOperationalState) {
 
 	clk := newScriptedClock(cfgStart)
 	prov := newScriptedProvider(clk)
+	// The deployment being seeded trusts its model build pipeline, as an
+	// operator would configure it.
+	artifacts := newArtifactHost()
+	if err := os.Setenv("INTRAKTIBLE_ARTIFACT_TRUSTED_PUBLISHERS", artifacts.trustedPublishers()); err != nil {
+		fatalf("trust the artifact publisher: %v", err)
+	}
 
 	log := eventlog.NewMemory()
 	st := store.NewMemory()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	srv, err := server.New(ctx, server.Config{
-		Modules:    "all",
-		DevAPIKey:  devAPIKey,
-		StoreKind:  "memory",
-		Now:        clk.Now,
-		AIProvider: prov,
+		Modules:         "all",
+		DevAPIKey:       devAPIKey,
+		StoreKind:       "memory",
+		Now:             clk.Now,
+		AIProvider:      prov,
+		ArtifactFetcher: &http.Client{Transport: artifacts},
 	}, log, st)
 	if err != nil {
 		fatalf("assemble server: %v", err)
 	}
 
 	s := &seeder{
-		srv: srv, log: log, clk: clk, prov: prov,
+		srv: srv, log: log, clk: clk, prov: prov, artifacts: artifacts,
 		keys: map[string]string{actorDev: devAPIKey},
 		ids:  map[string]string{},
 	}
@@ -621,21 +628,35 @@ func spotCheck(srv *server.Server) string {
 			Lineage         *struct {
 				ArtifactID string `json:"artifact_id"`
 			} `json:"lineage"`
+			Source *struct {
+				ArtifactID string `json:"artifact_id"`
+				Publisher  string `json:"publisher"`
+			} `json:"source"`
 		} `json:"models"`
 	}
 	get("/v1/models", &models)
 	requireEq("models", len(models.Models), 8)
-	var trainedFound bool
+	// Every seeded model is approved, and none got there without lineage: one
+	// was trained by the platform, the rest were read from signed artifacts.
+	var trained, sourced int
 	for _, model := range models.Models {
-		if model.Name == modelName {
-			trainedFound = model.Lineage != nil &&
-				model.Lineage.ArtifactID != "" &&
-				model.Version == model.ApprovedVersion
+		if model.Version != model.ApprovedVersion {
+			fatalf("round trip: model %s is not approved at its current version", model.Name)
+		}
+		switch {
+		case model.Lineage != nil && model.Lineage.ArtifactID != "":
+			if model.Name != modelName {
+				fatalf("round trip: unexpected trained model %s", model.Name)
+			}
+			trained++
+		case model.Source != nil && model.Source.ArtifactID != "" && model.Source.Publisher == modelPublisher:
+			sourced++
+		default:
+			fatalf("round trip: model %s is approved with no lineage", model.Name)
 		}
 	}
-	if !trainedFound {
-		fatalf("round trip: trained model lineage and approval did not survive replay")
-	}
+	requireEq("trained models", trained, 1)
+	requireEq("artifact-sourced models", sourced, len(modelSpecs()))
 
 	var schemas struct {
 		Schemas []json.RawMessage `json:"schemas"`
@@ -662,7 +683,7 @@ func spotCheck(srv *server.Server) string {
 		Artifacts []json.RawMessage `json:"artifacts"`
 	}
 	get("/v1/modeling/artifacts", &artifacts)
-	requireEq("modeling artifacts", len(artifacts.Artifacts), 1)
+	requireEq("modeling artifacts", len(artifacts.Artifacts), 1+len(modelSpecs()))
 	var evaluations struct {
 		Evaluations []json.RawMessage `json:"evaluations"`
 	}
@@ -715,7 +736,7 @@ func spotCheck(srv *server.Server) string {
 		fatalf("round trip: %d notifications, want >= 12 (dev sees the shared reviewer queue)", len(inbox.Notifications))
 	}
 
-	return fmtName("10 flows, %d decisions (%d failed, %d suspended), %d cases, 7 agents, %d runs, 8 models, 1 signed modeling artifact, 8 preapprovals, %d monitors, %d notifications",
+	return fmtName("10 flows, %d decisions (%d failed, %d suspended), %d cases, 7 agents, %d runs, 8 models, 8 signed model artifacts, 8 preapprovals, %d monitors, %d notifications",
 		decisions.Total, failed.Total, suspended.Total, len(cases.Cases), len(runs.Runs), monitors, len(inbox.Notifications))
 }
 

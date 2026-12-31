@@ -435,6 +435,8 @@ func requiredRole(method, path string) auth.Role {
 		strings.HasSuffix(path, "/agent-templates/{template_id}/releases"),
 		path == "/v1/agent-eval-suites",
 		path == "/v1/modeling/artifacts",
+		strings.HasPrefix(path, "/v1/modeling/artifacts/") &&
+			strings.HasSuffix(path, "/model"), // define the model an artifact holds
 		path == "/v1/modeling/training-jobs",
 		path == "/v1/modeling/evaluation-jobs",
 		path == "/v1/modeling/backfills",
