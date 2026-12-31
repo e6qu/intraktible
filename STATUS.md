@@ -35,6 +35,10 @@ and SCIM deprovisioning ends memberships. Every local gate passed on
 the native, wasm-demo, and embedded Playwright suites). **Next:** watch the
 PR's CI; the owner merges. Start E12 only after E11 merges.
 
+Stacked on E11 and pushed without a PR is `toolchain-oxlint-typescript-7`: the
+web lint is oxlint instead of ESLint, TypeScript is 7.1, and the browser tests
+are type-checked. Its PR opens when #195 merges.
+
 ## Standing rules (user-issued, non-negotiable)
 
 1. **Serialized large PRs.** Each tranche is one large vertical PR. Never keep
@@ -97,6 +101,11 @@ since contradicts those rounds.
 - `GET /source` is the AGPL source offer; an operator running a modified build
   sets `INTRAKTIBLE_SOURCE_URL`.
 - Pre-commit hooks are not installed in this checkout: run the gates by hand.
+- On the toolchain branch: `npm run lint` is oxlint, which reads only the
+  `<script>` block of a component; template rules are a Vitest test
+  (`web/src/lib/components.test.ts`). `svelte-check` calls its TypeScript 7
+  mode experimental, and under it a SvelteKit route file (`+layout.ts`) needs
+  its `load` annotated by hand.
 - A key is minted only for a member. Tests and scripts that need a second
   actor grant the membership first (`web/e2e/actor.ts`, the seeder's
   `keyActions`); the dev key is the deployment's operator and needs none.

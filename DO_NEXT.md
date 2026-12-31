@@ -17,20 +17,20 @@ E10 (PR #194, `b2aa8bf`) have since closed their share. The build-or-cut choices
 the owner and are recorded as decided in PLAN §8b.9a — do not reopen them.
 
 **In flight:** E11 is PR #195 (branch `e11-tenancy-governs-access`, rebased onto `b2aa8bf`). Watch
-its CI; the owner merges.
+its CI; the owner merges. Stacked on it, pushed without a PR (one open PR at a time), is
+`toolchain-oxlint-typescript-7`: the web lint moves from ESLint to oxlint and TypeScript goes to 7.
 
 **When #195 merges:** add its line to `WHAT_WE_DID.md`, delete the E11 entries below, mark PLAN
 §8b.9a E11 delivered with the PR and commit, drop "not yet merged" from the E11 paragraph in
-`BUGS.md`, `git fetch`, and cut the E12 branch from `origin/main`.
+`BUGS.md`, `git fetch`, rebase `toolchain-oxlint-typescript-7` onto `origin/main`, re-run the web
+gates, and open its PR. E12 is cut from `origin/main` after that merges.
 
 ### Carried over
 
 1. **Deployed image.** An earlier queue entry asked to publish and deploy the image built from
    PR #192 (merged as `d558775`) and to re-run the Shauth browser, observation, and global-logout
    gate against it. Whether that happened is not recorded here — confirm with the owner.
-2. **TypeScript 7 is held at 6.0.x.** `typescript-eslint` 8.77 accepts `<6.1.0` only. Move when
-   it supports 7; nothing else in `web/` is behind (`npm outdated` lists only this).
-3. **CI image pulls are anonymous.** ECR Public rate-limits the shared runner addresses now and
+2. **CI image pulls are anonymous.** ECR Public rate-limits the shared runner addresses now and
    then (`toomanyrequests: Data limit exceeded`), which fails a job before its tests run.
    Authenticating the pulls or choosing another mirror would stop it; not decided.
 
@@ -115,9 +115,16 @@ Done in PR #195, not merged. How it is built is in PLAN §8b.9a E11.
   providers, and comms command folds were the exception and now read through `ReadTenantStream`;
   `platform/eventlog/command_scope_test.go` fails for any command function that reads the log
   across tenants without filtering. The case-manager folds read tenant streams too (E11).
-- **The web stack is current as of 2026-12-30:** SvelteKit 3, Svelte 5 declaration tags, ESLint
-  10, Vitest 5, `@xyflow/svelte` 2, Node 26 in CI and the build image. All web gates and the
-  native, embedded, and wasm-demo Playwright suites passed after the migration.
+- **The web stack is current as of 2026-12-31:** SvelteKit 3, Svelte 5 declaration tags,
+  TypeScript 7.1, oxlint 1.100, Vitest 5, `@xyflow/svelte` 2, Node 26 in CI and the build image.
+- **oxlint cannot replace the Svelte template rules, and that is handled.** It reads only a
+  component's `<script>` block (no custom parsers as of 1.100). The template rules that apply to
+  runes-mode code live in `web/src/lib/components.test.ts`; unused variables in components are
+  TypeScript's `noUnusedLocals` through `svelte-check`. Not carried over, by decision: the
+  `eslint-plugin-svelte` rules that need its scope analysis (`no-unused-svelte-ignore`,
+  `no-dom-manipulating`, `no-store-async`, `require-store-reactive-access`,
+  `no-unnecessary-state-wrap`, `prefer-writable-derived`, `no-useless-children-snippet`,
+  `no-unused-props`) and the three style-directive rules.
 - **The split profile works across processes.** An entity written on one module's container
   appears in another's audit read through the shared SQLite log.
 - **Append throughput is measured on Linux** (docs/PERFORMANCE.md). Do not re-measure on Docker for
