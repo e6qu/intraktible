@@ -140,7 +140,7 @@ test('admin-only nav items disappear the moment the role drops below admin', asy
   // The Models entry offers Model risk to an admin only.
   await navLink(page, 'Models').click();
   const sections = page.getByRole('navigation', { name: 'Models' });
-  await expect(sections.getByRole('link', { name: 'Training' })).toBeVisible();
+  await expect(sections.getByRole('link', { name: 'Modeling' })).toBeVisible();
   await expect(sections.getByRole('link', { name: 'Model risk' })).toHaveCount(0);
   await switchRole(page, 'admin');
   await expect(sections.getByRole('link', { name: 'Model risk' })).toBeVisible();

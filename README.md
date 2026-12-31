@@ -2,9 +2,11 @@
 
 # intraktible
 
-An open-source, self-hostable **decision platform with a governance layer**: build decision flows
-visually, run them deterministically, and keep every decision replayable from an append-only event
-log.
+An open-source, self-hostable **governed decision platform**, with a credit-lending compliance
+vertical: build decision flows visually, run them deterministically, and keep every decision
+replayable from an append-only event log. Each thing that reaches production has one path there: a
+flow through reviewed changes, a model through recorded lineage, an AI agent through a reviewed
+release, a traffic split through a governed experiment.
 
 - **decision-engine/** — visual flow builder and execution runtime; governed authoring and
   four-eyes deployment; experiments with decision-linked outcomes; durable batch and backtest jobs;
@@ -12,8 +14,8 @@ log.
 - **case-manager/** — governed case types, routing and queues, bulk review, evidence, independent
   QA, SLA operations, analytics, and exact resume of a decision suspended for human review
 - **context-layer/** — entities, events, point-in-time features, and connectors to outside data
-- **agent-manager/** — LLM task agents inside flows and case work: runs, evaluation, governed
-  releases and deployments
+- **agent-manager/** — LLM task agents inside flows and case work: drafts for the sandbox, and
+  governed releases, evaluations, and deployments for everywhere else
 
 Around those: a modeling pipeline (dataset snapshots, training and evaluation jobs), a model-risk
 inventory, and a credit-lending compliance set (fair-lending screening, adverse-action notices,
@@ -26,9 +28,11 @@ OIDC/SAML SSO, SCIM, RBAC · a pluggable AI provider.
 
 **Honest status.** Everything above is implemented and tested, including the tenancy control
 plane: organization, workspace, and membership status govern every request and every background
-job, and quotas refuse the work they meter. What is still open is in [BUGS.md](BUGS.md) and
-[PLAN.md](PLAN.md) §8b.9a (three concepts are modelled twice and are being converged). Where
-intraktible is thin compared with commercial platforms is in [docs/GAPS.md](docs/GAPS.md).
+job, and quotas refuse the work they meter. Three older paths have been retired in favour of the
+governed ones (deployment-level traffic splits, registry agents outside the sandbox, models without
+lineage); what a workspace still runs on them is listed on its **Retired paths** page with the step
+for each. What is still open is in [BUGS.md](BUGS.md). Where intraktible is thin compared with
+commercial platforms is in [docs/GAPS.md](docs/GAPS.md).
 
 Start at **[AGENTS.md](AGENTS.md)** to contribute; **[PLAN.md](PLAN.md)** has the architecture and
 roadmap; a runnable walkthrough is in **[docs/EXAMPLE.md](docs/EXAMPLE.md)**.

@@ -87,6 +87,6 @@ export function legacyNext(item: LegacyDependency): { label: string; href: strin
         href: `/agents/${encodeURIComponent(item.agent ?? '')}`
       };
     case 'model_without_lineage':
-      return { label: 'Open training', href: '/modeling' };
+      return { label: 'Open modeling', href: '/modeling' };
   }
 }

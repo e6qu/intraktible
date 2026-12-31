@@ -20,8 +20,11 @@ every page carry that offer; a modified build sets `INTRAKTIBLE_SOURCE_URL`.
 
 ## 1. What the product is
 
-A self-hostable, event-sourced **decision platform with a governance layer**, plus a credit-lending
-compliance vertical. Four components carry the product:
+A self-hostable, event-sourced **governed decision platform**, with a credit-lending compliance
+vertical. Each product concept has one model, one governance path, and one place in the UI: a flow
+is authored as a draft and delivered through review; an AI node outside the sandbox runs a reviewed
+agent release; a model reaches production only with lineage; traffic is split by a governed
+experiment. Four components carry the product:
 
 | Dir                | Component           | One-liner                                                                |
 | ------------------ | ------------------- | ------------------------------------------------------------------------ |
@@ -37,8 +40,12 @@ Around them:
   memberships), `platform/` (shared infrastructure, §5).
 - **Lending compliance vertical:** `fairlending/`, `reconsideration/`, `registers/`, `retention/`, and
   `decision-engine/preapproval`.
-- **Ledgers awaiting real behaviour or removal (§8b.9a):** `providers/`, `packs/`, `comms/`.
-- **Scaffolding:** `hello/`, the original vertical slice; not a product surface.
+- **Core ecosystem contexts:** `providers/` (the governed name every connector call goes through)
+  and `packs/` (signed bundles installed through governed authoring).
+- **Vertical content that belongs in packs:** the lending vertical above is not core. It is
+  compiled in today; whether and when it becomes installable pack content is §10, question 1.
+- **Scaffolding:** `hello/`, the original vertical slice. It is not a product surface and is not
+  part of `--modules=all`; it runs only when named (`--modules=all,hello`).
 
 ---
 
@@ -171,7 +178,11 @@ An agent is a configuration over the AI provider plus tools (connectors) and an 
 structured-output schema. Runs are recorded, so replay reads the recorded output. Asynchronous runs
 are durable with leases, cancellation, and retry. A separate governed layer adds reusable templates,
 immutable releases, evaluation campaigns, reviewed environment deployments, case assists, tool
-approvals, and safety incidents. Flow AI nodes do not yet use that governed layer (§8b.9a, E12).
+approvals, and safety incidents. A flow's AI node names either a governed template or a registry
+draft: outside the sandbox it is answered by the release deployed in the decision's environment,
+and a flow version goes live there only on templates with an active release. A registry draft is
+for sandbox drafting, and is released into governance with its cases as the suite it is reviewed
+on.
 
 ---
 
@@ -210,7 +221,7 @@ intraktible/
   platform/                # shared infrastructure (§5)
   decision-engine/  case-manager/  context-layer/  agent-manager/
   modeling/  mrm/  tenancy/  fairlending/  reconsideration/  registers/  retention/
-  providers/  packs/  comms/  hello/
+  providers/  packs/  hello/
   client/                  # Go SDK
   web/                     # SvelteKit SPA, TypeScript SDK, browser tests
   deploy/                  # compose, Helm chart, Terraform (AWS ECS)
@@ -287,10 +298,10 @@ These were not re-audited on 2026-12-30; nothing read during that audit contradi
 | **E5** — governed agentic operations (§8b.6) | #164 | Templates and immutable releases; repeated and adversarial evaluation with adjudication; reviewed environment deployments; failure-rate circuits and safety incidents; evidence-cited case assists with reviewer accountability. |
 | **E6** — model and context data science (§8b.7) | #165, #166 | Governed source schemas and quality contracts; event-time corrections and backfills; point-in-time dataset snapshots; reproducible training jobs with signed artifacts; evaluation, lineage, and dependent-aware retirement. |
 
-Known limits of delivered work that the corrective program addresses: flow AI nodes bypass the E5
-governed layer; the E6 lineage path is optional because simpler ways to create a model remain; the
-legacy deployment-level challenger predating E2 still routes traffic; external artifact registration
-in E6 has no trust anchor.
+Limits of this work that the corrective program (§8b.9a) closed: flow AI nodes bypassed the E5
+governed layer, the E6 lineage path was optional because simpler ways to create a model remained,
+and the deployment-level challenger predating E2 still routed traffic (all three, E12); external
+artifact registration in E6 had no trust anchor (E11).
 
 ### 8b.8 Tranche E7 — production scale, tenancy, and disaster recovery
 
@@ -571,13 +582,45 @@ How it is built, and what was decided in the build:
 - **Surface.** Group the navigation by job rather than listing twenty-one peers; give Models,
   Modeling, and Model risk one entry point; remove the `hello` scaffolding module from the default
   module set; split the 7,000-line flow page and the 8,700-line API client along the same seams.
-- **Product statement.** `README.md` and §1 still describe "MVPs of four components". State what
+- **Product statement.** `README.md` and §1 described "MVPs of four components". They state what
   the product is now: a governed decision platform with a credit-lending compliance vertical, and
-  say which root-level contexts are core and which are vertical content that belongs in packs.
+  §1 says which root-level contexts are core and which are vertical content that belongs in packs.
 
 *Exit evidence:* an AI node in a production flow cannot run an unreviewed agent; a hand-authored
 model cannot be approved for production; one journey per persona reaches its work in at most two
 navigation steps.
+
+*Exit evidence met 2026-12-31 on branch `e12-one-of-each`; its PR opens when #196 lands.*
+
+How it is built, and what was decided in the build:
+
+- **Agents.** An AI node names exactly one of `template` (governed) or `agent` (registry draft).
+  A template node is answered by the release with an active deployment in the decision's
+  environment, admitted against that deployment's incidents, circuit, and period budget, and
+  recorded as a node run on it. Deploying, requesting, approving, promoting, scheduling,
+  shadowing, or adding an experiment arm outside the sandbox is refused for a version whose AI
+  nodes do not all resolve that way. A release that requires a human gate, citations, a remote
+  agent, or a human-approved tool cannot back a node: a decision has nobody to ask.
+  `POST /v1/agents/{name}/release` carries a draft version and its cases into governance; draft
+  checks and campaigns share one grader.
+- **Model intake.** Approval is refused for a model version with no lineage. Lineage is a governed
+  training job or a registered, signed artifact; a model defined by hand or fitted from a posted
+  dataset serves the sandbox only.
+- **Traffic splitting.** A deployment carries no challenger. A request that sends one is refused,
+  and a pending request that has one cannot be approved.
+- **Migration.** `GET /v1/legacy-dependencies` and the Retired paths page list, per owner, every
+  deployment split, live AI node on a registry draft, and model without lineage, with what keeps
+  working, what the next deployment or approval will be refused, and the step that replaces it.
+  Nothing listed stops serving, and recorded decisions replay unchanged.
+- **Surface.** The header groups a persona's destinations by job (build, operate, models, measure,
+  govern, admin); Models is one entry with the registry, modeling, and model risk as sections.
+  `hello` runs only when named. The flow page is the canvas, the draft, and the test run, with
+  each tab's panel a component beside it; the API client is one module per job behind the one
+  `#lib/api` entry point.
+- **Evidence.** `server/agent_node_test.go`, `server/agent_release_test.go`,
+  `server/model_intake_test.go`, `decision-engine/deploy_test.go`,
+  `decision-engine/legacy_e2e_test.go`, `server/modules_test.go`, `web/e2e/agent-node.spec.ts`,
+  `web/e2e/navigation.spec.ts`.
 
 ### 8b.10 Parallel organisational release track
 

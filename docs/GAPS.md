@@ -88,9 +88,10 @@ escalates to an operator-configured webhook.
    incrementally maintained rolling aggregates and no streaming ingestion.
 3. **Model training.** Training fits logistic regression only. Gradient-boosted trees can be
    served but not trained here, and there is no ONNX runtime.
-4. **More than one way to do the same thing.** There are several ways to create a model, two agent
-   registries (flow AI nodes use the older, ungoverned one), and a legacy deployment-level challenger
-   beside governed experiments. Convergence is planned (PLAN §8b.9a, E12).
+4. **Retired paths still in service.** Each of models, agents, and traffic splitting now has one
+   governed path, and the older one is refused at the next deployment or approval. What a workspace
+   deployed before that keeps serving until its owner takes the listed step (the Retired paths
+   page); nothing migrates it automatically.
 5. **AI providers.** One adapter ships: an OpenAI-compatible HTTP client. Other providers work only
    through a compatible endpoint.
 6. **Scorecards.** Banded scoring with reason codes, but no points-to-double-odds scaling or

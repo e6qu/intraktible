@@ -20,8 +20,9 @@ them.
 **In flight:** PR #196 (branch `toolchain-oxlint-typescript-7`, cut from `ae43669`): the web lint
 moves from ESLint to oxlint and TypeScript goes to 7. Watch its CI; the owner merges.
 
-**When #196 merges:** add its line to `WHAT_WE_DID.md`, `git fetch`, and cut the E12 branch from
-`origin/main`.
+**When #196 merges:** add its line to `WHAT_WE_DID.md`, `git fetch`, rebase `e12-one-of-each`
+onto `origin/main` (`git rebase --onto origin/main e8ae575 e12-one-of-each`), push it, and open the
+E12 PR. E12's exit evidence is met on the branch; what remains is its CI and the merge.
 
 ### Carried over
 
@@ -34,8 +35,9 @@ moves from ESLint to oxlint and TypeScript goes to 7. Watch its CI; the owner me
 
 ### E12 — one of each
 
-On branch `e12-one-of-each`, stacked on the toolchain branch and pushed without a PR. Spec and exit
-evidence: PLAN §8b.9a E12. Parts, in order:
+On branch `e12-one-of-each`, stacked on the toolchain branch and pushed without a PR (one open PR
+at a time). Spec and exit evidence: PLAN §8b.9a E12. All six parts are built; delete this section
+and add the `WHAT_WE_DID.md` line when the PR merges.
 
 1. **Traffic splitting — done on the branch.** `domain.DeployVersion` and the deploy HTTP body
    carry no challenger (a body that sends one is a 400); `ApproveDeployment` refuses a pending
@@ -80,15 +82,32 @@ evidence: PLAN §8b.9a E12. Parts, in order:
    decision's lease against the time it reached the decision, not the time it read the log, so a
    healthy decision that finished mid-scan was claimed and abandoned
    (`TestRecoveryJudgesALeaseAgainstTheTimeItReadTheLog`).
-4. **Migration list — not started.** One list per module of what the stricter rules will stop at
-   the next publish, deployment, or approval, with the step for each: flows still serving a split
-   (data already on `FlowView.Deployments`), flows whose AI nodes name a registry agent, models
-   approved without lineage.
-5. **Surface — not started.** Navigation grouped by job (21 flat entries today); one entry point
-   for Models, Modeling, and Model risk; `hello` out of the default module set; the flow page
-   (7,000 lines) and `web/src/lib/api.ts` (8,700 lines) split along the same seams.
-6. **Product statement — not started.** `README.md` and PLAN §1 still say "MVPs of four
-   components".
+4. **Migration list — done on the branch.** `GET /v1/legacy-dependencies`
+   (`decision-engine/legacy/legacy.go`) lists each deployment split, each live AI node on a
+   registry draft (live, challenger, shadow, or experiment arm), and each model approved or
+   pending without lineage, with its owner, what keeps working, what will be refused, and the
+   step. The Retired paths page (`web/src/routes/legacy/`, under Govern) shows it grouped by
+   path; the Go and TypeScript SDKs and `intraktible legacy` return it. Evidence:
+   `TestEveryDependencyOnARetiredPathIsListedUntilItsStepIsTaken`
+   (`decision-engine/legacy_e2e_test.go`), `web/src/lib/legacy.test.ts`. The page's populated
+   state is covered by the Vitest helpers and the Go test, not by a browser test: the native
+   harness cannot plant pre-change history through the API.
+5. **Surface — done on the branch.** The header groups a persona's destinations by job
+   (`navGroupsFor` in `web/src/lib/persona.ts`, `web/src/lib/NavMenu.svelte`, a native popover);
+   Models is one entry with Registry, Modeling, and Model risk as sections
+   (`web/src/lib/ModelSections.svelte`). `hello` runs only when named (`enabled` in
+   `server/server.go`, `server/modules_test.go`); its orphan page and client calls are gone.
+   `web/src/lib/api.ts` only re-exports; the calls are one module per job under
+   `web/src/lib/api/` with the same 653 exported names. The flow page went from 7,145 lines to
+   3,947: `MonitorPanel`, `TestBench`, `DeployPanel`, `NodeConfig`, and `CopilotPanel` sit beside
+   it, stay mounted while hidden, and share `shared.ts`. Evidence: `web/e2e/navigation.spec.ts`
+   (one journey per persona in at most two steps), `web/src/lib/persona.test.ts`,
+   `web/src/lib/api-first.test.ts`, and the unchanged flow-builder specs.
+   Left in the page by choice: the canvas, the draft and review queue, the test run, and
+   export/import, which all read and write the graph being edited.
+6. **Product statement — done on the branch.** `README.md` and PLAN §1 state a governed decision
+   platform with a lending compliance vertical; §1 names core contexts, ecosystem contexts, the
+   vertical, and scaffolding.
 
 ---
 
@@ -137,7 +156,7 @@ evidence: PLAN §8b.9a E12. Parts, in order:
   and the ECS module use `--log=postgres`.
 - **The swallowed-error sweep is complete** across Go and `web/src/`. The connector retry loop and
   the multi-key decrypt in `platform/secretbox` fail loudly when every attempt is exhausted.
-- **`api.ts` normalizations are not fallbacks.** `normalizeFlow`'s `f.versions ?? []` absorbs Go
+- **The API client's normalizations are not fallbacks.** `normalizeFlow`'s `f.versions ?? []` absorbs Go
   `omitempty` on a 200; `res.json().catch(() => ({}))` in `errorOrStatus` parses an error body on a
   path that then throws.
 - **The UI is wired to the real `/v1` API**; `mock` under `web/src/routes/` refers to the wasm

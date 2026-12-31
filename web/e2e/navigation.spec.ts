@@ -58,7 +58,7 @@ const JOURNEYS: { persona: string; steps: Step[]; arrives: RegExp; heading: stri
     persona: 'modeler',
     steps: [
       { control: 'link', name: 'Models' },
-      { control: 'link', name: 'Training', within: 'Models' }
+      { control: 'link', name: 'Modeling', within: 'Models' }
     ],
     arrives: /\/modeling$/,
     heading: 'Modeling cockpit'
@@ -151,7 +151,7 @@ test('the registry, training, and model risk are one entry with three sections',
   );
   // The one entry stays current on each of its sections.
   for (const [section, url] of [
-    ['Training', /\/modeling$/],
+    ['Modeling', /\/modeling$/],
     ['Model risk', /\/mrm$/]
   ] as const) {
     await sections.getByRole('link', { name: section }).click();

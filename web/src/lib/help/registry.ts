@@ -1380,7 +1380,7 @@ export const HELP = new Map<string, PageHelp>([
           name: 'Clear an entry',
           steps: [
             'Find your entries by the owner shown on each.',
-            'Read What to do, then follow the link beside it: experiments for a split, the agent for a registry draft, training for a model.',
+            'Read What to do, then follow the link beside it: experiments for a split, the agent for a registry draft, modeling for a model.',
             'Take the step there, then return and click Reload — the entry is gone.'
           ]
         }

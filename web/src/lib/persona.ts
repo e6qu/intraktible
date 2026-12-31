@@ -76,7 +76,7 @@ const GROUPS = new Map<NavGroupId, { label: string; icon: string }>([
 // governed training, and the model-risk inventory.
 export const MODEL_SECTIONS: { href: string; label: string; icon: string }[] = [
   { href: '/models', label: 'Registry', icon: 'scorecard' },
-  { href: '/modeling', label: 'Training', icon: 'database' },
+  { href: '/modeling', label: 'Modeling', icon: 'database' },
   { href: '/mrm', label: 'Model risk', icon: 'shield' }
 ];
 

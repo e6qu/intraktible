@@ -24,6 +24,14 @@ across personas; only the emphasis changes. You switch persona from the account 
 the choice is local to your browser. Persona is orthogonal to light/dark theme and to
 your role — your role still gates what you can actually do (see [Roles](#roles-and-gating)).
 
+The header groups a persona's destinations by job: **Build** (flows, components, policies, data,
+providers, agents, solution packs), **Operate** (decisions, cases, pre-approvals, population jobs,
+deliveries), **Models**, **Measure** (experiments, observability), **Govern** (compliance, fair
+lending, retired paths, audit), and **Admin** (API keys, tenancy). A job with several destinations
+opens a menu; a job with one is a link. **Models** is one entry with three sections — Registry
+(`/models`), Modeling (`/modeling`), and Model risk (`/mrm`, admins only). Every persona reaches the
+page its work happens on in at most two steps from the header.
+
 ---
 
 ## Core journeys
@@ -570,7 +578,8 @@ Spans: **Entity** (`/data/[type]/[id]`) → **Compliance** (`/compliance`).
 
 ### Govern the model data-science lifecycle
 
-Spans: **Modeling cockpit** (`/modeling`) → **Models** (`/models`) → **MRM** (`/mrm`).
+Spans: **Modeling cockpit** (`/modeling`) → **Models** (`/models`) → **MRM** (`/mrm`) — the three
+sections of the **Models** entry.
 
 1. A data owner defines an immutable **entity/event schema version** (fields,
    nullability, identifiers, relationships, classifications, lawful purposes,
@@ -706,8 +715,9 @@ Spans: **Compliance** (`/compliance`) → **Entity**
 Spans: **Model risk** (`/mrm`), **Observability** (`/observability`),
 **Compliance** (`/compliance`), **Audit log** (`/audit`), **API keys** (`/keys`).
 The MRM, compliance governance controls, audit, and API-keys pages are **admin
-only** — they are hidden from a non-admin's navigation and home, and the pages gate
-on the server as well.
+only** — they are hidden from a non-admin's navigation and home (Model risk is a
+section of Models that only an admin is offered), and the pages gate on the server
+as well.
 
 - **Model risk (MRM).** The SR 11-7 / SS1/23 model inventory in one register: every
   flow, predictive model, and agent, each with its validation coverage (assertions for
@@ -730,6 +740,29 @@ on the server as well.
   a key for a member of the workspace, scoped to an environment (sandbox, staging,
   production, or any) and a role no higher than the membership's; rotate it with a grace
   window, or revoke it. _Admin only._
+
+### Move off a retired path
+
+Spans: **Retired paths** (`/legacy`, under Govern) → **Experiments**, an **Agent**, or **Modeling**.
+
+Three older ways of doing things were replaced by governed ones: a percentage split on a
+deployment (by an experiment), an AI node running a registry draft outside the sandbox (by a
+governed release), and a model defined by hand (by one with lineage). Nothing that already ran on
+them stops, and recorded decisions replay unchanged; the stricter rule applies the next time the
+flow is deployed or the model approved.
+
+1. Open **Retired paths**. Entries are grouped by path; each names its flow or model, where it
+   serves, and its owner (who published the version or defined the model).
+2. Read **Keeps working**, **Will be refused**, and **What to do** on your entries.
+3. Follow the link beside the step: **Experiments** to replace a split with an experiment whose
+   arms are the two versions; the **agent** page to release the draft and deploy the release to
+   the environment, then name the template in the node and publish; **Modeling** to train the
+   model in a governed job or register its signed artifact.
+4. Return and click **Reload**. An entry leaves the list when its step is taken — for a flow, when
+   the environment is next deployed.
+
+The same list is `GET /v1/legacy-dependencies`, `ListLegacyDependencies` in the Go SDK,
+`listLegacyDependencies` in the TypeScript SDK, and `intraktible legacy` on the command line.
 
 ### Administer tenants (organizations, workspaces, memberships, quotas)
 

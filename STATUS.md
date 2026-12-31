@@ -28,8 +28,15 @@ names a record that exists, and SCIM deprovisioning ends memberships.
 
 In flight is PR #196 from `toolchain-oxlint-typescript-7` (cut from
 `ae43669`): the web lint is oxlint instead of ESLint, TypeScript is 7.1, and
-the browser tests are type-checked. **Next:** watch its CI; the owner merges.
-Then E12, the last corrective tranche, is cut from `origin/main`.
+the browser tests are type-checked. Its CI is green; the owner merges.
+
+E12, the last corrective tranche, is built on `e12-one-of-each` (stacked on the
+toolchain branch, pushed, no PR while #196 is open) and its exit evidence is
+met: an AI node outside the sandbox runs a reviewed release, a model needs
+lineage to be approved, a deployment carries no challenger, what still runs on
+the retired paths is listed for its owner, the header is grouped by job, and
+the flow page and API client are split. **Next:** when #196 merges, rebase the
+branch onto `origin/main` and open its PR.
 
 ## Standing rules (user-issued, non-negotiable)
 
@@ -69,8 +76,8 @@ crypto-shred erasure; the leader-elected scheduler; backup and restore; the
 wasm demo, which runs the real backend. The frontend calls the real `/v1` API
 on every page.
 
-**Not real.** Nothing known. What remains is convergence, E12: agents, model
-intake, and traffic splitting are each modelled twice (`BUGS.md` F-14).
+**Not real.** Nothing known. Convergence (E12, `BUGS.md` F-14) is built on its
+branch and not yet on `main`.
 
 **Not re-audited on 2026-12-30:** the internals of the decision engine, Case
 Manager, and agent governance. Earlier rounds covered them and nothing read

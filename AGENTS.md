@@ -32,9 +32,10 @@ Manager over a shared `platform/`, plus a credit-lending compliance vertical.
   agent runtime, solution packs, SSO/SCIM/RBAC, the tenancy control plane (status, membership, and
   quotas govern requests and background work), encryption and erasure, the scheduler, backup and
   restore.
-- **Not converged:** agents, model intake, and traffic splitting are each modelled twice with
-  different rigor. [PLAN.md](PLAN.md) §8b.9a (tranches E9–E12) is the corrective program; E12 is
-  what remains.
+- **Converged:** agents, model intake, and traffic splitting each have one governed path
+  ([PLAN.md](PLAN.md) §8b.9a, tranche E12). The older paths are retired, not removed from history:
+  what already ran on them keeps serving and replays unchanged, and `GET /v1/legacy-dependencies`
+  lists it with the step that replaces each.
 
 Do not treat a document's claim as evidence. A previous round marked a tranche delivered when its
 endpoints only recorded intent — check the code path that acts.
@@ -54,6 +55,10 @@ responses in the demo are simulated and must be labelled as such.
   process role (`api`, `worker`, `scheduler`). Everything is scoped to organization and workspace.
 - **Frontend:** SvelteKit + Svelte Flow, embedded in the binary. Light and dark themes; self-hosted
   fonts, no runtime CDN.
+- **Navigation:** the header groups a persona's destinations by job (build, operate, models,
+  measure, govern, admin). The API client is `#lib/api`: `web/src/lib/api.ts` re-exports one module
+  per job from `web/src/lib/api/`. The flow page keeps the canvas, the draft, and the test run;
+  each tab's panel is a component beside it.
 - **Personas:** a client-side "view as" switch re-prioritises navigation, home dashboard, and visual
   treatment for nine viewers (designer, developer, risk operator, team manager, product, modeler,
   model validator, executive, evaluator). It is a presentation preference, **not** RBAC — RBAC is
