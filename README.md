@@ -106,6 +106,7 @@ intraktible replay                    # rebuild projections from the log into a 
 intraktible replay --as-of 42         # time-travel: rebuild as of seq 42 (read-only rollback)
 intraktible export --flow credit --format mermaid   # export a flow: mermaid | mermaid-state | bpmn | dot | json
 intraktible export --decision <id> --format dot      # export a recorded run: mermaid | dot | json
+intraktible legacy                    # against a running server: what still runs on a retired path, and the step for each
 ```
 
 ### Docker (no Go/Node toolchain needed)

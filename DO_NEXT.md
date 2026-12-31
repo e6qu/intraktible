@@ -89,9 +89,10 @@ and add the `WHAT_WE_DID.md` line when the PR merges.
    step. The Retired paths page (`web/src/routes/legacy/`, under Govern) shows it grouped by
    path; the Go and TypeScript SDKs and `intraktible legacy` return it. Evidence:
    `TestEveryDependencyOnARetiredPathIsListedUntilItsStepIsTaken`
-   (`decision-engine/legacy_e2e_test.go`), `web/src/lib/legacy.test.ts`. The page's populated
-   state is covered by the Vitest helpers and the Go test, not by a browser test: the native
-   harness cannot plant pre-change history through the API.
+   (`decision-engine/legacy_e2e_test.go`), `web/src/lib/legacy.test.ts`, `web/e2e/legacy.spec.ts`.
+   The browser test reads the real, empty list and then shows the page a stubbed answer with one
+   entry of each kind: nothing can be put on a retired path through the API any more, so the
+   native harness cannot plant one.
 5. **Surface — done on the branch.** The header groups a persona's destinations by job
    (`navGroupsFor` in `web/src/lib/persona.ts`, `web/src/lib/NavMenu.svelte`, a native popover);
    Models is one entry with Registry, Modeling, and Model risk as sections
@@ -159,6 +160,6 @@ and add the `WHAT_WE_DID.md` line when the PR merges.
 - **The API client's normalizations are not fallbacks.** `normalizeFlow`'s `f.versions ?? []` absorbs Go
   `omitempty` on a 200; `res.json().catch(() => ({}))` in `errorOrStatus` parses an error body on a
   path that then throws.
-- **The UI is wired to the real `/v1` API**; `mock` under `web/src/routes/` refers to the wasm
-  demo's fetch bridge.
+- **The UI is wired to the real `/v1` API**; the wasm demo reaches the same backend through a
+  fetch bridge (`web/src/lib/backend/`).
 - **The `shauth-sso` CI job passes with the browser gate in place.**

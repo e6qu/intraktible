@@ -83,7 +83,7 @@ export async function getMrmReport(
 }
 
 // The MRM report as CSV/Markdown text — the page wraps it in a Blob download (an
-// <a href> would escape the demo's fetch mock and 404 on the static host).
+// <a href> would escape the demo's fetch bridge and 404 on the static host).
 export async function mrmReportText(
   key: string,
   format: 'csv' | 'md',
@@ -166,7 +166,7 @@ export async function getFairLendingReport(
 }
 
 // The report as CSV/Markdown text — the page wraps it in a Blob download (an
-// <a href> would escape the demo's fetch mock and 404 on the static host).
+// <a href> would escape the demo's fetch bridge and 404 on the static host).
 export async function fairLendingReportText(
   key: string,
   params: FairLendingParams,
@@ -298,7 +298,7 @@ export async function setAdverseActionSettings(
 }
 
 // adverseActionNotice fetches the ECOA / Reg B notice for a declined decision as text
-// (wrapped in a Blob download by the caller, so it survives the demo's fetch mock).
+// (wrapped in a Blob download by the caller, so it survives the demo's fetch bridge).
 export async function adverseActionNotice(
   key: string,
   decisionId: string,

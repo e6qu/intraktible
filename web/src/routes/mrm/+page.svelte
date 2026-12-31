@@ -37,9 +37,9 @@
     }
   }
 
-  // Fetch the report bytes through the app's fetch (so the demo's window.fetch mock can
+  // Fetch the report bytes through the app's fetch (so the demo's fetch bridge can
   // serve them) and offer a Blob download — an <a href="/v1/..."> would be a browser
-  // navigation that escapes the mock and 404s on the static demo host.
+  // navigation that escapes the bridge and 404s on the static demo host.
   async function downloadReport(format: 'csv' | 'md'): Promise<void> {
     try {
       const blob = new Blob([await mrmReportText(key, format)], {

@@ -11,9 +11,10 @@ function nav(page: Page) {
   return page.getByRole('navigation', { name: 'Primary' });
 }
 // A destination is offered when its link is in the header. Destinations under a
-// job stay closed until the job is opened, so presence is counted, not visibility.
+// job stay closed until the job is opened, so presence is counted, not visibility,
+// and the query has to include what a closed menu hides.
 function navLink(page: Page, label: string) {
-  return nav(page).getByRole('link', { name: label, exact: true });
+  return nav(page).getByRole('link', { name: label, exact: true, includeHidden: true });
 }
 
 // Each persona lands on its own home composition. Assert the distinguishing signal

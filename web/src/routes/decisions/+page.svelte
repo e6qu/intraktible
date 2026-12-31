@@ -95,7 +95,7 @@
   let exporting = $state(false);
   // Export every row the applied filter matches (not just the visible page) so the CSV
   // covers the same set the filter describes — fetched with no limit, matching the audit
-  // Blob-download idiom (an <a href="/v1/…"> would escape the demo's fetch mock).
+  // Blob-download idiom (an <a href="/v1/…"> would escape the demo's fetch bridge).
   async function exportCsv() {
     if (exporting) return;
     exporting = true;

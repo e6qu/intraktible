@@ -99,10 +99,11 @@ test('switching demo role updates the role-gated navigation', async ({ page }) =
   await page.addInitScript(() => localStorage.setItem('intraktible-persona', 'manager'));
   await page.goto('');
   // Scope to the primary nav (the role-gated surface); the persona home has its own
-  // action chips. The destination sits under Govern, closed until that job is opened.
+  // action chips. The destination sits under Govern, closed until that job is opened,
+  // so the query includes what a closed menu hides.
   const navAudit = page
     .getByRole('navigation', { name: 'Primary' })
-    .getByRole('link', { name: 'Audit', exact: true });
+    .getByRole('link', { name: 'Audit', exact: true, includeHidden: true });
   await expect(navAudit).toHaveCount(1); // default identity is the admin (Ava)
 
   await page

@@ -130,10 +130,11 @@ Execution runtime, decide API, and decision history (the decision event stream, 
   stable effect idempotency key where supported, and an indeterminate
   at-least-once effect is explicitly abandoned rather than silently duplicated.
 - **Versioning / rollout:** `POST /v1/flows/{flow_id}/deployments` pins which
-  version is live per environment. Its optional legacy `challenger_pct` routing is
-  retained for wire compatibility; new controlled tests use the first-class
-  experiment aggregate below. With no deployment, decide falls back to the latest
-  version.
+  version is live per environment. A deployment carries no challenger: a body
+  that sends `challenger_version` or `challenger_pct` is a 400, and versions are
+  compared in the experiment aggregate below. A split recorded before that keeps
+  routing until its environment is next deployed (`GET /v1/legacy-dependencies`
+  lists it). With no deployment, decide falls back to the latest version.
 - **Governed experiments (`decision-engine/experiments`):** `/v1/experiments`
   owns hypothesis, owner, stable subject-key/eligibility expressions, exact version
   arms and basis-point allocation, salt, primary KPI, minimum sample/effect,

@@ -59,7 +59,7 @@ export interface EventAck {
 export function authHeaders(key: string): Record<string, string> {
   // X-Requested-With satisfies the backend's CSRF check for cookie-authenticated
   // requests — a cross-site form/navigation can't set a custom header. Harmless on
-  // API-key requests (which the check exempts) and on the demo's fetch mock.
+  // API-key requests (which the check exempts) and on the demo's fetch bridge.
   const h: Record<string, string> = { 'X-Requested-With': 'intraktible' };
   if (key) h['X-Api-Key'] = key;
   return h;
