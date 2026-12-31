@@ -13,16 +13,16 @@ Each entry carries the evidence needed to act on it cold; the one-line register 
 ## Queue
 
 The defects below were read from `main` at `d558775` on 2026-12-30; E9 (PR #193, `8ed0804`), E10
-(PR #194, `b2aa8bf`), and E11 (PR #195, `ae43669`) have since closed their share. The build-or-cut
-choices were delegated by the owner and are recorded as decided in PLAN §8b.9a — do not reopen
-them.
+(PR #194, `b2aa8bf`), and E11 (PR #195, `ae43669`) have since closed their share, and E12 (PR #197)
+closes the rest. The build-or-cut choices were delegated by the owner and are recorded as decided
+in PLAN §8b.9a — do not reopen them.
 
-**In flight:** PR #196 (branch `toolchain-oxlint-typescript-7`, cut from `ae43669`): the web lint
-moves from ESLint to oxlint and TypeScript goes to 7. Watch its CI; the owner merges.
+**In flight:** PR #197 (branch `e12-one-of-each`, rebased onto `918748c`): E12, the last corrective
+tranche. Watch its CI; the owner merges.
 
-**When #196 merges:** add its line to `WHAT_WE_DID.md`, `git fetch`, rebase `e12-one-of-each`
-onto `origin/main` (`git rebase --onto origin/main e8ae575 e12-one-of-each`), push it, and open the
-E12 PR. E12's exit evidence is met on the branch; what remains is its CI and the merge.
+**When #197 merges:** add its line to `WHAT_WE_DID.md`, delete the E12 section below, mark E12
+delivered in PLAN §8b.9a and BUGS with the merge commit, and `git fetch`. The corrective program is
+then complete; the next work is chosen from PLAN §8b.10 and §9 with the owner.
 
 ### Carried over
 
@@ -35,8 +35,7 @@ E12 PR. E12's exit evidence is met on the branch; what remains is its CI and the
 
 ### E12 — one of each
 
-On branch `e12-one-of-each`, stacked on the toolchain branch and pushed without a PR (one open PR
-at a time). Spec and exit evidence: PLAN §8b.9a E12. All six parts are built; delete this section
+PR #197, branch `e12-one-of-each`. Spec and exit evidence: PLAN §8b.9a E12. All six parts are built; delete this section
 and add the `WHAT_WE_DID.md` line when the PR merges.
 
 1. **Traffic splitting — done on the branch.** `domain.DeployVersion` and the deploy HTTP body

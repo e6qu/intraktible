@@ -590,7 +590,7 @@ How it is built, and what was decided in the build:
 model cannot be approved for production; one journey per persona reaches its work in at most two
 navigation steps.
 
-*Exit evidence met 2026-12-31 on branch `e12-one-of-each`; its PR opens when #196 lands.*
+*Exit evidence met 2026-12-31 (PR #197).*
 
 How it is built, and what was decided in the build:
 

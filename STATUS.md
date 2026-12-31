@@ -26,17 +26,16 @@ subsystem sends, tenancy governs access and background work, quotas are
 metered, external model artifacts have a trust anchor, a case evidence link
 names a record that exists, and SCIM deprovisioning ends memberships.
 
-In flight is PR #196 from `toolchain-oxlint-typescript-7` (cut from
-`ae43669`): the web lint is oxlint instead of ESLint, TypeScript is 7.1, and
-the browser tests are type-checked. Its CI is green; the owner merges.
+PR #196 (squash-merged 2026-12-31 as `918748c`) moved the web lint from ESLint
+to oxlint and TypeScript to 7.1, and type-checks the browser tests.
 
-E12, the last corrective tranche, is built on `e12-one-of-each` (stacked on the
-toolchain branch, pushed, no PR while #196 is open) and its exit evidence is
-met: an AI node outside the sandbox runs a reviewed release, a model needs
-lineage to be approved, a deployment carries no challenger, what still runs on
-the retired paths is listed for its owner, the header is grouped by job, and
-the flow page and API client are split. **Next:** when #196 merges, rebase the
-branch onto `origin/main` and open its PR.
+In flight is PR #197 from `e12-one-of-each` (rebased onto `918748c`): E12, the
+last corrective tranche. Its exit evidence is met: an AI node outside the
+sandbox runs a reviewed release, a model needs lineage to be approved, a
+deployment carries no challenger, what still runs on the retired paths is
+listed for its owner, the header is grouped by job, and the flow page and API
+client are split. **Next:** watch its CI; the owner merges. With it the
+corrective program (PLAN §8b.9a) is complete.
 
 ## Standing rules (user-issued, non-negotiable)
 
@@ -76,8 +75,8 @@ crypto-shred erasure; the leader-elected scheduler; backup and restore; the
 wasm demo, which runs the real backend. The frontend calls the real `/v1` API
 on every page.
 
-**Not real.** Nothing known. Convergence (E12, `BUGS.md` F-14) is built on its
-branch and not yet on `main`.
+**Not real.** Nothing known. Convergence (E12, `BUGS.md` F-14) is built in
+PR #197 and not yet on `main`.
 
 **Not re-audited on 2026-12-30:** the internals of the decision engine, Case
 Manager, and agent governance. Earlier rounds covered them and nothing read
@@ -97,7 +96,7 @@ since contradicts those rounds.
 - `GET /source` is the AGPL source offer; an operator running a modified build
   sets `INTRAKTIBLE_SOURCE_URL`.
 - Pre-commit hooks are not installed in this checkout: run the gates by hand.
-- `npm run lint` is oxlint (PR #196), which reads only the
+- `npm run lint` is oxlint, which reads only the
   `<script>` block of a component; template rules are a Vitest test
   (`web/src/lib/components.test.ts`). `svelte-check` calls its TypeScript 7
   mode experimental, and under it a SvelteKit route file (`+layout.ts`) needs
