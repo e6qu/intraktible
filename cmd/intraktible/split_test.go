@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/e6qu/intraktible/platform/eventlog"
 	"github.com/e6qu/intraktible/platform/testutil"
 )
 
@@ -60,13 +62,13 @@ const splitKey = "split-test-bootstrap-key"
 // module is one `serve` process of the split profile.
 type module struct {
 	t    *testing.T
+	name string
 	base string
-	out  *bytes.Buffer
 }
 
-// serveModule starts `serve --modules=<name>` on the shared data directory, the
-// way the split profile's compose file does, and waits until it is ready.
-func serveModule(t *testing.T, dataDir, name string) *module {
+// startModule starts `serve --modules=<name>` on the shared data directory, the way
+// the split profile's compose file does, without waiting for it.
+func startModule(t *testing.T, dataDir, name string) *module {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -83,7 +85,6 @@ func serveModule(t *testing.T, dataDir, name string) *module {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	m := &module{t: t, base: "http://" + addr, out: out}
 	t.Cleanup(func() {
 		_ = cmd.Process.Signal(syscall.SIGTERM)
 		_ = cmd.Wait()
@@ -91,17 +92,41 @@ func serveModule(t *testing.T, dataDir, name string) *module {
 			t.Logf("--modules=%s output:\n%s", name, out.String())
 		}
 	})
-	if !testutil.EventuallyWithin(t, 30*time.Second, func() bool {
-		res, err := http.Get(m.base + "/readyz") // #nosec G107 -- a process this test started on loopback
-		if err != nil {
-			return false
-		}
-		defer func() { _ = res.Body.Close() }()
-		return res.StatusCode == http.StatusOK
+	return &module{t: t, name: name, base: "http://" + addr}
+}
+
+// probe asks a probe endpoint once and returns the status code and the reported
+// status, or zero when the process did not answer in time.
+func (m *module) probe(path string) (int, string) {
+	client := http.Client{Timeout: 500 * time.Millisecond}
+	res, err := client.Get(m.base + path) // #nosec G107 -- a process this test started on loopback
+	if err != nil {
+		return 0, ""
+	}
+	defer func() { _ = res.Body.Close() }()
+	var body struct {
+		Status string `json:"status"`
+	}
+	_ = json.NewDecoder(res.Body).Decode(&body)
+	return res.StatusCode, body.Status
+}
+
+// ready waits until the process takes traffic.
+func (m *module) ready() *module {
+	m.t.Helper()
+	if !testutil.EventuallyWithin(m.t, 60*time.Second, func() bool {
+		code, _ := m.probe("/readyz")
+		return code == http.StatusOK
 	}) {
-		t.Fatalf("--modules=%s never became ready", name)
+		m.t.Fatalf("--modules=%s never became ready", m.name)
 	}
 	return m
+}
+
+// serveModule starts a module's process and waits until it is ready.
+func serveModule(t *testing.T, dataDir, name string) *module {
+	t.Helper()
+	return startModule(t, dataDir, name).ready()
 }
 
 // call sends one request as the bootstrap operator and decodes a JSON answer.
@@ -232,5 +257,71 @@ func TestProcessesSplitByModuleEachServeWhatTheOtherRecorded(t *testing.T) {
 		}) {
 			t.Fatalf("--modules=%s lists %d audit entries for %d review requests", name, len(audit.Entries), reviews)
 		}
+	}
+}
+
+// The first start of a release on a durable store replays the whole event log
+// into the read models before it serves. For as long as that takes the process
+// answers its probes: alive, and not ready. One that held its port and said
+// nothing would be killed by its liveness probe partway, and start over.
+func TestAProcessAnswersItsProbesWhileItRebuilds(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the compiled program against a long event log")
+	}
+	dataDir := t.TempDir()
+	log, err := eventlog.OpenSQLiteLog(dataDir, eventlog.DefaultPollInterval)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const history = 40000
+	for i := 0; i < history; i++ {
+		if _, err := eventlog.AppendJSON(context.Background(), log, "default", "main", "operator", "notes", "note.added",
+			time.Unix(int64(i), 0).UTC(), map[string]int{"n": i}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := log.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	process := startModule(t, dataDir, "all")
+	var alive, notReady, silent int
+	deadline := time.Now().Add(60 * time.Second)
+	for listening := false; ; {
+		if time.Now().After(deadline) {
+			t.Fatal("the process never became ready")
+		}
+		health, healthStatus := process.probe("/healthz")
+		ready, readyStatus := process.probe("/readyz")
+		if ready == http.StatusOK {
+			break
+		}
+		switch {
+		case health == 0 && !listening:
+			// Not bound yet: the program is still starting up.
+			time.Sleep(2 * time.Millisecond)
+			continue
+		case health == 0:
+			silent++
+		case health == http.StatusOK && healthStatus == "starting":
+			alive++
+		}
+		listening = listening || health != 0
+		if ready == http.StatusServiceUnavailable && readyStatus == "starting" {
+			notReady++
+		}
+	}
+	if silent > 0 {
+		t.Fatalf("the process left %d liveness probes unanswered while it rebuilt", silent)
+	}
+	if alive == 0 || notReady == 0 {
+		t.Fatalf("while rebuilding %d events the process was seen alive %d times and not ready %d times; want both at least once",
+			history, alive, notReady)
+	}
+	var audit struct {
+		Total int `json:"total"`
+	}
+	if code := process.call(http.MethodGet, "/v1/audit?type=note.added&limit=1", nil, &audit); code != http.StatusOK || audit.Total != history {
+		t.Fatalf("once ready the process serves %d of the %d events it replayed (status %d)", audit.Total, history, code)
 	}
 }
