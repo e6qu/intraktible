@@ -382,6 +382,17 @@ func (p Provider) Predict(ctx context.Context, id identity.Identity, model strin
 	if pred.Probability != nil {
 		resp["probability"] = *pred.Probability
 	}
+	if pred.Points != nil {
+		resp["points"] = *pred.Points
+	}
+	// How the applicant came to that probability, where the model can say: recorded
+	// with the prediction, so the explanation a reviewer reads later is the one the
+	// decision was made with and not one recomputed from a model that has since
+	// been redefined.
+	if pred.Baseline != nil {
+		resp["baseline"] = *pred.Baseline
+		resp["contributions"] = pred.Contributions
+	}
 	if names := spec.FeatureNames(); len(names) > 0 {
 		fv := make(map[string]float64, len(names))
 		for _, name := range names {

@@ -5,7 +5,7 @@
 // each. The rules themselves are the server's; this mirrors them so the form
 // offers only what will be accepted.
 
-import type { TrainingParameters, TrainReport } from '#lib/api';
+import type { BinaryEvaluation, TrainingParameters, TrainReport } from '#lib/api';
 import type { TrainingRuntime } from '#lib/enums.generated';
 
 export const RUNTIME_LABEL: Record<TrainingRuntime, string> = {
@@ -34,6 +34,13 @@ export interface TrainingControls {
   trees: number;
   depth: number;
   minLeaf: number;
+  /** Fit a calibration to the validation partition after the fit. */
+  calibrate: boolean;
+  /** Report points as well as a probability, on the scale below. */
+  scale: boolean;
+  basePoints: number;
+  baseOdds: number;
+  pdo: number;
 }
 
 export const DEFAULT_CONTROLS: TrainingControls = {
@@ -42,11 +49,29 @@ export const DEFAULT_CONTROLS: TrainingControls = {
   iterations: 200,
   trees: 100,
   depth: 3,
-  minLeaf: 20
+  minLeaf: 20,
+  calibrate: false,
+  scale: false,
+  basePoints: 600,
+  baseOdds: 50,
+  pdo: 20
 };
 
 /** The parameters the chosen runtime reads. The other runtime's controls are left out: the server refuses them. */
 export function trainingParameters(controls: TrainingControls): TrainingParameters {
+  const parameters = runtimeParameters(controls);
+  if (controls.calibrate) parameters.calibrate = true;
+  if (controls.scale) {
+    parameters.scaling = {
+      base_points: controls.basePoints,
+      base_odds: controls.baseOdds,
+      pdo: controls.pdo
+    };
+  }
+  return parameters;
+}
+
+function runtimeParameters(controls: TrainingControls): TrainingParameters {
   switch (controls.runtime) {
     case 'intraktible-logistic/v1':
       return { iterations: controls.iterations, learning_rate: controls.learningRate };
@@ -58,6 +83,21 @@ export function trainingParameters(controls: TrainingControls): TrainingParamete
         learning_rate: controls.learningRate
       };
   }
+}
+
+/** What a points scale says in words, for the line under its inputs. */
+export function scaleSentence(controls: TrainingControls): string {
+  return `${controls.basePoints} points at odds of ${controls.baseOdds} to 1 against the labelled event; every doubling of the odds adds ${controls.pdo}.`;
+}
+
+/**
+ * Which partitions the fit will read, and so which are left to evaluate it on. The
+ * boosted runtime and a calibration both read the validation partition.
+ */
+export function evaluatedOn(controls: TrainingControls): string {
+  return controls.runtime === 'intraktible-gbm/v1' || controls.calibrate
+    ? 'Evaluated on the test partition only: the fit reads the validation partition.'
+    : 'Evaluated on the validation and test partitions.';
 }
 
 /**
@@ -72,7 +112,7 @@ export function trainingIdempotencyKey(
 ): string {
   const parameters = trainingParameters(controls);
   const settings = Object.entries(parameters)
-    .map(([name, value]) => `${name}=${String(value)}`)
+    .map(([name, value]) => `${name}=${JSON.stringify(value)}`)
     .sort()
     .join(',');
   return `ui-training-${model}-${snapshot}-${controls.runtime}-${settings}`;
@@ -105,6 +145,13 @@ export function reportFacts(report: TrainReport): ReportFact[] {
     });
   }
   facts.push({ label: 'Training log-loss', value: report.train_log_loss.toFixed(4) });
+  if (report.calibration) {
+    const fit = report.calibration;
+    facts.push({
+      label: 'Calibration',
+      value: `slope ${fit.slope.toFixed(3)}, offset ${fit.offset.toFixed(3)} from ${fit.rows} validation rows`
+    });
+  }
   if (report.folds > 0) {
     facts.push({
       label: 'Cross-validated AUC',
@@ -112,6 +159,18 @@ export function reportFacts(report: TrainReport): ReportFact[] {
     });
   }
   return facts;
+}
+
+/**
+ * How far the model's probabilities are from what happened, on rows nothing was
+ * fitted to. A calibrated model is shown beside itself without the calibration.
+ */
+export function calibrationSentence(report: BinaryEvaluation): string | null {
+  if (report.calibration_error === undefined) return null;
+  const now = `Calibration error ${report.calibration_error.toFixed(3)}`;
+  return report.uncalibrated_calibration_error === undefined
+    ? now
+    : `${now}, ${report.uncalibrated_calibration_error.toFixed(3)} without the calibration`;
 }
 
 /** What the importance column measures for this fit. */

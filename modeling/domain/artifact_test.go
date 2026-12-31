@@ -52,21 +52,53 @@ func TestATrainingRequestCarriesOnlyItsRuntimesParameters(t *testing.T) {
 	}
 }
 
-func TestARuntimeNamesThePartitionsItsFitReads(t *testing.T) {
+// A row the fit has read cannot say how the model does on rows it has not, so what
+// a request reads decides what its evaluation may score.
+func TestARequestNamesThePartitionsItsFitReads(t *testing.T) {
+	calibrated := domain.TrainingParameters{Calibrate: true}
 	for _, tc := range []struct {
-		runtime   domain.TrainingRuntime
-		partition string
-		reads     bool
+		name       string
+		runtime    domain.TrainingRuntime
+		parameters domain.TrainingParameters
+		reads      map[string]bool
 	}{
-		{domain.RuntimeLogisticV1, "train", true},
-		{domain.RuntimeLogisticV1, "validation", false},
-		{domain.RuntimeLogisticV1, "test", false},
-		{domain.RuntimeGBMV1, "train", true},
-		{domain.RuntimeGBMV1, "validation", true},
-		{domain.RuntimeGBMV1, "test", false},
+		{"logistic", domain.RuntimeLogisticV1, domain.TrainingParameters{}, map[string]bool{"train": true, "validation": false, "test": false}},
+		{"logistic, calibrated", domain.RuntimeLogisticV1, calibrated, map[string]bool{"train": true, "validation": true, "test": false}},
+		{"boosted", domain.RuntimeGBMV1, domain.TrainingParameters{}, map[string]bool{"train": true, "validation": true, "test": false}},
+		{"boosted, calibrated", domain.RuntimeGBMV1, calibrated, map[string]bool{"train": true, "validation": true, "test": false}},
 	} {
-		if got := tc.runtime.ReadsPartition(tc.partition); got != tc.reads {
-			t.Errorf("%s reads %s = %v, want %v", tc.runtime, tc.partition, got, tc.reads)
+		request := trainingRequest(tc.runtime, tc.parameters)
+		for partition, want := range tc.reads {
+			if got := request.ReadsPartition(partition); got != want {
+				t.Errorf("%s reads %s = %v, want %v", tc.name, partition, got, want)
+			}
+		}
+	}
+}
+
+func TestATrainingRequestRefusesAScaleThatIsNotOne(t *testing.T) {
+	scale := func(basePoints, baseOdds, pdo float64) domain.TrainingParameters {
+		return domain.TrainingParameters{Scaling: &domain.ScoreScaling{
+			BasePoints: basePoints, BaseOdds: baseOdds, PDO: pdo,
+		}}
+	}
+	for _, runtime := range []domain.TrainingRuntime{domain.RuntimeLogisticV1, domain.RuntimeGBMV1} {
+		if err := trainingRequest(runtime, scale(600, 50, 20)).Validate(); err != nil {
+			t.Fatalf("%s refused a points scale: %v", runtime, err)
+		}
+	}
+	for _, tc := range []struct {
+		name       string
+		parameters domain.TrainingParameters
+		want       string
+	}{
+		{"no points to double the odds", scale(600, 50, 0), "pdo must be finite and above 0"},
+		{"points that fall as the odds improve", scale(600, 50, -20), "pdo must be finite and above 0"},
+		{"no base odds", scale(600, 0, 20), "base_odds must be finite and above 0"},
+	} {
+		err := trainingRequest(domain.RuntimeLogisticV1, tc.parameters).Validate()
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: error = %v, want one containing %q", tc.name, err, tc.want)
 		}
 	}
 }

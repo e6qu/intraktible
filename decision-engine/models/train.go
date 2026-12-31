@@ -81,6 +81,9 @@ type TrainReport struct {
 	ValidationRows    int     `json:"validation_rows,omitempty"`     // rows that decided where boosting stopped
 	ValidationLogLoss float64 `json:"validation_log_loss,omitempty"` // their log-loss at the kept round
 	StoppedEarly      bool    `json:"stopped_early,omitempty"`       // fewer trees were kept than were asked for
+
+	// Calibration is present when the fit was followed by one.
+	Calibration *CalibrationFit `json:"calibration,omitempty"`
 }
 
 // FitLogistic fits a logistic-regression model to rows and returns a servable Spec
@@ -165,6 +168,7 @@ func fitStandardized(rows []Row, feats []string, opts TrainOptions) (Spec, []flo
 
 	// De-standardize: wᵢ·(xᵢ-meanᵢ)/stdᵢ = (wᵢ/stdᵢ)·xᵢ - wᵢ·meanᵢ/stdᵢ.
 	coef := make(map[string]float64, len(feats))
+	reference := make(map[string]float64, len(feats))
 	intercept := b
 	for j, f := range feats {
 		if std[j] == 0 {
@@ -172,11 +176,13 @@ func fitStandardized(rows []Row, feats []string, opts TrainOptions) (Spec, []flo
 		}
 		coef[f] = w[j] / std[j]
 		intercept -= w[j] * mean[j] / std[j]
+		// A prediction is explained against the average training row.
+		reference[f] = mean[j]
 	}
 	if len(coef) == 0 {
 		return Spec{}, nil, fmt.Errorf("models: no non-constant features to fit")
 	}
-	return Spec{Kind: KindLogistic, Intercept: intercept, Coefficients: coef}, w, nil
+	return Spec{Kind: KindLogistic, Intercept: intercept, Coefficients: coef, Reference: reference}, w, nil
 }
 
 // gradientDescent minimizes the L2-regularized logistic log-loss by batch gradient

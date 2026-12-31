@@ -348,3 +348,119 @@ test('a modeler trains gradient-boosted trees from the page and reads what the f
   expect(view.spec.trees.length).toBeGreaterThan(0);
   expect(view.lineage?.runtime).toBe('intraktible-gbm/v1');
 });
+
+test('a modeler asks for a score in points and a reviewer reads why an applicant got theirs', async ({
+  page,
+  request
+}) => {
+  const suffix = Math.random().toString(36).slice(2, 8);
+  const owner = await secondActor(request, 'editor', suffix);
+  const checker = await secondActor(request, 'approver', suffix);
+  const governed = await trainGovernedModel(request, suffix, owner, checker);
+  const scoredName = `${governed.modelName}-scored`;
+
+  await page.goto('/modeling');
+  const panel = page.getByRole('region', { name: 'Training & independent evaluation' });
+  const form = panel.locator('form', { hasText: 'Reproducible training' });
+  await form.getByLabel('Model name').fill(scoredName);
+  await form.getByLabel('Snapshot').selectOption(governed.snapshotId);
+
+  // The scale's inputs appear with the choice, and say what they mean in words.
+  await expect(form.getByLabel('Base points')).toHaveCount(0);
+  await form.getByLabel('Report a score in points').check();
+  await form.getByLabel('Base points').fill('650');
+  await form.getByLabel('Base odds (to 1)').fill('1');
+  await form.getByLabel('Points to double the odds').fill('40');
+  await expect(form).toContainText('650 points at odds of 1 to 1');
+  // A calibration is fitted to the validation partition, which the evaluation then gives up.
+  const evaluatedOn = form.getByTestId('training-evaluated-on');
+  await expect(evaluatedOn).toContainText('validation and test');
+  await form.getByLabel('Calibrate on the validation partition').check();
+  await expect(evaluatedOn).toContainText('test partition only');
+  await form.getByLabel('Calibrate on the validation partition').uncheck();
+  await form.getByLabel('Code revision').fill(`e2e-scored@${suffix}`);
+  await form.getByRole('button', { name: 'Queue deterministic fit' }).click();
+
+  await expect
+    .poll(
+      async () => {
+        const model = await request.get(`/v1/models/${scoredName}`, { headers: owner.headers });
+        if (!model.ok()) return null;
+        const view = (await model.json()) as { spec: { scaling?: { pdo: number } } };
+        return view.spec.scaling?.pdo ?? null;
+      },
+      { timeout: 30_000 }
+    )
+    .toBe(40);
+
+  // The evaluation says how far the model's probabilities are from what happened.
+  await page.getByRole('button', { name: 'Reload evidence' }).click();
+  await expect(panel.getByTestId('evaluation-calibration').first()).toContainText(
+    /Calibration error \d\.\d{3}/
+  );
+
+  // Decide with it, and open the decision.
+  const flowRes = await request.post('/v1/flows', {
+    headers: owner.headers,
+    data: { slug: `scored-${suffix}`, name: 'Scored' }
+  });
+  expect(flowRes.ok(), await flowRes.text()).toBeTruthy();
+  const { flow_id } = (await flowRes.json()) as { flow_id: string };
+  const published = await request.post(`/v1/flows/${flow_id}/versions`, {
+    headers: owner.headers,
+    data: {
+      graph: {
+        nodes: [
+          { id: 'in', type: 'input' },
+          { id: 'score', type: 'predict', config: { model: scoredName, output: 'risk' } },
+          { id: 'out', type: 'output' }
+        ],
+        edges: [
+          { from: 'in', to: 'score' },
+          { from: 'score', to: 'out' }
+        ]
+      }
+    }
+  });
+  expect(published.ok(), await published.text()).toBeTruthy();
+  const decided = await request.post(`/v1/flows/scored-${suffix}/sandbox/decide`, {
+    headers: owner.headers,
+    data: { data: { signal_sum_30d: 83 } }
+  });
+  expect(decided.ok(), await decided.text()).toBeTruthy();
+  const { decision_id } = (await decided.json()) as { decision_id: string };
+
+  await page.goto(`/decisions/${decision_id}`);
+  const explanation = page.getByTestId('prediction-explanation');
+  await expect(explanation).toContainText('gives the reference applicant');
+  await expect(explanation.getByTestId('prediction-points')).toContainText(/^\d+ points$/);
+  // One row for the model's one input, with a signed movement beside its bar.
+  const row = explanation.getByRole('row', { name: /signal_sum_30d/ });
+  await expect(row).toContainText(/[+−]\d+\.\d{2}/);
+
+  // What the page shows is what the decision recorded, and it adds up.
+  const trace = await request.get(`/v1/decisions/${decision_id}`, { headers: owner.headers });
+  const body = (await trace.json()) as {
+    nodes: {
+      node_id: string;
+      output: {
+        risk: {
+          probability: number;
+          points: number;
+          baseline: number;
+          contributions: Record<string, number>;
+        };
+      };
+    }[];
+  };
+  const scored = body.nodes.find((node) => node.node_id === 'score');
+  if (!scored) throw new Error('the decision recorded no score node');
+  const recorded = scored.output.risk;
+  const logOdds = Math.log(recorded.probability / (1 - recorded.probability));
+  expect(recorded.baseline + recorded.contributions.signal_sum_30d).toBeCloseTo(logOdds, 9);
+  // Even odds score 650 and every doubling adds 40.
+  expect(recorded.points).toBeCloseTo(650 - (40 / Math.LN2) * logOdds, 6);
+  await expect(explanation.getByTestId('prediction-points')).toHaveText(
+    `${Math.round(recorded.points)} points`
+  );
+});

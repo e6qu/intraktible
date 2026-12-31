@@ -24,22 +24,6 @@ func (runtime TrainingRuntime) Valid() bool {
 	return runtime == RuntimeLogisticV1 || runtime == RuntimeGBMV1
 }
 
-// ReadsPartition reports whether the runtime's fit reads a partition's labels. The
-// logistic runtime fits the train partition. The boosted runtime also reads the
-// validation partition, to decide where boosting stops. A row the fit has read is
-// not evidence of how the model does on rows it has not, so an evaluation leaves
-// those partitions out.
-func (runtime TrainingRuntime) ReadsPartition(partition string) bool {
-	switch partition {
-	case "train":
-		return true
-	case "validation":
-		return runtime == RuntimeGBMV1
-	default:
-		return false
-	}
-}
-
 // TrainingParameters are the deterministic trainer controls. LearningRate, L2, and
 // Folds mean the same to both runtimes; Iterations is the logistic runtime's alone,
 // and Trees, Depth, MinLeaf, Bins, and Patience are the boosted runtime's. A zero
@@ -55,6 +39,37 @@ type TrainingParameters struct {
 	MinLeaf  int `json:"min_leaf,omitempty"`
 	Bins     int `json:"bins,omitempty"`
 	Patience int `json:"patience,omitempty"`
+
+	// Calibrate fits a calibration to the validation partition after the fit, for
+	// either runtime. Scaling makes the published model report points as well as a
+	// probability.
+	Calibrate bool          `json:"calibrate,omitempty"`
+	Scaling   *ScoreScaling `json:"scaling,omitempty"`
+}
+
+// ScoreScaling is the points scale a trained model reports on. The odds are those
+// against the event the dataset labels: for a default label, good-to-bad. An
+// applicant at BaseOdds scores BasePoints, and every doubling of the odds adds PDO.
+type ScoreScaling struct {
+	BasePoints float64 `json:"base_points"`
+	BaseOdds   float64 `json:"base_odds"`
+	PDO        float64 `json:"pdo"`
+}
+
+func (scaling *ScoreScaling) validate() error {
+	if scaling == nil {
+		return nil
+	}
+	switch {
+	case !(scaling.PDO > 0) || math.IsInf(scaling.PDO, 0):
+		return errors.New("modeling: scaling pdo must be finite and above 0")
+	case !(scaling.BaseOdds > 0) || math.IsInf(scaling.BaseOdds, 0):
+		return errors.New("modeling: scaling base_odds must be finite and above 0")
+	case math.IsNaN(scaling.BasePoints) || math.IsInf(scaling.BasePoints, 0):
+		return errors.New("modeling: scaling base_points must be finite")
+	default:
+		return nil
+	}
 }
 
 // forRuntime rejects a control that the runtime does not read. A request that sets
@@ -81,7 +96,7 @@ func (parameters TrainingParameters) forRuntime(runtime TrainingRuntime) error {
 			}
 		}
 	}
-	return nil
+	return parameters.Scaling.validate()
 }
 
 // TrainingRequest pins every input needed to reproduce a fit.
@@ -93,6 +108,22 @@ type TrainingRequest struct {
 	Parameters     TrainingParameters `json:"parameters"`
 	Seed           int64              `json:"seed"`
 	IdempotencyKey string             `json:"idempotency_key"`
+}
+
+// ReadsPartition reports whether the request's fit reads a partition's labels.
+// Every fit reads the train partition. The validation partition is read by the
+// boosted runtime, to decide where boosting stops, and by a calibration, which is
+// fitted to it. A row the fit has read is not evidence of how the model does on
+// rows it has not, so an evaluation leaves those partitions out.
+func (request TrainingRequest) ReadsPartition(partition string) bool {
+	switch partition {
+	case "train":
+		return true
+	case "validation":
+		return request.Runtime == RuntimeGBMV1 || request.Parameters.Calibrate
+	default:
+		return false
+	}
 }
 
 // Validate rejects arbitrary runtimes and incomplete provenance.

@@ -287,6 +287,21 @@ export interface TrainingParameters {
   min_leaf?: number;
   bins?: number;
   patience?: number;
+  /** Fit a calibration to the validation partition after the fit; either runtime. */
+  calibrate?: boolean;
+  /** Make the published model report points as well as a probability. */
+  scaling?: ScoreScaling;
+}
+
+/**
+ * A points scale. The odds are those against the event the dataset labels: for a
+ * default label, good-to-bad. An applicant at base_odds scores base_points, and every
+ * doubling of the odds adds pdo.
+ */
+export interface ScoreScaling {
+  base_points: number;
+  base_odds: number;
+  pdo: number;
 }
 
 export interface TrainingRequest {
@@ -344,6 +359,10 @@ export interface BinaryEvaluation {
   temporal: Array<Record<string, unknown>>;
   leakage_findings: string[];
   passed_leakage_checks: boolean;
+  /** Mean distance between predicted and observed rates over the calibration bins, by rows. */
+  calibration_error?: number;
+  /** The same without the model's calibration; present when it carries one. */
+  uncalibrated_calibration_error?: number;
 }
 
 export interface ModelingJob {

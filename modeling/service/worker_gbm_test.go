@@ -5,6 +5,7 @@ package service
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 
@@ -145,5 +146,130 @@ func TestABoostedFitWithNoRowsLeftToEvaluateFails(t *testing.T) {
 	}
 	if _, found, err := decisionmodels.Read(bench.ctx, bench.st, bench.id, "utilization-risk"); err != nil || found {
 		t.Fatalf("a failed fit registered a model: found=%v err=%v", found, err)
+	}
+}
+
+// noisyRows go bad with a probability that rises smoothly with utilization, which is
+// the shape a logistic model can express exactly.
+func noisyRows() []domain.DatasetRow {
+	state := uint64(7)
+	next := func() float64 {
+		state = state*6364136223846793005 + 1442695040888963407
+		return float64(state>>11) / float64(1<<53)
+	}
+	partitions := []string{"train", "train", "validation", "test"}
+	rows := make([]domain.DatasetRow, 0, 1600)
+	for i := 0; i < 1600; i++ {
+		utilization := next()
+		bad := next() < 1/(1+math.Exp(-8*(utilization-0.5)))
+		rows = append(rows, benchRow(
+			fmt.Sprintf("applicant-%04d", i), partitions[i%len(partitions)], bad,
+			map[string]float64{"utilization": utilization, "tenure": next() * 10},
+		))
+	}
+	return rows
+}
+
+func TestACalibratedScaledModelIsPublishedAndScoredOnRowsNothingWasFittedTo(t *testing.T) {
+	t.Parallel()
+	bench := newTrainingBench(t, []string{"utilization", "tenure"}, noisyRows())
+	// A heavy penalty shrinks the weights, so the model has the direction right and
+	// is far less sure of itself than the data allows.
+	timid := domain.TrainingParameters{L2: 2, Folds: 1}
+	raw := bench.train(domain.TrainingRequest{
+		ModelName: "risk-raw", Runtime: domain.RuntimeLogisticV1, CodeRevision: "git:abc123",
+		Parameters: timid, IdempotencyKey: "uncalibrated-fit",
+	})
+	calibratedParameters := timid
+	calibratedParameters.Calibrate = true
+	calibratedParameters.Scaling = &domain.ScoreScaling{BasePoints: 600, BaseOdds: 50, PDO: 20}
+	calibrated := bench.train(domain.TrainingRequest{
+		ModelName: "risk-calibrated", Runtime: domain.RuntimeLogisticV1, CodeRevision: "git:abc123",
+		Parameters: calibratedParameters, IdempotencyKey: "calibrated-fit",
+	})
+
+	_, rawEvaluation := reports(t, raw)
+	training, evaluation := reports(t, calibrated)
+	if training.Calibration == nil || training.Calibration.Rows != 400 || training.Calibration.Slope <= 1 {
+		t.Fatalf("calibration fit = %+v, want one on the 400 validation rows that emboldens the model", training.Calibration)
+	}
+	// The plain fit read only the train rows and is scored on the other 800. The
+	// calibration read the validation rows, which leaves the 400 test rows.
+	if rawEvaluation.Rows != 800 || evaluation.Rows != 400 {
+		t.Fatalf("evaluated %d and %d rows, want 800 and 400", rawEvaluation.Rows, evaluation.Rows)
+	}
+	if rawEvaluation.CalibrationError == nil || rawEvaluation.UncalibratedCalibrationError != nil {
+		t.Fatalf("an uncalibrated model reports one calibration error: %+v", rawEvaluation)
+	}
+	if evaluation.CalibrationError == nil || evaluation.UncalibratedCalibrationError == nil {
+		t.Fatalf("a calibrated model reports its error with and without the calibration: %+v", evaluation)
+	}
+	before, after := *evaluation.UncalibratedCalibrationError, *evaluation.CalibrationError
+	if before < 0.15 {
+		t.Fatalf("the fit is meant to be badly calibrated, but its held-out calibration error is %v", before)
+	}
+	if after > before/2 {
+		t.Fatalf("held-out calibration error: %v without the calibration, %v with it", before, after)
+	}
+
+	// The published model carries both, and a prediction reports points.
+	model, found, err := decisionmodels.Read(bench.ctx, bench.st, bench.id, "risk-calibrated")
+	if err != nil || !found {
+		t.Fatalf("model found=%v err=%v", found, err)
+	}
+	spec, err := decisionmodels.ParseSpec(model.Spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.Calibration == nil || spec.Calibration.Slope != training.Calibration.Slope ||
+		spec.Scaling == nil || spec.Scaling.PDO != 20 {
+		t.Fatalf("spec calibration %+v scaling %+v", spec.Calibration, spec.Scaling)
+	}
+	safe, err := decisionmodels.Evaluate(spec, map[string]any{"utilization": 0.1, "tenure": 5.0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	risky, err := decisionmodels.Evaluate(spec, map[string]any{"utilization": 0.9, "tenure": 5.0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if safe.Points == nil || risky.Points == nil || *safe.Points <= *risky.Points {
+		t.Fatalf("points: safe %v, risky %v", safe.Points, risky.Points)
+	}
+	if risky.Contributions["utilization"] <= 0 {
+		t.Fatalf("high utilization should raise the risk, contributes %v", risky.Contributions["utilization"])
+	}
+}
+
+// A calibration is fitted to the validation partition. One class there, and there
+// is nothing to fit it to: the job fails instead of publishing an uncalibrated
+// model under a request that asked for a calibrated one.
+func TestACalibrationWithNothingToFitFailsTheJob(t *testing.T) {
+	t.Parallel()
+	x := func(value float64) map[string]float64 { return map[string]float64{"x": value} }
+	bench := newTrainingBench(t, []string{"x"}, []domain.DatasetRow{
+		benchRow("t0", "train", false, x(-2)), benchRow("t1", "train", false, x(-1)),
+		benchRow("t2", "train", true, x(1)), benchRow("t3", "train", true, x(2)),
+		benchRow("v0", "validation", false, x(-1.5)), benchRow("v1", "validation", false, x(-0.5)),
+		benchRow("s0", "test", false, x(-0.5)), benchRow("s1", "test", true, x(1.5)),
+	})
+	jobID, _, err := bench.submit(domain.TrainingRequest{
+		ModelName: "credit-risk", Runtime: domain.RuntimeLogisticV1, CodeRevision: "git:abc123",
+		Parameters:     domain.TrainingParameters{Calibrate: true, Folds: 2},
+		IdempotencyKey: "calibrate-one-class",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, found, err := modelprojection.ReadJob(bench.ctx, bench.st, bench.id, jobID)
+	if err != nil || !found {
+		t.Fatalf("job found=%v err=%v", found, err)
+	}
+	if job.State != "failed" || !strings.Contains(job.Error, "calibration on the validation partition") ||
+		!strings.Contains(job.Error, "both classes") {
+		t.Fatalf("job state %q, error %q", job.State, job.Error)
+	}
+	if _, found, err := decisionmodels.Read(bench.ctx, bench.st, bench.id, "credit-risk"); err != nil || found {
+		t.Fatalf("a failed calibration registered a model: found=%v err=%v", found, err)
 	}
 }

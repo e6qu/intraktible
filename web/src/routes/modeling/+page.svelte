@@ -13,7 +13,10 @@
   import { user } from '#lib/session';
   import { TRAINING_RUNTIMES } from '#lib/enums.generated';
   import {
+    calibrationSentence,
     DEFAULT_CONTROLS,
+    evaluatedOn,
+    scaleSentence,
     RUNTIME_LABEL,
     RUNTIME_NOTE,
     runtimeLabel,
@@ -829,6 +832,37 @@
                 />
               </label>
             </div>
+            <label class="check">
+              <input type="checkbox" bind:checked={training.calibrate} />
+              Calibrate on the validation partition
+            </label>
+            <label class="check">
+              <input type="checkbox" bind:checked={training.scale} />
+              Report a score in points
+            </label>
+            {#if training.scale}
+              <div class="controls">
+                <label>
+                  Base points<input type="number" step="1" bind:value={training.basePoints} />
+                </label><label>
+                  Base odds (to 1)<input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    bind:value={training.baseOdds}
+                  />
+                </label><label>
+                  Points to double the odds<input
+                    type="number"
+                    min="1"
+                    step="1"
+                    bind:value={training.pdo}
+                  />
+                </label>
+              </div>
+              <p class="muted">{scaleSentence(training)}</p>
+            {/if}
+            <p class="muted" data-testid="training-evaluated-on">{evaluatedOn(training)}</p>
             <label>
               Code revision<input bind:value={codeRevision} placeholder="git:0123456789ab" />
             </label><button disabled={!!busy || !trainingSnapshot}>Queue deterministic fit</button>
@@ -1153,6 +1187,11 @@
                     3
                   )}
                 </p>
+                {#if calibrationSentence(evaluation.manifest.report)}
+                  <p data-testid="evaluation-calibration">
+                    {calibrationSentence(evaluation.manifest.report)}
+                  </p>
+                {/if}
                 <small>
                   {evaluation.manifest.purpose} · <RelativeTime
                     value={evaluation.manifest.evaluated_at}
@@ -1353,6 +1392,16 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
     gap: 0.65rem;
+  }
+  label.check {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--fg);
+    font-size: 0.85rem;
+  }
+  label.check input {
+    width: auto;
   }
   form {
     padding: 1rem;

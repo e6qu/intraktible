@@ -308,7 +308,7 @@
           "models"
         ],
         "summary": "Define (or redefine) a predictive model",
-        "description": "Registers a named model evaluated deterministically by the engine and referenced from a Predict node. spec.kind is logistic | gbm | expression | external: logistic {intercept,coefficients:{feature:weight}} \u00b7 gbm {base?,link?:logit,trees:[{feature,threshold,left,right}|{leaf:true,value}]} \u00b7 expression {expr:<expr-lang over features>} \u00b7 external {endpoint:<https url>,timeout_ms?} (BYO served model \u2014 the shell POSTs the features and reads a {score,probability} response, egress-guarded). A model defined this way has no lineage: it serves the sandbox only and cannot be requested for approval. To take it further, train it with a governed training job or publish the spec as a signed artifact and define the model from that (POST /v1/modeling/artifacts/{artifact_id}/model).",
+        "description": "Registers a named model evaluated deterministically by the engine and referenced from a Predict node. spec.kind is logistic | gbm | expression | external: logistic {intercept,coefficients:{feature:weight},reference?:{feature:value}} \u00b7 gbm {base?,link?:logit,trees:[{feature,threshold,left,right,cover?}|{leaf:true,value,cover?}]} \u00b7 expression {expr:<expr-lang over features>} \u00b7 external {endpoint:<https url>,timeout_ms?} (BYO served model \u2014 the shell POSTs the features and reads a {score,probability} response, egress-guarded). A logistic or logit-link gbm spec may also carry calibration {slope>0,offset}, applied to its log-odds, and scaling {base_points,base_odds,pdo}, which adds points to each prediction (base_points at base_odds against the modeled event, pdo more for every doubling). A prediction records contributions and a baseline, in log-odds, where the model can attribute it: a logistic model with a reference (each input's weight times its distance from the reference), or a gbm whose every node has a cover (decision-path attribution). They sum to the log-odds of the reported probability. A model defined this way has no lineage: it serves the sandbox only and cannot be requested for approval. To take it further, train it with a governed training job or publish the spec as a signed artifact and define the model from that (POST /v1/modeling/artifacts/{artifact_id}/model).",
         "requestBody": {
           "required": true,
           "content": {
@@ -16907,7 +16907,7 @@
           },
           "runtime": {
             "type": "string",
-            "description": "The trainer. The logistic runtime fits the train partition. The boosted runtime fits gradient-boosted trees on the train partition and reads the validation partition to decide where to stop, so its evaluation scores the test partition only.",
+            "description": "The trainer. The logistic runtime fits the train partition. The boosted runtime fits gradient-boosted trees on the train partition and reads the validation partition to decide where to stop. A fit that reads the validation partition, as the boosted runtime and a calibration both do, is evaluated on the test partition only.",
             "enum": [
               "intraktible-logistic/v1",
               "intraktible-gbm/v1"
@@ -16967,6 +16967,32 @@
                 "type": "integer",
                 "minimum": 0,
                 "description": "Boosted runtime only: rounds without a better validation log-loss before boosting stops (default 10)."
+              },
+              "calibrate": {
+                "type": "boolean",
+                "description": "Either runtime: after the fit, fit a calibration (a slope and an offset on the model's log-odds) to the validation partition. The job fails if that partition does not hold both classes."
+              },
+              "scaling": {
+                "type": "object",
+                "description": "Either runtime: make the published model report points as well as a probability. The odds are those against the event the dataset labels: for a default label, good-to-bad. An applicant at base_odds scores base_points, and every doubling of the odds adds pdo.",
+                "required": [
+                  "base_points",
+                  "base_odds",
+                  "pdo"
+                ],
+                "properties": {
+                  "base_points": {
+                    "type": "number"
+                  },
+                  "base_odds": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "pdo": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                }
               }
             }
           },
@@ -17153,6 +17179,14 @@
           },
           "passed_leakage_checks": {
             "type": "boolean"
+          },
+          "calibration_error": {
+            "type": "number",
+            "description": "Expected calibration error: the distance between mean predicted probability and observed rate in each calibration bin, weighted by the bin's rows. Absent on an evaluation published before it was computed."
+          },
+          "uncalibrated_calibration_error": {
+            "type": "number",
+            "description": "The same for the model without its calibration, on the same rows. Present when the model carries one."
           }
         }
       },

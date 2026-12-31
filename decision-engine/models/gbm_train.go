@@ -341,16 +341,16 @@ type split struct {
 	gain    float64
 }
 
-// grow builds the subtree for the given rows. Every node records the value it would
-// output as a leaf, so the difference between a node and the child a row moves to is
-// what that split contributed to the row's score.
+// grow builds the subtree for the given rows. Every node records how many rows
+// reached it, which is what lets a prediction be attributed to the splits on its
+// path.
 func (b *builder) grow(rows []int32, grad, hess []float64, depth int, gain []float64) *Tree {
 	var g, h float64
 	for _, i := range rows {
 		g += grad[i]
 		h += hess[i]
 	}
-	node := &Tree{Leaf: true, Value: -g / (h + b.opts.L2) * b.opts.LearningRate}
+	node := &Tree{Leaf: true, Cover: len(rows), Value: -g / (h + b.opts.L2) * b.opts.LearningRate}
 	if depth >= b.opts.Depth || len(rows) < 2*b.opts.MinLeaf {
 		return node
 	}
@@ -370,6 +370,7 @@ func (b *builder) grow(rows []int32, grad, hess []float64, depth int, gain []flo
 	}
 	gain[best.feature] += best.gain
 	node.Leaf = false
+	node.Value = 0
 	node.Feature = b.feats[best.feature]
 	node.Threshold = b.cuts[best.feature][best.cut]
 	node.Left = b.grow(left, grad, hess, depth+1, gain)

@@ -230,6 +230,14 @@ export interface TrainReport {
   validation_log_loss?: number;
   /** Boosted fits only: fewer trees were kept than were asked for. */
   stopped_early?: boolean;
+  /** Present when the fit was followed by a calibration on the validation partition. */
+  calibration?: {
+    rows: number;
+    slope: number;
+    offset: number;
+    log_loss_before: number;
+    log_loss_after: number;
+  };
 }
 
 export interface TrainRow {

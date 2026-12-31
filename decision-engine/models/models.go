@@ -80,24 +80,69 @@ type Spec struct {
 	// {score, probability?} response. The call is egress-guarded by the shell.
 	Endpoint  string `json:"endpoint,omitempty"`
 	TimeoutMs int    `json:"timeout_ms,omitempty"`
+
+	// Reference is, for a logistic model, the feature values of the applicant a
+	// contribution is measured against, usually the training means. A feature
+	// without one is measured against zero.
+	Reference map[string]float64 `json:"reference,omitempty"`
+	// Calibration and Scaling apply to a model whose score is a log-odds: a logistic
+	// model, or a gbm with the logit link.
+	Calibration *ScoreCalibration `json:"calibration,omitempty"`
+	Scaling     *Scaling          `json:"scaling,omitempty"`
+}
+
+// ScoreCalibration corrects a model whose probabilities are too confident or not
+// confident enough. It maps the raw log-odds z to Slope·z + Offset before the
+// sigmoid. Slope is above zero, so the order of two applicants never changes.
+type ScoreCalibration struct {
+	Slope  float64 `json:"slope"`
+	Offset float64 `json:"offset"`
+}
+
+// Scaling expresses a probability as points, the way a credit score reads. The odds
+// are those against the modeled event: for a model of default, good-to-bad. An
+// applicant at BaseOdds scores BasePoints, and every doubling of the odds adds PDO.
+type Scaling struct {
+	BasePoints float64 `json:"base_points"`
+	BaseOdds   float64 `json:"base_odds"`
+	PDO        float64 `json:"pdo"`
+}
+
+// points is the score of an applicant whose log-odds of the modeled event is z.
+func (s Scaling) points(z float64) float64 {
+	return s.BasePoints - s.PDO/math.Ln2*(z+math.Log(s.BaseOdds))
 }
 
 // Tree is a binary regression tree: a leaf carries Value; a split sends the row to
-// Left when feature < Threshold, else Right.
+// Left when feature < Threshold, else Right. Cover is the number of training rows
+// that reached the node. A trained tree records it on every node, and it is what
+// lets a prediction be attributed to the features on its path.
 type Tree struct {
 	Leaf      bool    `json:"leaf,omitempty"`
 	Value     float64 `json:"value,omitempty"`
 	Feature   string  `json:"feature,omitempty"`
 	Threshold float64 `json:"threshold,omitempty"`
+	Cover     int     `json:"cover,omitempty"`
 	Left      *Tree   `json:"left,omitempty"`
 	Right     *Tree   `json:"right,omitempty"`
 }
 
-// Prediction is the model output injected under predict.<output>. Probability is
-// present for classifiers (logistic, or a gbm with a logit link).
+// Prediction is the model output injected under predict.<output>.
+//
+// Score is the model's raw output. Probability is present for classifiers (logistic,
+// or a gbm with a logit link) and is calibrated when the model carries a
+// calibration. Points is present when the model carries a scaling.
+//
+// Contributions says how the applicant came to that probability: Baseline is the
+// log-odds of the reference applicant, each contribution is what one feature's
+// value moved it by, and together they are the log-odds of Probability. A logistic
+// model always has them; a gbm has them when its trees record their cover.
 type Prediction struct {
-	Score       float64  `json:"score"`
-	Probability *float64 `json:"probability,omitempty"`
+	Score         float64            `json:"score"`
+	Probability   *float64           `json:"probability,omitempty"`
+	Points        *float64           `json:"points,omitempty"`
+	Baseline      *float64           `json:"baseline,omitempty"`
+	Contributions map[string]float64 `json:"contributions,omitempty"`
 }
 
 // ParseSpec strictly decodes a model spec (rejecting unknown fields).
@@ -144,7 +189,49 @@ func (s Spec) Validate() error {
 	default:
 		return fmt.Errorf("models: unknown model kind %q (logistic|gbm|expression|external)", s.Kind)
 	}
+	return s.validateTransforms()
+}
+
+// validateTransforms checks the reference, calibration, and scaling. The last two
+// are arithmetic on a log-odds, so a model that does not output one cannot carry
+// them.
+func (s Spec) validateTransforms() error {
+	for name, value := range s.Reference {
+		if _, ok := s.Coefficients[name]; !ok {
+			return fmt.Errorf("models: reference names %q, which is not a feature of the model", name)
+		}
+		if math.IsNaN(value) || math.IsInf(value, 0) {
+			return fmt.Errorf("models: reference for %q must be finite", name)
+		}
+	}
+	if s.Calibration == nil && s.Scaling == nil {
+		return nil
+	}
+	if !s.logOdds() {
+		return fmt.Errorf("models: calibration and scaling need a model whose score is a log-odds (logistic, or gbm with the logit link)")
+	}
+	if c := s.Calibration; c != nil {
+		if !(c.Slope > 0) || math.IsInf(c.Slope, 0) || math.IsNaN(c.Offset) || math.IsInf(c.Offset, 0) {
+			return fmt.Errorf("models: calibration needs a finite slope above 0 and a finite offset")
+		}
+	}
+	if sc := s.Scaling; sc != nil {
+		if !(sc.PDO > 0) || math.IsInf(sc.PDO, 0) {
+			return fmt.Errorf("models: scaling needs a finite pdo above 0")
+		}
+		if !(sc.BaseOdds > 0) || math.IsInf(sc.BaseOdds, 0) {
+			return fmt.Errorf("models: scaling needs finite base_odds above 0")
+		}
+		if math.IsNaN(sc.BasePoints) || math.IsInf(sc.BasePoints, 0) {
+			return fmt.Errorf("models: scaling needs finite base_points")
+		}
+	}
 	return nil
+}
+
+// logOdds reports whether the model's raw score is the log-odds of an event.
+func (s Spec) logOdds() bool {
+	return s.Kind == KindLogistic || (s.Kind == KindGBM && s.Link == LinkLogit)
 }
 
 // noForeignFields rejects a spec carrying a field that belongs to a DIFFERENT kind
@@ -167,12 +254,18 @@ func (s Spec) noForeignFields() error {
 	if s.Kind != KindExternal && s.Endpoint != "" {
 		return fmt.Errorf("models: %q model must not set an external endpoint", s.Kind)
 	}
+	if s.Kind != KindLogistic && len(s.Reference) > 0 {
+		return fmt.Errorf("models: %q model must not set a logistic reference", s.Kind)
+	}
 	return nil
 }
 
 func (t *Tree) validate() error {
 	if t == nil {
 		return fmt.Errorf("nil node")
+	}
+	if t.Cover < 0 {
+		return fmt.Errorf("cover must not be negative")
 	}
 	if t.Leaf {
 		return nil
@@ -248,7 +341,35 @@ func Evaluate(s Spec, features map[string]any) (Prediction, error) {
 	if err != nil {
 		return Prediction{}, err
 	}
+	pred = s.transform(pred)
 	return pred, finitePrediction(pred)
+}
+
+// transform applies the model's calibration and scaling to a raw prediction. The
+// contributions move with the probability: a calibration multiplies each by its
+// slope and shifts the baseline, so they still add up to the log-odds reported.
+func (s Spec) transform(pred Prediction) Prediction {
+	if !s.logOdds() {
+		return pred
+	}
+	z := pred.Score
+	if c := s.Calibration; c != nil {
+		z = c.Slope*z + c.Offset
+		p := sigmoid(z)
+		pred.Probability = &p
+		if pred.Baseline != nil {
+			baseline := c.Slope**pred.Baseline + c.Offset
+			pred.Baseline = &baseline
+			for name, value := range pred.Contributions {
+				pred.Contributions[name] = c.Slope * value
+			}
+		}
+	}
+	if s.Scaling != nil {
+		points := s.Scaling.points(z)
+		pred.Points = &points
+	}
+	return pred
 }
 
 // finitePrediction rejects a NaN/±Inf score or probability: a huge intercept,
@@ -262,6 +383,9 @@ func finitePrediction(p Prediction) error {
 	}
 	if p.Probability != nil && (math.IsNaN(*p.Probability) || math.IsInf(*p.Probability, 0)) {
 		return fmt.Errorf("models: model produced a non-finite probability")
+	}
+	if p.Points != nil && (math.IsNaN(*p.Points) || math.IsInf(*p.Points, 0)) {
+		return fmt.Errorf("models: model produced a non-finite number of points")
 	}
 	return nil
 }
@@ -278,34 +402,86 @@ func evalLogistic(s Spec, features map[string]any) (Prediction, error) {
 	}
 	sort.Strings(names)
 	z := s.Intercept
+	baseline := s.Intercept
+	contributions := make(map[string]float64, len(names))
 	for _, name := range names {
 		x, err := feature(features, name)
 		if err != nil {
 			return Prediction{}, err
 		}
-		z += s.Coefficients[name] * x
+		weight := s.Coefficients[name]
+		z += weight * x
+		// What the model says of the reference applicant goes to the baseline, and
+		// what this applicant's difference from them adds goes to the feature.
+		baseline += weight * s.Reference[name]
+		contributions[name] = weight * (x - s.Reference[name])
 	}
 	p := sigmoid(z)
-	return Prediction{Score: z, Probability: &p}, nil
+	return Prediction{Score: z, Probability: &p, Baseline: &baseline, Contributions: contributions}, nil
 }
 
 func evalGBM(s Spec, features map[string]any) (Prediction, error) {
 	raw := s.Base
+	attribute := s.Link == LinkLogit && s.covered()
+	baseline := s.Base
+	var contributions map[string]float64
+	if attribute {
+		contributions = map[string]float64{}
+	}
 	for i := range s.Trees {
-		v, err := s.Trees[i].eval(features)
+		v, err := s.Trees[i].eval(features, contributions)
 		if err != nil {
 			return Prediction{}, fmt.Errorf("models: gbm tree %d: %w", i, err)
 		}
 		raw += v
+		if attribute {
+			baseline += s.Trees[i].expected()
+		}
 	}
-	if s.Link == LinkLogit {
-		p := sigmoid(raw)
-		return Prediction{Score: raw, Probability: &p}, nil
+	if s.Link != LinkLogit {
+		return Prediction{Score: raw}, nil
 	}
-	return Prediction{Score: raw}, nil
+	p := sigmoid(raw)
+	pred := Prediction{Score: raw, Probability: &p}
+	if attribute {
+		pred.Baseline, pred.Contributions = &baseline, contributions
+	}
+	return pred, nil
 }
 
-func (t *Tree) eval(features map[string]any) (float64, error) {
+// covered reports whether every node of every tree records its cover, which is what
+// attribution needs. A tree written by hand usually does not.
+func (s Spec) covered() bool {
+	for i := range s.Trees {
+		if !s.Trees[i].covered() {
+			return false
+		}
+	}
+	return true
+}
+
+func (t *Tree) covered() bool {
+	if t.Cover <= 0 {
+		return false
+	}
+	return t.Leaf || (t.Left.covered() && t.Right.covered())
+}
+
+// expected is the mean output of the training rows that reached the node: the
+// cover-weighted mean of the leaves under it.
+func (t *Tree) expected() float64 {
+	if t.Leaf {
+		return t.Value
+	}
+	return (float64(t.Left.Cover)*t.Left.expected() + float64(t.Right.Cover)*t.Right.expected()) /
+		float64(t.Left.Cover+t.Right.Cover)
+}
+
+// eval walks the row down the tree to a leaf. With contributions given, each split
+// on the way is credited with the change it made to the expected output, from the
+// node's to that of the child the row moved to. The credits of a tree add up to its
+// leaf value less its root's expected output.
+func (t *Tree) eval(features map[string]any, contributions map[string]float64) (float64, error) {
 	if t.Leaf {
 		return t.Value, nil
 	}
@@ -313,10 +489,14 @@ func (t *Tree) eval(features map[string]any) (float64, error) {
 	if err != nil {
 		return 0, err
 	}
+	next := t.Right
 	if x < t.Threshold {
-		return t.Left.eval(features)
+		next = t.Left
 	}
-	return t.Right.eval(features)
+	if contributions != nil {
+		contributions[t.Feature] += next.expected() - t.expected()
+	}
+	return next.eval(features, contributions)
 }
 
 func evalExpression(s Spec, features map[string]any) (Prediction, error) {
