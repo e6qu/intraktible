@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -32,6 +33,9 @@ func isTransient(err error) bool {
 	return errors.As(err, &t)
 }
 
+// ErrTimeout marks an attempt that ran out of the time its policy allows.
+var ErrTimeout = errors.New("context-layer: connector attempt timed out")
+
 // ErrCircuitOpen is returned (fast, without an I/O attempt) when a connector's
 // circuit breaker is open because it has been failing — so a down dependency does
 // not make every decision hang through the full timeout + retry budget.
@@ -42,6 +46,11 @@ type retryPolicy struct {
 	maxAttempts int           // total attempts including the first (1 disables retries)
 	baseBackoff time.Duration // backoff before the 2nd attempt; doubles each retry
 	maxBackoff  time.Duration // cap on the per-retry backoff
+	// threshold is the number of consecutive failed calls that opens the
+	// circuit; zero uses the registry's. noBreaker runs the call with no
+	// circuit at all.
+	threshold int
+	noBreaker bool
 }
 
 var defaultRetry = retryPolicy{maxAttempts: 3, baseBackoff: 100 * time.Millisecond, maxBackoff: 2 * time.Second}
@@ -110,10 +119,13 @@ type breakerRegistry struct {
 	now       func() time.Time
 }
 
+// defaultBreakerThreshold opens a circuit that no policy sets a threshold for.
+const defaultBreakerThreshold = 5
+
 func newBreakerRegistry() *breakerRegistry {
 	return &breakerRegistry{
 		breakers:  map[string]*breaker{},
-		threshold: 5,
+		threshold: defaultBreakerThreshold,
 		cooldown:  30 * time.Second,
 		now:       time.Now,
 	}
@@ -139,37 +151,79 @@ var connectorBreakers = newBreakerRegistry()
 // with capped exponential backoff, and folds the call's final outcome back into the
 // breaker. Permanent failures return immediately and do not trip the breaker.
 func resilientFetch(ctx context.Context, reg *breakerRegistry, policy retryPolicy, key string, fetch func() (json.RawMessage, error)) (json.RawMessage, error) {
-	b := reg.get(key)
-	if !b.allow(reg.now(), reg.cooldown) {
-		return nil, fmt.Errorf("%w: %s", ErrCircuitOpen, key)
+	resp, _, err := resilientFetchCounted(ctx, reg, policy, key, fetch)
+	return resp, err
+}
+
+// resilientFetchCounted is resilientFetch that also reports how many attempts
+// reached the connector — zero when the circuit refused the call.
+func resilientFetchCounted(ctx context.Context, reg *breakerRegistry, policy retryPolicy, key string, fetch func() (json.RawMessage, error)) (json.RawMessage, int, error) {
+	threshold := policy.threshold
+	if threshold == 0 {
+		threshold = reg.threshold
+	}
+	var b *breaker
+	if !policy.noBreaker {
+		b = reg.get(key)
+		if !b.allow(reg.now(), reg.cooldown) {
+			return nil, 0, fmt.Errorf("%w: %s", ErrCircuitOpen, displayKey(key))
+		}
 	}
 
 	var lastErr error
+	attempts := 0
 	for attempt := 1; attempt <= policy.maxAttempts; attempt++ {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, attempts, err
 		}
+		attempts = attempt
 		resp, err := fetch()
 		if err == nil {
-			b.record(true, reg.now(), reg.threshold)
-			return resp, nil
+			if b != nil {
+				b.record(true, reg.now(), threshold)
+			}
+			return resp, attempts, nil
 		}
 		if !isTransient(err) {
 			// A permanent error (bad request / bad response) is not the dependency
 			// being unhealthy — return it without retrying or tripping the breaker.
-			return nil, err
+			return nil, attempts, err
 		}
 		lastErr = err
 		if attempt < policy.maxAttempts {
 			select {
 			case <-ctx.Done():
-				return nil, ctx.Err()
+				return nil, attempts, ctx.Err()
 			case <-time.After(policy.backoff(attempt)):
 			}
 		}
 	}
-	if opened := b.record(false, reg.now(), reg.threshold); opened {
-		slog.Warn("context-layer: connector circuit opened after repeated failures", "connector", key, "err", lastErr)
+	if b != nil {
+		if opened := b.record(false, reg.now(), threshold); opened {
+			slog.Warn("context-layer: connector circuit opened after repeated failures", "connector", displayKey(key), "err", lastErr)
+		}
 	}
-	return nil, fmt.Errorf("context-layer: connector %s failed after %d attempts: %w", key, policy.maxAttempts, lastErr)
+	return nil, attempts, fmt.Errorf("context-layer: connector %s failed after %d attempts: %w", displayKey(key), attempts, lastErr)
+}
+
+// displayKey renders a breaker key for a message: its parts are joined by NUL
+// bytes, which do not belong in an error or a log line.
+func displayKey(key string) string {
+	return strings.Trim(strings.ReplaceAll(key, "\x00", "/"), "/")
+}
+
+// FailureClass names the kind of failure a fetch ended in, for health
+// reporting: the circuit refused it, it timed out, the dependency stayed
+// unavailable through every attempt, or it failed in a way a retry cannot fix.
+func FailureClass(err error) string {
+	switch {
+	case errors.Is(err, ErrCircuitOpen):
+		return "circuit_open"
+	case errors.Is(err, ErrTimeout), errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case isTransient(err):
+		return "unavailable"
+	default:
+		return "failed"
+	}
 }

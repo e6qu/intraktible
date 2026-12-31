@@ -14,7 +14,6 @@
     copilotGenerate,
     type Flow
   } from '#lib/api';
-  import { TEMPLATES, type FlowTemplate } from '#lib/templates';
   import { nodeTypeLabel, isNodeType } from '#lib/nodevis';
   import { appHref } from '#lib/paths';
   import { roleAtLeast } from '#lib/roles';
@@ -84,31 +83,14 @@
     }
   }
 
-  // --- Start from a template: import the curated flow-as-code, then open it ---
-  let templating = $state('');
-  // Avoid a slug collision with an existing flow (e.g. importing the same starter twice)
-  // by suffixing, so "Use template" always lands on a fresh, editable flow.
+  // Avoid a slug collision with an existing flow by suffixing, so a generated
+  // draft always lands on a fresh, editable flow.
   function uniqueSlug(base: string): string {
     const taken = new Set(flows.map((f) => f.slug));
     if (!taken.has(base)) return base;
     let n = 2;
     while (taken.has(`${base}-${n}`)) n += 1;
     return `${base}-${n}`;
-  }
-  async function pickTemplate(t: FlowTemplate) {
-    if (templating || !roleAtLeast($user?.role, 'editor')) return;
-    templating = t.id;
-    error = '';
-    try {
-      const slug = uniqueSlug(t.doc.slug);
-      const res = await importFlow(key, { ...t.doc, slug });
-      toast.success(`Created ${slug} from "${t.name}"`);
-      void goto(appHref(`/engine/${res.flow_id}`));
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
-    } finally {
-      templating = '';
-    }
   }
 
   // --- Draft a flow with AI: a natural-language requirement -> a real, editable graph ---
@@ -334,33 +316,11 @@
     {/if}
   </details>
 
-  <details class="templates" data-testid="template-gallery">
-    <summary><Icon name="plus" size={14} /> New from template</summary>
-    <p class="muted">
-      Start from a curated flow that already wires the right node types for a use case — it's
-      imported as a new, fully-editable flow and opens in the builder.
-    </p>
-    <div class="tmpl-grid">
-      {#each TEMPLATES as t (t.id)}
-        <div class="tmpl-card">
-          <h2>{t.name}</h2>
-          <p class="tmpl-purpose">{t.purpose}</p>
-          <div class="tmpl-chips">
-            {#each t.nodeTypes as nt (nt)}<span class="chip">{nt}</span>{/each}
-          </div>
-          <button
-            class="tmpl-use"
-            onclick={() => pickTemplate(t)}
-            disabled={templating !== '' || !roleAtLeast($user?.role, 'editor')}
-            title={!roleAtLeast($user?.role, 'editor') ? 'Requires the editor role' : undefined}
-            data-testid={`use-template-${t.id}`}
-          >
-            {templating === t.id ? 'Creating…' : 'Use template'}
-          </button>
-        </div>
-      {/each}
-    </div>
-  </details>
+  <p class="packs-link" data-testid="packs-link">
+    <Icon name="plus" size={14} />
+    Want a complete flow to start from? <a href={appHref('/packs')}>Install a solution pack</a> — each
+    one arrives as a draft with a changeset to review.
+  </p>
 
   <details class="import" data-testid="import-flow">
     <summary><Icon name="upload" size={14} /> Import flow (as code)</summary>
@@ -582,52 +542,15 @@
   .draft-nodes .chip {
     margin-right: 0.3rem;
   }
-  .templates {
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 0.6rem 0.9rem;
-    margin: 0.6rem 0;
-  }
-  .templates > summary {
-    cursor: pointer;
-    font-weight: 600;
+  .packs-link {
     display: flex;
     align-items: center;
     gap: 0.4rem;
-    list-style: none;
-  }
-  .templates > summary::-webkit-details-marker {
-    display: none;
-  }
-  .tmpl-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
-    gap: 0.7rem;
-    margin-top: 0.7rem;
-  }
-  .tmpl-card {
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
+    margin: 0.6rem 0;
+    padding: 0.6rem 0.9rem;
     border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 0.7rem 0.8rem;
-    background: var(--surface-2);
-  }
-  .tmpl-card h2 {
-    margin: 0;
-    font-size: 0.95rem;
-  }
-  .tmpl-purpose {
-    margin: 0;
-    font-size: 0.82rem;
-    color: var(--fg-muted);
-    flex: 1;
-  }
-  .tmpl-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.3rem;
+    border-radius: 10px;
+    font-size: 0.9rem;
   }
   .chip {
     font-size: 0.7rem;
@@ -636,10 +559,6 @@
     background: var(--surface);
     border: 1px solid var(--border);
     color: var(--fg-muted);
-  }
-  .tmpl-use {
-    align-self: flex-start;
-    margin-top: 0.2rem;
   }
   .import {
     border: 1px solid var(--border);

@@ -1,0 +1,171 @@
+{
+  "format_version": "intraktible.pack/v1",
+  "name": "bnpl-affordability",
+  "version": 1,
+  "title": "BNPL Affordability",
+  "description": "Instant point-of-sale limit from open-banking cashflow, with a rule gate and a tiered limit table. Needs a connector named bank_core.",
+  "artifacts": [
+    {
+      "kind": "flow",
+      "id": "bnpl-affordability",
+      "content": {
+        "format_version": "intraktible.authoring/v1",
+        "kind": "flow",
+        "slug": "bnpl-affordability",
+        "name": "BNPL Affordability",
+        "graph": {
+          "nodes": [
+            {
+              "id": "in",
+              "type": "input",
+              "name": "Checkout"
+            },
+            {
+              "id": "bank",
+              "type": "connect",
+              "name": "Open banking",
+              "config": {
+                "connector": "bank_core",
+                "output": "bank"
+              }
+            },
+            {
+              "id": "gate",
+              "type": "rule",
+              "name": "Affordability gate",
+              "config": {
+                "rules": [
+                  {
+                    "when": "bank.nsf_12m > 0",
+                    "then": [
+                      {
+                        "target": "affordable",
+                        "expr": "false"
+                      }
+                    ]
+                  },
+                  {
+                    "when": "true",
+                    "then": [
+                      {
+                        "target": "affordable",
+                        "expr": "bank.balance_usd > amount * 2"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "id": "tier",
+              "type": "decision_table",
+              "name": "Limit tier",
+              "config": {
+                "hit": "first",
+                "rows": [
+                  {
+                    "when": "bank.balance_usd >= 5000",
+                    "outputs": [
+                      {
+                        "target": "limit",
+                        "expr": "2000"
+                      }
+                    ]
+                  },
+                  {
+                    "when": "bank.balance_usd >= 1000",
+                    "outputs": [
+                      {
+                        "target": "limit",
+                        "expr": "500"
+                      }
+                    ]
+                  },
+                  {
+                    "when": "true",
+                    "outputs": [
+                      {
+                        "target": "limit",
+                        "expr": "0"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "id": "route",
+              "type": "split",
+              "name": "Affordable?",
+              "config": {
+                "condition": "affordable && limit > 0"
+              }
+            },
+            {
+              "id": "approved",
+              "type": "output",
+              "name": "Approved",
+              "config": {
+                "fields": [
+                  "affordable",
+                  "limit"
+                ]
+              }
+            },
+            {
+              "id": "out",
+              "type": "output",
+              "name": "Declined",
+              "config": {
+                "fields": [
+                  "affordable",
+                  "limit"
+                ]
+              }
+            }
+          ],
+          "edges": [
+            {
+              "from": "in",
+              "to": "bank"
+            },
+            {
+              "from": "bank",
+              "to": "gate"
+            },
+            {
+              "from": "gate",
+              "to": "tier"
+            },
+            {
+              "from": "tier",
+              "to": "route"
+            },
+            {
+              "from": "route",
+              "to": "approved",
+              "branch": "yes"
+            },
+            {
+              "from": "route",
+              "to": "out",
+              "branch": "no"
+            }
+          ]
+        },
+        "input_schema": {
+          "type": "object",
+          "required": [
+            "amount"
+          ],
+          "properties": {
+            "amount": {
+              "type": "number",
+              "example": 300
+            }
+          }
+        }
+      }
+    }
+  ]
+}

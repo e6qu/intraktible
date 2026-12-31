@@ -155,7 +155,8 @@ Spans: **Decision trace** (`/decisions/[decisionId]`) → **Flow builder** analy
 ### Screen fair-lending impact and serve an adverse-action notice
 
 Spans: **Fair lending** (`/fairlending`) → **Decision trace**
-(`/decisions/[decisionId]`) → **Compliance** (`/compliance`).
+(`/decisions/[decisionId]`) → **Compliance** (`/compliance`) → **Deliveries**
+(`/deliveries`).
 
 1. On Fair lending, choose the protected-class attribute explicitly and run the
    four-fifths screen for a flow. Optionally select an exact experiment, cohort, and
@@ -171,13 +172,28 @@ Spans: **Fair lending** (`/fairlending`) → **Decision trace**
    will appear in its notice.
 4. Open Compliance and work the **Adverse-action queue**, ordered with the age of the
    decline so the 30-day clock is visible. Follow a row to the decision, preview or
-   download the rendered notice, choose the delivery method, and **Record as issued**.
-   Outcome: an immutable issuance record captures who served it, when, how, the
+   download the rendered notice, and choose how it is served:
+   - **send through a channel** and **Issue and send** — the platform sends the issued
+     bytes to a named delivery channel (your mail house or messaging provider). The
+     notice section then shows the delivery: `pending` while attempts fail and are
+     retried, `accepted` once the endpoint answers, `delivered` only when the provider's
+     signed receipt verifies, and `dead-lettered` with the reason when the attempt bound
+     is reached. A dead-lettered or failed delivery can be **redriven** once.
+   - **served by mail / email / in app / hand delivered** and **Record as issued** —
+     records your statement that the notice was served outside the platform. The
+     platform sends nothing and says so.
+
+   Outcome: an immutable issuance record captures who issued it, when, how, the
    principal reasons, whether a consumer report was involved, and the exact rendered
    Markdown plus its hash; the decision leaves the pending queue. **Download issued
    artifact** always returns those retained bytes, while **Download current preview**
    deliberately re-renders current settings. A settings/template change or full
-   projection replay cannot alter the issued document.
+   projection replay cannot alter the issued document, and a delivery never sends
+   bytes other than the ones it was opened for.
+5. On **Deliveries**, add and operate the channels: a name, an endpoint, the provider's
+   receipt key, and an attempt bound. **Pause** a channel to hold its deliveries during
+   maintenance and **Resume** it; **Retire** is final. Each delivery lists every attempt
+   with the endpoint's answer, and any verified receipt.
 
 ### Contest an automated decline and record human reconsideration
 
@@ -366,7 +382,8 @@ Spans: **Models** (`/models`), referenced from a flow's **predict** node.
 
 ### Watch a flow with monitors and get alerted
 
-Spans: **Flow builder** Monitors tab → **Notifications** (the bell) / webhooks.
+Spans: **Flow builder** Monitors tab → **Notifications** (the bell) / webhooks →
+**Deliveries** (`/deliveries`).
 
 1. On the flow's Monitors tab, add a rule over the flow's live metrics — failure
    rate, refer rate, automation rate, latency, volume, or distribution drift against
@@ -374,7 +391,8 @@ Spans: **Flow builder** Monitors tab → **Notifications** (the bell) / webhooks
    `ok`/`firing` at read time.
 2. Subscribe a **webhook** (or rely on the in-app bell). Run a **check**. Outcome:
    monitors that crossed their threshold on the ok→firing edge deliver to active
-   webhooks and the notifications inbox; each delivery is recorded.
+   webhooks and the notifications inbox; each delivery is recorded. A webhook paused
+   on the Deliveries page is skipped until it is resumed.
 3. Investigate from the alert: the flow's metrics strip, heatmap, and recent
    decisions show what moved. Fix the flow or its policy, republish, and watch the
    monitor return to `ok`.
@@ -730,42 +748,92 @@ Spans: **Operations** (`/healthz`, `/readyz`, `/capacity`, `/metrics`), CLI
    bound (writes always admitted). Outcome: explicit network policy and overload
    backpressure.
 
-### Record a data provider's lifecycle
+### Govern a data source with a provider
 
-Spans: **Providers** (`/providers`), CLI (`intraktible providers`).
+Spans: **Data** (`/data`), **Providers** (`/providers`), the flow editor, CLI
+(`intraktible providers`, `intraktible extension`).
 
-> **This is a lifecycle ledger.** No connector fetch or decision consults provider
-> state, so pausing, retiring, or never deploying a provider does not stop traffic to
-> the connector behind it. To stop a connector, change or remove the connector itself
-> (see _Set up context data and call it from a flow_).
+A provider is the name a flow or an agent fetches through. It decides which connector
+definition serves each environment and whether a fetch is served at all.
 
-1. Install a provider version: name, backing connector type, description, and a
-   declared contract (schema, timeout, retries, cost). Outcome: an immutable,
-   versioned manifest. The declared contract is not enforced on fetches.
-2. Configure it for an environment and run the **conformance test** — one fetch
-   through the backing connector that passes if the response is valid JSON. Outcome:
-   the version is marked tested.
-3. An **independent checker approves** it (four-eyes — the installer/author
-   cannot). Outcome: an approval record.
-4. Record deploy, pause/resume, upgrade, and retire per environment. Outcome: an
-   audited lifecycle record. The health panel counts manual successful fetches only.
+1. Define one connector per environment under **Data** (for example a sandbox stub and
+   the production endpoint). Outcome: definitions that serve the sandbox only until a
+   provider binds them.
+2. Install a provider version: name, the connector type it binds, a conformance fixture,
+   and the contract (response schema, per-attempt timeout, retries, circuit threshold,
+   idempotency header, cost per fetch). Outcome: an immutable, versioned manifest.
+3. **Bind** each environment to a definition and run the **conformance test** there. The
+   platform fetches the fixture through that binding and judges the response against the
+   schema. Outcome: per-environment evidence, passed or failed, with the reason.
+4. An **independent approver** approves the version (the installer cannot). Deploy it per
+   environment. Outcome: the provider's name is served in that environment from its
+   binding, under the declared contract.
+5. Name the provider in a flow's Connect node. The editor shows what the reference is
+   served from in each environment. Outcome: a sandbox decision and a production
+   decision reach different endpoints through the same flow.
+6. **Pause** an environment when the source misbehaves. Outcome: every fetch there is
+   refused with a typed error, a decision that reaches the Connect node fails loudly, and
+   the refusal is counted in **Fetch health**. Resume restores service; retire is final
+   for that version in that environment.
+7. Install a new version, bind and test it, and **move** an environment to it; move back
+   to roll back. Outcome: a governed change of endpoint or contract.
 
-### Record a solution pack's lifecycle
+A connector no provider binds serves the sandbox only. A definition a provider binds is
+not reachable by its own name. To implement a source the built-in types do not cover,
+write an extension ([docs/EXTENSIONS.md](EXTENSIONS.md)).
 
-Spans: **Solution packs** (`/packs`), CLI (`intraktible packs`).
+### Install a solution pack
 
-> **Installing a pack does not install anything.** The manifest lists artifacts, but
-> install, upgrade, and rollback record events and create no flow, policy, model, or
-> case type. The signature field is not verified. To move real flows between
-> workspaces, use _Move a flow between workspaces (flow as code)_.
+Spans: **Solution packs** (`/packs`), **Flow builder** (`/engine`), CLI (`intraktible packs`).
 
-1. Define a pack: name, title, description, signature, and a list of artifacts.
-   Outcome: a versioned manifest.
-2. Record an install. Dependencies are checked — a required pack must be recorded as
-   installed at its pinned version, a required provider recorded as deployed in
-   production. Outcome: an install record.
-3. Record an upgrade along the declared path, a rollback, or a retirement. Outcome:
-   an audited lifecycle record.
+A pack is a versioned bundle of flows. A **first-party** pack ships inside the server. A
+**published** pack is a file its publisher signed.
+
+1. Open Solution packs and click **Install** on a first-party pack (the reference pack is
+   _Credit policy starter_). Outcome: each flow in the pack is imported as a draft and a
+   changeset is opened and submitted for review. Nothing is published, so nothing decides yet.
+2. Someone other than the installer opens the flow, approves the changeset, and publishes it.
+   Outcome: the flow is live; the pack's card shows it as published.
+3. Call the flow. Outcome: a decision from the pack's logic. From here the flow is an ordinary
+   flow: edit it, experiment on it, deploy it.
+
+A flow whose published version already matches the pack gets no proposal.
+
+#### Publish and register a signed pack
+
+1. The publisher creates a key pair once: `intraktible packs keygen --publisher acme --out
+   acme.key`. Outcome: a private key file, and a line `acme=<public key>`.
+2. The operator of each deployment that should accept the publisher's packs adds that line to
+   `INTRAKTIBLE_PACK_PUBLISHER_KEYS` and restarts. No API adds a key.
+3. The publisher writes a manifest and signs it: `intraktible packs sign --publisher acme --key
+   acme.key --manifest pack.json > pack.signed.json`.
+
+   ```json
+   {
+     "format_version": "intraktible.pack/v1",
+     "name": "scoring",
+     "version": 2,
+     "title": "Scoring",
+     "description": "Scores an application.",
+     "artifacts": [{ "kind": "flow", "id": "score-a", "content": { "…": "the flow's exported source" } }],
+     "dependencies": [{ "name": "base-data", "version": 1 }],
+     "upgrade_from": [1]
+   }
+   ```
+
+   `content` is a flow's canonical source — what the builder's Export → JSON produces. The
+   version is the publisher's; a version's content can never change.
+4. In a workspace, paste the signed document under **Register a published pack** (or
+   `intraktible packs define --file pack.signed.json`). Outcome: the version is registered. A
+   document whose signature does not verify against the configured key is refused with `422`
+   and registers nothing; a key withdrawn later stops the version being installed.
+5. Click **Install**, **Upgrade to**, or **Roll back to** on a version. Outcome: a plan — per
+   flow, the differences the proposal would make to the published flow, and any edits made in
+   the workspace since the installed version of the pack shipped it, which the proposal would
+   replace. Confirm to open the changesets.
+6. **Retire** a pack to stop tracking it. Its flows, their versions, and their open changesets
+   are left as they are. A pack another installed pack depends on cannot be retired or moved to
+   another version.
 
 ---
 

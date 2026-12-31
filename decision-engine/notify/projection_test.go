@@ -40,7 +40,7 @@ func TestUnsubscribeRejectsUnknownAndAlreadyInactiveWithoutAppending(t *testing.
 	if log.Head() != 0 {
 		t.Fatalf("unknown unsubscribe appended an event: head=%d", log.Head())
 	}
-	webhookID, _, err := h.Subscribe(ctx, id, "https://example.com/hook", "", "", nil)
+	webhookID, _, err := h.Subscribe(ctx, id, notify.Subscription{URL: "https://example.com/hook"})
 	if err != nil {
 		t.Fatal(err)
 	}

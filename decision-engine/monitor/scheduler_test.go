@@ -31,7 +31,7 @@ func TestSchedulerNotifiesOnFiringEdge(t *testing.T) {
 
 	monCmd := monitor.NewHandler(log)
 	notifier := notify.NewNotifier(log, st, http.DefaultClient)
-	hooks := notify.New(notify.NewHandler(log), st)
+	hooks := notify.New(notify.NewHandler(log), notify.NewDispatcher(log, st, http.DefaultClient), st)
 	mon := monitor.New(monCmd, st, notifier)
 	api := testutil.StartAPI(t, log, st, "test-key", id, func(mux *http.ServeMux) {
 		hooks.Routes(mux)

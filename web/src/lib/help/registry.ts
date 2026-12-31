@@ -271,7 +271,7 @@ export const HELP = new Map<string, PageHelp>([
       summary:
         'The catalogue of decision flows. Each flow is versioned and deployed per environment.',
       capabilities: [
-        'Create a flow from scratch, from a template, from an AI draft, or import one as code.',
+        'Create a flow from scratch, from a solution pack, from an AI draft, or import one as code.',
         'See each flow’s latest version, its description, and what is deployed to sandbox and production.',
         'Open a flow to build a shared draft, request review, and deploy approved versions.',
         'Open the reusable-component registry and inspect dependency impact.'
@@ -296,11 +296,11 @@ export const HELP = new Map<string, PageHelp>([
           ]
         },
         {
-          name: 'Start from a template',
+          name: 'Start from a solution pack',
           steps: [
-            'Open New from template.',
-            'Read each card’s purpose and node-type chips.',
-            'Click Use template — the flow is created and the builder opens.'
+            'Click Install a solution pack.',
+            'Click Install on a first-party pack.',
+            'Click the pack’s flow to open its draft in the builder; it is already in review.'
           ]
         },
         {
@@ -1115,29 +1115,64 @@ export const HELP = new Map<string, PageHelp>([
     {
       title: 'Providers',
       summary:
-        'Versioned provider manifests with a governed lifecycle: install, test, independent approval, deploy, pause/resume, upgrade, and retire per environment. Approval is four-eyes.',
+        'A provider is the governed name a flow or an agent fetches through. Each version binds one connector definition per environment. An environment is served only by a version that is bound, tested there, independently approved, and deployed.',
       capabilities: [
-        'Install a provider version with a schema, timeout, retry, and cost contract.',
-        'Configure and conformance-test a version before it can be approved.',
-        'Approve a tested version with an independent checker (four-eyes).',
-        'Deploy, pause/resume, upgrade, and retire per environment; watch health.'
+        'Install a provider version with a response schema, a conformance fixture, and a timeout, retry, circuit-breaker, and cost contract.',
+        'Bind a connector definition per environment and run the conformance test against it.',
+        'Approve a tested version as an independent checker (four-eyes).',
+        'Deploy, pause, resume, and retire per environment; a paused or retired provider refuses the next fetch.',
+        'Read fetch health: served, failed, and refused counts, latency, and cost for every reference.'
       ],
       journeys: [
         {
           name: 'Install and deploy a provider',
           steps: [
-            'Fill Name, Connector type, Description, and Schema JSON under Install a provider version.',
-            'Click Install version.',
-            'Click Test to record the conformance run, then Approve (independent checker).',
-            'Click Deploy prod to activate it in production.'
+            'Fill Name, Connector type, Description, Response schema, and Conformance fixture under Install a provider version, then click Install version.',
+            'In the environment’s row click Bind, choose the connector definition, and confirm.',
+            'Click Test; the row shows whether the response satisfied the schema.',
+            'A different user clicks Approve this version and gives a reason.',
+            'Click Deploy in the environment’s row. Flows and agents fetching the provider’s name are now served there.'
           ]
         },
         {
-          name: 'Upgrade and retire a provider',
+          name: 'Pause, move, and retire',
           steps: [
-            'Install a new version and approve it, then click Upgrade to move production to it.',
-            'Pause a deployed version for maintenance, then Resume it.',
-            'Retire a version when it is out of service; it cannot be re-deployed.'
+            'Click Pause in an environment’s row and give a reason; the next fetch there is refused and counted under Refused in Fetch health.',
+            'Click Resume to serve again.',
+            'Install, bind, test, and approve a newer version, then click Move … here to serve the environment from it.',
+            'Click Retire to take a version out of an environment for good.'
+          ]
+        }
+      ]
+    }
+  ],
+  [
+    '/deliveries',
+    {
+      title: 'Deliveries',
+      summary:
+        'A channel is an endpoint the platform sends to. Alerts are broadcast to active channels; a named channel also takes durable deliveries, which are retried, dead-lettered at the attempt limit, and marked delivered only by a signed provider receipt.',
+      capabilities: [
+        'Add a channel with a name, an endpoint, an optional receipt key, and an attempt limit.',
+        'Pause and resume a channel, or retire it for good.',
+        'Follow each delivery: every attempt, the endpoint’s answer, and the provider’s signed receipt.',
+        'Redrive a delivery that was dead-lettered or that its provider reported failed.'
+      ],
+      journeys: [
+        {
+          name: 'Send an adverse-action notice through a channel',
+          steps: [
+            'Under Add a channel, fill Name and Endpoint URL (and the provider’s Receipt key, if it signs receipts), then click Add channel.',
+            'Open a declined decision, choose “send through a channel” and the channel, then click Issue and send.',
+            'Back on Deliveries, the notice shows as accepted once the endpoint answers, and delivered once the provider’s receipt verifies.'
+          ]
+        },
+        {
+          name: 'Handle an endpoint that is down',
+          steps: [
+            'A delivery stays pending while its attempts fail; each attempt and its error is listed on the delivery.',
+            'Click Pause on the channel to hold its deliveries during maintenance, then Resume.',
+            'A delivery that used all its attempts is dead-lettered with the reason. Click Redrive to open a new delivery of the same bytes.'
           ]
         }
       ]
@@ -1148,20 +1183,31 @@ export const HELP = new Map<string, PageHelp>([
     {
       title: 'Solution packs',
       summary:
-        'Installable solution packs: signed, versioned, dependency-pinned pack manifests bundling governed artifacts, with install → upgrade → rollback → retire.',
+        'Versioned bundles of flows. Installing one publishes nothing: each flow arrives as a draft with a changeset in review, and goes live when someone else approves and publishes it.',
       capabilities: [
-        'Define a solution pack with a name, title, description, signature, and bundled artifacts.',
-        'Install a defined version into the workspace (dependencies are checked).',
-        'Upgrade along a declared path, roll back to a prior version, or retire.'
+        'Install a first-party pack that ships with the server.',
+        'Register a published pack; it is accepted only when its signature verifies against a publisher key the operator configured.',
+        'Preview an upgrade or rollback: what it would change, and what was edited in the workspace since the pack shipped the flow.',
+        'See where each proposed flow stands: in review, approved, or published.',
+        'Retire a pack to stop tracking it; its flows and their history are left as they are.'
       ],
       journeys: [
         {
-          name: 'Install and upgrade a pack',
+          name: 'Install a first-party pack',
           steps: [
-            'Fill Name, Title, Description, Signature, and Bundled flow id under Define a solution pack.',
-            'Click Define version, then Install.',
-            'Define a newer version, then Upgrade to move the workspace to it.',
-            'Roll back to the prior version, or Retire when out of service.'
+            'Under First-party packs, click Install on a pack.',
+            'The card lists each flow with its changeset state; click a flow to open it in the builder.',
+            'A different user approves the changeset and clicks Publish reviewed version.',
+            'Back here, the flow shows as published.'
+          ]
+        },
+        {
+          name: 'Register and upgrade a published pack',
+          steps: [
+            'Check the publisher is listed under Register a published pack.',
+            'Paste the signed pack document and click Register pack.',
+            'Click Install, Upgrade to, or Roll back to on a version to see its plan.',
+            'Read the proposed changes and any workspace edits it would replace, then confirm.'
           ]
         }
       ]

@@ -75,7 +75,9 @@ func main() {
 	case "providers":
 		err = providersCmd(os.Args[2:])
 	case "packs":
-		err = packsCmd(os.Args[2:])
+		err = packsCmd(os.Args[2:], os.Stdout)
+	case "extension":
+		err = extensionCmd(os.Args[2:], os.Stdout)
 	default:
 		usage()
 	}
@@ -88,7 +90,7 @@ func main() {
 func usage() {
 	fmt.Fprintln(
 		os.Stderr,
-		"usage: intraktible <serve|check-config|log|replay|backup|restore|export|authoring|agents|modeling|tenancy|providers|packs> [flags]",
+		"usage: intraktible <serve|check-config|log|replay|backup|restore|export|authoring|agents|modeling|tenancy|providers|packs|extension> [flags]",
 	)
 	os.Exit(2)
 }

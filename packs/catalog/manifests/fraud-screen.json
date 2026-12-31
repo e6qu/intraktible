@@ -1,0 +1,177 @@
+{
+  "format_version": "intraktible.pack/v1",
+  "name": "fraud-screen",
+  "version": 1,
+  "title": "Card-Not-Present Fraud Screen",
+  "description": "Real-time auth: allow / review / block from velocity + device intelligence via a 2D risk matrix. Needs a connector named device_intel and a model named fraud_score.",
+  "artifacts": [
+    {
+      "kind": "flow",
+      "id": "fraud-screen",
+      "content": {
+        "format_version": "intraktible.authoring/v1",
+        "kind": "flow",
+        "slug": "fraud-screen",
+        "name": "Card-Not-Present Fraud Screen",
+        "graph": {
+          "nodes": [
+            {
+              "id": "in",
+              "type": "input",
+              "name": "Authorization"
+            },
+            {
+              "id": "device",
+              "type": "connect",
+              "name": "Device intel",
+              "config": {
+                "connector": "device_intel",
+                "output": "device"
+              }
+            },
+            {
+              "id": "fraud",
+              "type": "predict",
+              "name": "Fraud model",
+              "config": {
+                "model": "fraud_score",
+                "output": "fraud"
+              }
+            },
+            {
+              "id": "grid",
+              "type": "2d_matrix",
+              "name": "Risk grid",
+              "config": {
+                "output": "action",
+                "rows": [
+                  {
+                    "when": "fraud.probability >= 0.8"
+                  },
+                  {
+                    "when": "fraud.probability >= 0.4"
+                  },
+                  {
+                    "when": "true"
+                  }
+                ],
+                "cols": [
+                  {
+                    "when": "amount > 1000"
+                  },
+                  {
+                    "when": "true"
+                  }
+                ],
+                "cells": [
+                  [
+                    "block",
+                    "block"
+                  ],
+                  [
+                    "review",
+                    "allow"
+                  ],
+                  [
+                    "allow",
+                    "allow"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "route",
+              "type": "split",
+              "name": "Allow outright?",
+              "config": {
+                "condition": "action == 'allow'"
+              }
+            },
+            {
+              "id": "triage",
+              "type": "split",
+              "name": "Send to an analyst?",
+              "config": {
+                "condition": "action == 'review'"
+              }
+            },
+            {
+              "id": "review",
+              "type": "manual_review",
+              "name": "Fraud analyst",
+              "config": {
+                "company_name": "'Cardholder'",
+                "case_type": "'fraud_review'",
+                "sla_days": 1
+              }
+            },
+            {
+              "id": "out",
+              "type": "output",
+              "name": "Action",
+              "config": {
+                "fields": [
+                  "action"
+                ]
+              }
+            }
+          ],
+          "edges": [
+            {
+              "from": "in",
+              "to": "device"
+            },
+            {
+              "from": "device",
+              "to": "fraud"
+            },
+            {
+              "from": "fraud",
+              "to": "grid"
+            },
+            {
+              "from": "grid",
+              "to": "route"
+            },
+            {
+              "from": "route",
+              "to": "out",
+              "branch": "yes"
+            },
+            {
+              "from": "route",
+              "to": "triage",
+              "branch": "no"
+            },
+            {
+              "from": "triage",
+              "to": "review",
+              "branch": "yes"
+            },
+            {
+              "from": "triage",
+              "to": "out",
+              "branch": "no"
+            },
+            {
+              "from": "review",
+              "to": "out"
+            }
+          ]
+        },
+        "input_schema": {
+          "type": "object",
+          "required": [
+            "amount"
+          ],
+          "properties": {
+            "amount": {
+              "type": "number",
+              "example": 250
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,264 @@
+{
+  "format_version": "intraktible.pack/v1",
+  "name": "credit-stp",
+  "version": 1,
+  "title": "Consumer Credit STP",
+  "description": "Straight-through approve/refer/decline with a banded scorecard, a PD model, and adverse-action reasons. Needs a connector named experian and a model named credit_pd.",
+  "artifacts": [
+    {
+      "kind": "flow",
+      "id": "credit-stp",
+      "content": {
+        "format_version": "intraktible.authoring/v1",
+        "kind": "flow",
+        "slug": "credit-stp",
+        "name": "Consumer Credit STP",
+        "graph": {
+          "nodes": [
+            {
+              "id": "in",
+              "type": "input",
+              "name": "Application"
+            },
+            {
+              "id": "bureau",
+              "type": "connect",
+              "name": "Bureau pull",
+              "config": {
+                "connector": "experian",
+                "output": "bureau"
+              }
+            },
+            {
+              "id": "derive",
+              "type": "assignment",
+              "name": "Derive ratios",
+              "config": {
+                "assignments": [
+                  {
+                    "target": "dti",
+                    "expr": "debt / income"
+                  },
+                  {
+                    "target": "util",
+                    "expr": "revolving_balance / credit_limit"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "pd",
+              "type": "predict",
+              "name": "PD model",
+              "config": {
+                "model": "credit_pd",
+                "output": "pd"
+              }
+            },
+            {
+              "id": "score",
+              "type": "scorecard",
+              "name": "Affordability score",
+              "config": {
+                "output": "score",
+                "factors": [
+                  {
+                    "when": "dti < 0.35",
+                    "weight": 30
+                  },
+                  {
+                    "when": "util < 0.3",
+                    "weight": 25
+                  },
+                  {
+                    "when": "bureau.fico_score >= 720",
+                    "weight": 25
+                  },
+                  {
+                    "when": "bureau.delinquencies_24m == 0",
+                    "weight": 20
+                  }
+                ]
+              }
+            },
+            {
+              "id": "adverse",
+              "type": "reason",
+              "name": "Adverse-action codes",
+              "config": {
+                "reasons": [
+                  {
+                    "when": "dti >= 0.43",
+                    "code": "AA-DTI",
+                    "description": "Debt-to-income too high"
+                  },
+                  {
+                    "when": "bureau.fico_score < 640",
+                    "code": "AA-FICO",
+                    "description": "Insufficient credit score"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "limit",
+              "type": "decision_table",
+              "name": "Offered limit",
+              "config": {
+                "hit": "first",
+                "rows": [
+                  {
+                    "when": "score >= 80",
+                    "outputs": [
+                      {
+                        "target": "offered_limit",
+                        "expr": "income * 0.2"
+                      }
+                    ]
+                  },
+                  {
+                    "when": "score >= 50",
+                    "outputs": [
+                      {
+                        "target": "offered_limit",
+                        "expr": "income * 0.1"
+                      }
+                    ]
+                  },
+                  {
+                    "when": "true",
+                    "outputs": [
+                      {
+                        "target": "offered_limit",
+                        "expr": "0"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "id": "band",
+              "type": "split",
+              "name": "Straight through?",
+              "config": {
+                "condition": "score >= 70"
+              }
+            },
+            {
+              "id": "refer",
+              "type": "split",
+              "name": "Refer to a human?",
+              "config": {
+                "condition": "score >= 40"
+              }
+            },
+            {
+              "id": "review",
+              "type": "manual_review",
+              "name": "Underwriter",
+              "config": {
+                "company_name": "'Applicant'",
+                "case_type": "'credit_review'",
+                "sla_days": 3
+              }
+            },
+            {
+              "id": "out",
+              "type": "output",
+              "name": "Decision",
+              "config": {
+                "fields": [
+                  "score",
+                  "offered_limit",
+                  "reason_codes"
+                ]
+              }
+            }
+          ],
+          "edges": [
+            {
+              "from": "in",
+              "to": "bureau"
+            },
+            {
+              "from": "bureau",
+              "to": "derive"
+            },
+            {
+              "from": "derive",
+              "to": "pd"
+            },
+            {
+              "from": "pd",
+              "to": "score"
+            },
+            {
+              "from": "score",
+              "to": "adverse"
+            },
+            {
+              "from": "adverse",
+              "to": "limit"
+            },
+            {
+              "from": "limit",
+              "to": "band"
+            },
+            {
+              "from": "band",
+              "to": "out",
+              "branch": "yes"
+            },
+            {
+              "from": "band",
+              "to": "refer",
+              "branch": "no"
+            },
+            {
+              "from": "refer",
+              "to": "review",
+              "branch": "yes"
+            },
+            {
+              "from": "refer",
+              "to": "out",
+              "branch": "no"
+            },
+            {
+              "from": "review",
+              "to": "out"
+            }
+          ]
+        },
+        "input_schema": {
+          "type": "object",
+          "required": [
+            "income",
+            "debt",
+            "revolving_balance",
+            "credit_limit"
+          ],
+          "properties": {
+            "income": {
+              "type": "number",
+              "example": 52000
+            },
+            "debt": {
+              "type": "number",
+              "example": 14000
+            },
+            "revolving_balance": {
+              "type": "number",
+              "example": 4200
+            },
+            "credit_limit": {
+              "type": "number",
+              "example": 12000
+            }
+          }
+        }
+      }
+    }
+  ]
+}

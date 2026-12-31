@@ -8,21 +8,23 @@ before relying on any claim elsewhere.
 
 ## Surfaces that record but do not act
 
-Four surfaces exist in the API and UI and currently record lifecycle events without the behaviour
-the events describe. Treat them as absent.
+One surface exists in the API and UI and currently records lifecycle events without the behaviour
+the events describe. Treat it as absent.
 
 | Surface | What it suggests | What happens |
 | --- | --- | --- |
-| **Provider lifecycle** (`/v1/providers`) | Pausing or retiring a provider stops its traffic; conformance tests and health are measured. | No fetch consults provider state. The conformance test is one fetch that passes on any valid JSON. Health counts only manual successful fetches, so errors are always zero. |
-| **Solution packs** (`/v1/packs`) | Installing a pack adds its flows, policies, and case types to the workspace. | Install records an event and creates nothing. Any non-empty string is accepted as a signature. |
-| **Communication channels** (`/v1/comms`) | Messages are sent to applicants and delivery is tracked. | There is no sender. The "delivery" endpoint stores whatever the caller reports. |
 | **Tenant suspension and quotas** (`/v1/tenancy`) | Suspending a tenant or revoking a member removes access; quotas limit usage. | Access is unchanged. Only the workspace count is enforced; decision, artifact, and spend quotas, residency, and plan are stored and never read. |
 
-These are being made real or removed; the plan and its exit evidence are in
+It is being made real or removed; the plan and its exit evidence are in
 [PLAN.md](https://github.com/e6qu/intraktible/blob/main/PLAN.md) §8b.9a, and the individual defects
 are in [BUGS.md](https://github.com/e6qu/intraktible/blob/main/BUGS.md).
 
-Two further limits of the same kind:
+Three further limits of the same kind:
+
+- **Solution packs carry flows only.** A pack installs flows through governed authoring. It
+  cannot carry a policy, a case type, a model, a connector, or an agent, so a flow that names one
+  of those still needs it set up in the workspace; the first-party packs say which. There is no
+  pack registry: a published pack is a signed file its publisher hands you.
 
 - **The demo's AI is simulated.** Live AI calls in the hosted demo are answered by an in-browser
   simulator, and the seeded historical runs are scripted. Both are recorded under the provider
@@ -92,7 +94,11 @@ escalates to an operator-configured webhook.
    calibration.
 7. **Drift.** Covariate drift is a mean and variance shift per feature, not a per-feature PSI
    histogram.
-8. **Outbound communication.** Webhooks only. There is no email or SMS delivery.
+8. **Outbound communication.** One transport: an HTTP POST to a channel's endpoint. Alerts are
+   broadcast; a retained artifact (today, an issued adverse-action notice) is a durable delivery
+   with retries, a dead-letter bound, and signed provider receipts. There is no built-in email,
+   SMS, or postal sender: the endpoint is the operator's own mail house or messaging provider, and
+   outbound requests are not signed.
 9. **Scale and regions.** Single region. The Postgres event log serializes appends to preserve one
    total order; measured throughput is in
    [PERFORMANCE](https://github.com/e6qu/intraktible/blob/main/docs/PERFORMANCE.md). No published

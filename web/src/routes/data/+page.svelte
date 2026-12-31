@@ -12,6 +12,7 @@
     fetchConnector,
     listConnectorFetches,
     listConnectorCatalog,
+    listProviders,
     listFeatures,
     defineFeature,
     listEntities,
@@ -19,6 +20,7 @@
     type Connector,
     type ConnectorFetch,
     type ConnectorTemplate,
+    type ProviderView,
     type Feature,
     type Entity
   } from '#lib/api';
@@ -29,6 +31,7 @@
   // API calls authenticate via the session cookie (empty key → no X-Api-Key).
   const key = '';
   let connectors = $state<Connector[]>([]);
+  let providers = $state<ProviderView[]>([]);
   let features = $state<Feature[]>([]);
   let entities = $state<Entity[]>([]);
   let error = $state('');
@@ -52,13 +55,15 @@
     loadingData = true;
     error = '';
     try {
-      const [c, f, e] = await Promise.all([
+      const [c, f, e, p] = await Promise.all([
         listConnectors(key),
         listFeatures(key),
-        listEntities(key)
+        listEntities(key),
+        listProviders(key)
       ]);
       if (seq !== loadSeq) return; // a newer load superseded this one
       connectors = c;
+      providers = p;
       features = f;
       entities = e;
     } catch (e) {
@@ -123,6 +128,16 @@
     }
   }
 
+  // governors names the provider versions that bind a connector definition. A
+  // bound definition is reached only through its provider.
+  function governors(connector: string): string[] {
+    return providers.flatMap((p) =>
+      Object.values(p.bindings)
+        .filter((b) => b.connector === connector)
+        .map((b) => `${p.name} v${p.version} · ${b.environment}`)
+    );
+  }
+
   let selectedConnector = $state('');
   let connectorParams = $state('{\n  "subject": "applicant/demo"\n}');
   let connectorResponse = $state<unknown>(null);
@@ -150,7 +165,7 @@
     connectorResponse = null;
     try {
       const params = JSON.parse(connectorParams || '{}') as unknown;
-      const result = await fetchConnector(key, selectedConnector, params);
+      const result = await fetchConnector(key, selectedConnector, params, 'sandbox');
       connectorResponse = result.response;
       connectorFetches = await listConnectorFetches(key, selectedConnector);
       toast.success(`Connector ${selectedConnector} responded and the fetch was recorded`);
@@ -338,7 +353,12 @@
           <tbody>
             {#each connectors as c (c.name)}
               <tr>
-                <td>{c.name}</td>
+                <td>
+                  {c.name}
+                  {#each governors(c.name) as g (g)}
+                    <span class="badge governed" data-testid="connector-governed">{g}</span>
+                  {/each}
+                </td>
                 <td><span class="badge">{c.type}</span></td>
                 <td class="config">{c.config ? JSON.stringify(c.config) : '—'}</td>
                 <td class="muted"><RelativeTime value={c.updated_at} /></td>
@@ -359,19 +379,29 @@
           <h3>Test {selectedConnector}</h3>
           <button class="link" onclick={() => (selectedConnector = '')}>Close</button>
         </div>
-        <p class="muted">
-          Calls the real configured source through its timeout, retry, and circuit-breaker path. A
-          successful response is recorded in the connector's immutable fetch history.
-        </p>
-        <textarea bind:value={connectorParams} rows="4" aria-label="connector test parameters"
-        ></textarea>
-        <button
-          onclick={testConnector}
-          disabled={connectorBusy || !roleAtLeast($user?.role, 'editor')}
-          title={!roleAtLeast($user?.role, 'editor') ? 'Requires the editor role' : undefined}
-        >
-          {connectorBusy ? 'Testing…' : 'Test connector'}
-        </button>
+        {#if governors(selectedConnector).length > 0}
+          <p class="muted" data-testid="connector-governed-note">
+            This definition is bound by {governors(selectedConnector).join(', ')}. It is fetched
+            through that provider, under the provider's contract and lifecycle, and not by its own
+            name. Run its conformance test on the <a href={appHref('/providers')}>Providers</a> page.
+          </p>
+        {:else}
+          <p class="muted">
+            Fetches the real configured source in the sandbox, through the timeout, retry, and
+            circuit-breaker path a Connect node uses. A successful response is recorded in the
+            connector's immutable fetch history. No provider binds this definition, so it serves the
+            sandbox only: staging and production fetch through a deployed provider.
+          </p>
+          <textarea bind:value={connectorParams} rows="4" aria-label="connector test parameters"
+          ></textarea>
+          <button
+            onclick={testConnector}
+            disabled={connectorBusy || !roleAtLeast($user?.role, 'editor')}
+            title={!roleAtLeast($user?.role, 'editor') ? 'Requires the editor role' : undefined}
+          >
+            {connectorBusy ? 'Testing…' : 'Test connector'}
+          </button>
+        {/if}
         {#if connectorTestError}
           <p class="err" data-testid="connector-test-error">{connectorTestError}</p>
         {/if}

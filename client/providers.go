@@ -4,6 +4,7 @@ package client
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -25,16 +26,19 @@ type ProviderInstallAccepted struct {
 	Version int    `json:"version"`
 }
 
+// ProviderManifest is what a new provider version declares: the connector type
+// it binds, the fixture its conformance test sends, and its contract.
+type ProviderManifest struct {
+	Name          string             `json:"name"`
+	ConnectorType string             `json:"connector_type"`
+	Description   string             `json:"description"`
+	Fixture       json.RawMessage    `json:"fixture"`
+	Conformance   domain.Conformance `json:"conformance"`
+}
+
 // InstallProvider registers a new immutable provider manifest version.
-func (c *Client) InstallProvider(
-	ctx context.Context,
-	name, connector, description string,
-	conformance domain.Conformance,
-) (ProviderInstallAccepted, error) {
-	return do[ProviderInstallAccepted](ctx, c, http.MethodPost, "/v1/providers", map[string]any{
-		"name": name, "connector": connector, "description": description,
-		"conformance": conformance,
-	})
+func (c *Client) InstallProvider(ctx context.Context, manifest ProviderManifest) (ProviderInstallAccepted, error) {
+	return do[ProviderInstallAccepted](ctx, c, http.MethodPost, "/v1/providers", manifest)
 }
 
 // ListProviders lists provider manifest versions and lifecycle state.
@@ -50,21 +54,39 @@ func (c *Client) GetProvider(ctx context.Context, name string, version int) (Pro
 	return do[ProviderView](ctx, c, http.MethodGet, providerPath(name, version), nil)
 }
 
-// ConfigureProvider configures a provider version for an environment.
-func (c *Client) ConfigureProvider(
+// BindProvider names the connector definition a provider version serves an
+// environment from.
+func (c *Client) BindProvider(
 	ctx context.Context,
 	name string,
 	version int,
-	config domain.Configuration,
+	environment domain.Environment,
+	connector string,
 ) (CommandResult, error) {
-	return do[CommandResult](ctx, c, http.MethodPost, providerPath(name, version)+"/configure", config)
+	return do[CommandResult](ctx, c, http.MethodPost, providerPath(name, version)+"/bind",
+		map[string]any{"environment": environment, "connector": connector})
 }
 
-// TestProvider runs the conformance test of a provider version. The platform
-// fetches through the provider's connector and records what happened; the
+// ProviderTestResult is a recorded conformance test: the evidence says whether
+// it passed.
+type ProviderTestResult struct {
+	EventID  string              `json:"event_id"`
+	Seq      uint64              `json:"seq"`
+	Evidence domain.TestEvidence `json:"evidence"`
+}
+
+// TestProvider runs the conformance test of a provider version in one
+// environment. The platform fetches the manifest's fixture through that
+// environment's binding and records what happened, passed or failed; the
 // caller supplies no result.
-func (c *Client) TestProvider(ctx context.Context, name string, version int) (CommandResult, error) {
-	return do[CommandResult](ctx, c, http.MethodPost, providerPath(name, version)+"/test", struct{}{})
+func (c *Client) TestProvider(
+	ctx context.Context,
+	name string,
+	version int,
+	environment domain.Environment,
+) (ProviderTestResult, error) {
+	return do[ProviderTestResult](ctx, c, http.MethodPost, providerPath(name, version)+"/test",
+		map[string]any{"environment": environment})
 }
 
 // ApproveProvider approves a tested provider version for deployment (four-eyes).
@@ -112,7 +134,8 @@ func (c *Client) ResumeProvider(
 		map[string]any{"environment": environment})
 }
 
-// UpgradeProvider upgrades an environment to a newer approved provider version.
+// UpgradeProvider moves an environment to another provider version that may
+// serve it: a newer one, or an older one to roll back.
 func (c *Client) UpgradeProvider(
 	ctx context.Context,
 	name string,
@@ -136,7 +159,8 @@ func (c *Client) RetireProvider(
 		map[string]any{"environment": environment, "reason": reason})
 }
 
-// ProviderHealth lists provider-environment operational health.
+// ProviderHealth lists fetch health per reference and environment, counted
+// from every fetch asked of the platform.
 func (c *Client) ProviderHealth(ctx context.Context) ([]ProviderHealth, error) {
 	out, err := do[struct {
 		Health []ProviderHealth `json:"health"`

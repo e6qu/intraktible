@@ -674,10 +674,19 @@ func spotCheck(srv *server.Server) string {
 	requireEq("preapprovals", len(pas.PreApprovals), 8)
 
 	var hooks struct {
-		Webhooks []json.RawMessage `json:"webhooks"`
+		Webhooks []struct {
+			Stage string `json:"stage"`
+		} `json:"webhooks"`
 	}
 	get("/v1/webhooks", &hooks)
 	requireEq("webhooks", len(hooks.Webhooks), 3)
+	pausedHooks := 0
+	for _, h := range hooks.Webhooks {
+		if h.Stage == "paused" {
+			pausedHooks++
+		}
+	}
+	requireEq("paused webhooks", pausedHooks, 1)
 
 	monitors := 0
 	for _, f := range []string{"credit-decision", "aml-screening", "card-fraud", "kyc-onboarding",

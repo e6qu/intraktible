@@ -1,0 +1,168 @@
+{
+  "format_version": "intraktible.pack/v1",
+  "name": "chargeback-triage",
+  "version": 1,
+  "title": "Chargeback Triage",
+  "description": "Representment-vs-refund routing on a 2D liability \u00d7 value matrix, with an AI summary. Needs an agent named dispute-summarizer.",
+  "artifacts": [
+    {
+      "kind": "flow",
+      "id": "chargeback-triage",
+      "content": {
+        "format_version": "intraktible.authoring/v1",
+        "kind": "flow",
+        "slug": "chargeback-triage",
+        "name": "Chargeback Triage",
+        "graph": {
+          "nodes": [
+            {
+              "id": "in",
+              "type": "input",
+              "name": "Dispute"
+            },
+            {
+              "id": "feat",
+              "type": "assignment",
+              "name": "Features",
+              "config": {
+                "assignments": [
+                  {
+                    "target": "high_value",
+                    "expr": "amount > 500 ? 1 : 0"
+                  },
+                  {
+                    "target": "fraud_liability",
+                    "expr": "reason_code == 'fraud' ? 1 : 0"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "summary",
+              "type": "ai",
+              "name": "Summary",
+              "config": {
+                "agent": "dispute-summarizer",
+                "version": 1,
+                "prompt": "Summarize the dispute and recommend representment vs refund",
+                "output": "summary"
+              }
+            },
+            {
+              "id": "triage",
+              "type": "2d_matrix",
+              "name": "Triage",
+              "config": {
+                "output": "route",
+                "rows": [
+                  {
+                    "when": "fraud_liability == 1"
+                  },
+                  {
+                    "when": "true"
+                  }
+                ],
+                "cols": [
+                  {
+                    "when": "high_value == 1"
+                  },
+                  {
+                    "when": "true"
+                  }
+                ],
+                "cells": [
+                  [
+                    "review",
+                    "review"
+                  ],
+                  [
+                    "review",
+                    "auto_refund"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "split",
+              "type": "split",
+              "name": "Auto-refund?",
+              "config": {
+                "condition": "route == 'auto_refund'"
+              }
+            },
+            {
+              "id": "review",
+              "type": "manual_review",
+              "name": "Disputes ops",
+              "config": {
+                "company_name": "'Merchant'",
+                "case_type": "'dispute'",
+                "sla_days": 7
+              }
+            },
+            {
+              "id": "out",
+              "type": "output",
+              "name": "Decision",
+              "config": {
+                "fields": [
+                  "route",
+                  "summary"
+                ]
+              }
+            }
+          ],
+          "edges": [
+            {
+              "from": "in",
+              "to": "feat"
+            },
+            {
+              "from": "feat",
+              "to": "summary"
+            },
+            {
+              "from": "summary",
+              "to": "triage"
+            },
+            {
+              "from": "triage",
+              "to": "split"
+            },
+            {
+              "from": "split",
+              "to": "out",
+              "branch": "yes"
+            },
+            {
+              "from": "split",
+              "to": "review",
+              "branch": "no"
+            },
+            {
+              "from": "review",
+              "to": "out"
+            }
+          ]
+        },
+        "input_schema": {
+          "type": "object",
+          "required": [
+            "amount",
+            "reason_code"
+          ],
+          "properties": {
+            "amount": {
+              "type": "number",
+              "example": 725
+            },
+            "reason_code": {
+              "type": "string",
+              "example": "fraud"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

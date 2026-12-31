@@ -2145,7 +2145,7 @@ func startEngine(t *testing.T, opts ...command.DecideOption) *testutil.API {
 	svc := service.New(command.NewHandler(log), command.NewDecideHandler(log, st, opts...), paCmd, st)
 	pol := policy.New(policy.NewHandler(log), st)
 	pa := preapproval.New(paCmd, st)
-	hooks := notify.New(notify.NewHandler(log), st)
+	hooks := notify.New(notify.NewHandler(log), notify.NewDispatcher(log, st, http.DefaultClient), st)
 	// Tests deliver to httptest (loopback), so use a plain client (no egress guard).
 	mon := monitor.New(monitor.NewHandler(log), st, notify.NewNotifier(log, st, http.DefaultClient))
 	priv := privacy.New(privacy.NewHandler(log), st)

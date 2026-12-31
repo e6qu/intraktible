@@ -1024,12 +1024,20 @@ export async function getDrift(
   return (await res.json()) as DriftReport;
 }
 
+// A Webhook is a delivery channel: an endpoint alerts are broadcast to and, when
+// it has a name, durable deliveries are addressed to. A paused channel is sent
+// nothing until it is resumed; a retired one is not listed.
 export interface Webhook {
   webhook_id: string;
+  name?: string; // how a durable delivery addresses the channel
   url: string;
   note?: string;
   template?: string; // Go text/template rendered against the alert payload (empty = raw JSON)
   events?: string[]; // routing filter on the delivery reason (empty = all)
+  receipt_key?: string; // base64 Ed25519 key that signs the provider's receipts
+  max_attempts: number;
+  stage: 'active' | 'paused';
+  paused_reason?: string;
   active: boolean;
   delivery_count: number;
   last_status?: number;
@@ -1054,7 +1062,13 @@ export async function subscribeWebhook(
   key: string,
   url: string,
   note: string,
-  opts: { template?: string; events?: string[] } = {},
+  opts: {
+    template?: string;
+    events?: string[];
+    name?: string;
+    receiptKey?: string;
+    maxAttempts?: number;
+  } = {},
   fetcher: typeof fetch = recordingFetch
 ): Promise<{ webhook_id: string }> {
   const res = await fetcher('/v1/webhooks', {
@@ -1062,9 +1076,12 @@ export async function subscribeWebhook(
     headers: jsonHeaders(key),
     body: JSON.stringify({
       url,
+      name: opts.name || undefined,
       note: note || undefined,
       template: opts.template || undefined,
-      events: opts.events && opts.events.length > 0 ? opts.events : undefined
+      events: opts.events && opts.events.length > 0 ? opts.events : undefined,
+      receipt_key: opts.receiptKey || undefined,
+      max_attempts: opts.maxAttempts || undefined
     })
   });
   if (!res.ok) {
@@ -1085,6 +1102,117 @@ export async function deleteWebhook(
   if (!res.ok) {
     return errorOrStatus(res, 'DELETE /v1/webhooks');
   }
+}
+
+// pauseWebhook holds a channel: alerts skip it and its deliveries wait.
+export async function pauseWebhook(
+  key: string,
+  webhookId: string,
+  reason: string,
+  fetcher: typeof fetch = recordingFetch
+): Promise<void> {
+  const res = await fetcher(`/v1/webhooks/${encodeURIComponent(webhookId)}/pause`, {
+    method: 'POST',
+    headers: jsonHeaders(key),
+    body: JSON.stringify({ reason })
+  });
+  if (!res.ok) {
+    return errorOrStatus(res, 'pause channel');
+  }
+}
+
+export async function resumeWebhook(
+  key: string,
+  webhookId: string,
+  fetcher: typeof fetch = recordingFetch
+): Promise<void> {
+  const res = await fetcher(`/v1/webhooks/${encodeURIComponent(webhookId)}/resume`, {
+    method: 'POST',
+    headers: authHeaders(key)
+  });
+  if (!res.ok) {
+    return errorOrStatus(res, 'resume channel');
+  }
+}
+
+// DeliveryStatus: accepted means the channel's endpoint answered 2xx; delivered
+// and failed are said only by a receipt the provider signed.
+export type DeliveryStatus = 'pending' | 'accepted' | 'delivered' | 'failed' | 'dead_lettered';
+
+export interface DeliveryAttempt {
+  attempt: number;
+  started_at: string;
+  finished_at?: string;
+  outcome?: 'accepted' | 'retryable' | 'permanent';
+  status?: number;
+  error?: string;
+}
+
+export interface DeliveryReceipt {
+  status: 'delivered' | 'failed';
+  provider_reference: string;
+  occurred_at: string;
+  recorded_at: string;
+  recorded_by: string;
+}
+
+// Delivery is one durable delivery of a retained artifact to a channel.
+export interface Delivery {
+  delivery_id: string;
+  webhook_id: string;
+  channel: string;
+  kind: string;
+  ref: string;
+  subject?: string;
+  content_type: string;
+  content_hash: string;
+  hash_algo: string;
+  max_attempts: number;
+  status: DeliveryStatus;
+  attempts: DeliveryAttempt[];
+  dead_letter_reason?: string;
+  receipts?: DeliveryReceipt[];
+  redrive_of?: string;
+  redriven_by?: string;
+  requested_at: string;
+  requested_by: string;
+  updated_at: string;
+}
+
+export async function listDeliveries(
+  key: string,
+  filter: { kind?: string; ref?: string; status?: DeliveryStatus } = {},
+  fetcher: typeof fetch = recordingFetch
+): Promise<Delivery[]> {
+  const q = new URLSearchParams();
+  if (filter.kind) q.set('kind', filter.kind);
+  if (filter.ref) q.set('ref', filter.ref);
+  if (filter.status) q.set('status', filter.status);
+  const query = q.toString();
+  const res = await fetcher(`/v1/deliveries${query ? `?${query}` : ''}`, {
+    headers: authHeaders(key)
+  });
+  if (!res.ok) {
+    return errorOrStatus(res, 'GET /v1/deliveries');
+  }
+  return ((await res.json()) as { deliveries: Delivery[] }).deliveries ?? [];
+}
+
+// redriveDelivery opens a new delivery of the same artifact in place of one
+// that was dead-lettered or that its provider reported failed.
+export async function redriveDelivery(
+  key: string,
+  deliveryId: string,
+  fetcher: typeof fetch = recordingFetch
+): Promise<{ delivery_id: string }> {
+  const res = await fetcher(`/v1/deliveries/${encodeURIComponent(deliveryId)}/redrive`, {
+    method: 'POST',
+    headers: authHeaders(key)
+  });
+  if (!res.ok) {
+    return errorOrStatus(res, 'redrive delivery');
+  }
+  return (await res.json()) as { delivery_id: string };
 }
 
 export interface PolicyRule {
@@ -3281,18 +3409,21 @@ export interface ConnectorFetch {
   at: string;
 }
 
-// fetchConnector exercises the real configured source and records its response,
-// exactly as a Connect node does before deterministic flow execution.
+// fetchConnector fetches through the governed path and records the response,
+// exactly as a Connect node does before deterministic flow execution. The name
+// is a provider, served from its binding in the environment, or a bare
+// connector, which serves the sandbox only.
 export async function fetchConnector(
   key: string,
   name: string,
   params: unknown,
+  environment: 'sandbox' | 'staging' | 'production' = 'sandbox',
   fetcher: typeof fetch = recordingFetch
 ): Promise<{ fetch_id: string; response: unknown; event_id: string; seq: number }> {
   const res = await fetcher(`/v1/context/connectors/${encodeURIComponent(name)}/fetch`, {
     method: 'POST',
     headers: jsonHeaders(key),
-    body: JSON.stringify({ params })
+    body: JSON.stringify({ environment, params })
   });
   if (!res.ok) {
     return errorOrStatus(res, `POST connector ${name} fetch`);
@@ -5885,6 +6016,7 @@ export interface AdverseActionIssuance {
   decision_id: string;
   subject?: string;
   method: string;
+  channel?: string; // the delivery channel, when the method is "channel"
   based_on_consumer_report: boolean;
   principal_reasons: string[];
   content_hash: string;
@@ -5893,6 +6025,10 @@ export interface AdverseActionIssuance {
   issued_at: string;
   issued_by: string;
 }
+
+// ADVERSE_ACTION_DELIVERY_KIND is the delivery kind of an issued notice; its
+// reference is the decision id.
+export const ADVERSE_ACTION_DELIVERY_KIND = 'adverse_action_notice';
 // AdverseActionItem is one row of the pending/issued work queue.
 export interface AdverseActionItem {
   decision_id: string;
@@ -5980,14 +6116,17 @@ export async function getAdverseAction(
   }
   return (await res.json()) as { notice: string; issuance?: AdverseActionIssuance };
 }
-// issueAdverseAction records that the notice for a declined decision was served, by a
-// delivery method, optionally marking it as based on a consumer report (FCRA).
+// issueAdverseAction issues the notice for a declined decision, optionally marking
+// it as based on a consumer report (FCRA). With the "channel" method the platform
+// sends the issued bytes to the named delivery channel and the answer names the
+// delivery; with any other method it records the issuer's statement of how the
+// notice was served.
 export async function issueAdverseAction(
   key: string,
   decisionId: string,
-  body: { method: string; based_on_consumer_report: boolean },
+  body: { method: string; channel?: string; based_on_consumer_report: boolean },
   fetcher: typeof fetch = recordingFetch
-): Promise<EventAck> {
+): Promise<EventAck & { delivery_id?: string }> {
   const res = await fetcher(
     `/v1/decisions/${encodeURIComponent(decisionId)}/adverse-action/issue`,
     { method: 'POST', headers: jsonHeaders(key), body: JSON.stringify(body) }
@@ -5995,7 +6134,7 @@ export async function issueAdverseAction(
   if (!res.ok) {
     return errorOrStatus(res, 'issue adverse-action notice');
   }
-  return (await res.json()) as EventAck;
+  return (await res.json()) as EventAck & { delivery_id?: string };
 }
 // listAdverseActions returns the declined decisions and their notice status — the work
 // queue. status 'pending' returns declines not yet served; 'issued' those served.
@@ -8445,16 +8584,44 @@ export function revokeMembership(
 }
 
 // ---------------------------------------------------------------------------
-// Providers (versioned provider lifecycle: install → test → approve → deploy).
+// Providers: the governance layer of connectors. A provider version binds one
+// connector definition per environment and declares the contract its fetches
+// run under; its lifecycle decides whether a fetch is served.
+
+export type ProviderEnvironment = 'sandbox' | 'staging' | 'production';
+
+export const PROVIDER_ENVIRONMENTS: ProviderEnvironment[] = ['sandbox', 'staging', 'production'];
+
+export type ProviderStage = 'deployed' | 'paused' | 'retired';
 
 export interface ProviderConformance {
-  schema: string;
+  // JSON Schema every response must satisfy.
+  schema: unknown;
   idempotency_header?: string;
-  supports_pagination?: boolean;
   max_retries?: number;
   timeout_seconds: number;
   circuit_breaker_failure_threshold?: number;
   cost_per_fetch_usd?: number;
+}
+
+export interface ProviderBinding {
+  environment: ProviderEnvironment;
+  connector: string;
+  bound_by: string;
+  bound_at: string;
+}
+
+// ProviderTestEvidence is one conformance test, produced by the platform.
+export interface ProviderTestEvidence {
+  environment: ProviderEnvironment;
+  passed: boolean;
+  connector: string;
+  connector_revision: number;
+  attempts: number;
+  latency_ms: number;
+  details: string;
+  tested_by: string;
+  tested_at: string;
 }
 
 export interface ProviderView {
@@ -8465,38 +8632,54 @@ export interface ProviderView {
   manifest: {
     name: string;
     version: number;
-    connector: string;
+    connector_type: string;
     description: string;
+    fixture: unknown;
     conformance: ProviderConformance;
     defined_by: string;
     defined_at: string;
   };
-  configured?: Record<string, unknown>;
-  tested: boolean;
+  bindings: Partial<Record<ProviderEnvironment, ProviderBinding>>;
+  evidence: Partial<Record<ProviderEnvironment, ProviderTestEvidence>>;
   approved: boolean;
-  deployments?: Record<string, string>;
+  approval?: { request_id: string; approved_by: string; reason: string; approved_at: string };
+  deployments: Partial<Record<ProviderEnvironment, ProviderStage>>;
   updated_at: string;
 }
 
+// ProviderHealth is the fetch health of one reference in one environment,
+// counted from every fetch asked of the platform. An ungoverned reference is a
+// bare connector, which serves the sandbox only.
 export interface ProviderHealth {
   org: string;
   workspace: string;
   name: string;
-  environment: string;
+  governed: boolean;
+  environment: ProviderEnvironment;
   fetches: number;
-  errors: number;
+  served: number;
+  failed: number;
+  refused: number;
+  failures?: Record<string, number>;
+  latency_ms_total: number;
+  latency_ms_max: number;
+  cost_usd: number;
   last_success?: string;
-  last_error?: string;
+  last_failure?: string;
+  last_detail?: string;
+}
+
+export interface ProviderInstall {
+  name: string;
+  connector_type: string;
+  description: string;
+  fixture: unknown;
+  conformance: ProviderConformance;
 }
 
 export function installProvider(
   key: string,
-  request: {
-    name: string;
-    connector: string;
-    description: string;
-    conformance: ProviderConformance;
-  },
+  request: ProviderInstall,
   fetcher: typeof fetch = recordingFetch
 ): Promise<{ event_id: string; seq: number; version: number }> {
   return modelingJSON(key, '/v1/providers', 'POST', request, fetcher);
@@ -8530,11 +8713,49 @@ export function getProvider(
   );
 }
 
+// bindProvider names the connector definition a provider version serves an
+// environment from.
+export function bindProvider(
+  key: string,
+  name: string,
+  version: number,
+  environment: ProviderEnvironment,
+  connector: string,
+  fetcher: typeof fetch = recordingFetch
+): Promise<EventAck> {
+  return modelingJSON(
+    key,
+    `/v1/providers/${encodeURIComponent(name)}/${version}/bind`,
+    'POST',
+    { environment, connector },
+    fetcher
+  );
+}
+
+// testProvider runs the conformance test in one environment. The platform
+// fetches and judges; the request states no result, and the evidence that
+// comes back says whether the test passed.
+export function testProvider(
+  key: string,
+  name: string,
+  version: number,
+  environment: ProviderEnvironment,
+  fetcher: typeof fetch = recordingFetch
+): Promise<{ event_id: string; seq: number; evidence: ProviderTestEvidence }> {
+  return modelingJSON(
+    key,
+    `/v1/providers/${encodeURIComponent(name)}/${version}/test`,
+    'POST',
+    { environment },
+    fetcher
+  );
+}
+
 export function providerAction(
   key: string,
   name: string,
   version: number,
-  action: 'approve' | 'deploy' | 'pause' | 'resume' | 'retire' | 'test' | 'configure',
+  action: 'approve' | 'deploy' | 'pause' | 'resume' | 'retire',
   body: unknown,
   fetcher: typeof fetch = recordingFetch
 ): Promise<EventAck> {
@@ -8547,11 +8768,13 @@ export function providerAction(
   );
 }
 
+// upgradeProvider moves an environment to another version of the provider: a
+// newer one, or an older one to roll back.
 export function upgradeProvider(
   key: string,
   name: string,
   toVersion: number,
-  environment: string,
+  environment: ProviderEnvironment,
   fetcher: typeof fetch = recordingFetch
 ): Promise<EventAck> {
   return modelingJSON(
@@ -8577,73 +8800,196 @@ export function listProviderHealth(
 }
 
 // ---------------------------------------------------------------------------
-// Solution packs (signed, versioned, dependency-pinned pack manifests).
+// Solution packs. A pack is a versioned bundle of canonical flow sources. It
+// is either first party (it ships in the server binary) or published (signed
+// by a publisher whose key the operator trusts). Installing one publishes
+// nothing: each flow becomes a draft with a changeset in review.
 
-export interface PackArtifact {
-  kind: string;
-  id: string;
-  content: Record<string, unknown>;
+export interface PackFlowSummary {
+  slug: string;
+  name: string;
+  node_types: string[];
 }
 
-export interface PackDependency {
-  kind: 'provider' | 'pack';
+// PackCatalogEntry is one first-party pack the server ships.
+export interface PackCatalogEntry {
   name: string;
   version: number;
-}
-
-export interface PackManifest {
-  name: string;
   title: string;
   description: string;
-  signature: string;
-  artifacts: PackArtifact[];
-  dependencies?: PackDependency[];
-  sample_data?: boolean;
-  upgrade_from?: number[];
+  flows: PackFlowSummary[];
 }
 
-export interface PackView {
-  org: string;
-  workspace: string;
+export interface PackPublisher {
+  publisher: string;
+  fingerprint: string; // SHA-256 of the publisher's public key, hex
+}
+
+export interface PackVersion {
+  version: number;
+  title: string;
+  description: string;
+  origin: 'builtin' | 'published';
+  publisher?: string;
+  digest: string;
+  flows: PackFlowSummary[];
+  dependencies?: { name: string; version: number }[];
+  upgrade_from?: number[];
+  defined_by: string;
+  defined_at: string;
+}
+
+// PackChange is what applying a pack version did for one flow: the draft and
+// changeset it opened, or nothing when the published flow already matched.
+export interface PackChange {
+  slug: string;
+  flow_id: string;
+  action: 'proposed' | 'unchanged';
+  created_flow?: boolean;
+  draft_id?: string;
+  changeset_id?: string;
+  base_version: number;
+  // Where the changeset stands now (listing only).
+  changeset_state?: string;
+  published_version?: number;
+}
+
+export interface PackTransition {
+  kind: 'installed' | 'upgraded' | 'rolled_back' | 'retired';
+  from_version?: number;
+  to_version?: number;
+  reason?: string;
+  by: string;
+  at: string;
+}
+
+export interface PackStatus {
   name: string;
-  manifests: Record<number, PackManifest>;
-  installed: number;
-  retired: boolean;
+  versions: PackVersion[];
+  installed: number; // 0 = not installed
+  changes: PackChange[];
+  history: PackTransition[];
   updated_at: string;
 }
 
-export function definePack(
+// PackDifference is one semantic difference between two flow graphs.
+export interface PackDifference {
+  kind: string;
+  object: string;
+  before?: unknown;
+  after?: unknown;
+}
+
+export interface PackFlowPlan {
+  slug: string;
+  name: string;
+  flow_id?: string;
+  exists: boolean;
+  base_version: number;
+  action: 'proposed' | 'unchanged';
+  proposed: PackDifference[];
+  // How the published flow differs from what the installed version shipped.
+  drift: PackDifference[];
+}
+
+export interface PackPlan {
+  name: string;
+  version: number;
+  installed_version: number;
+  flows: PackFlowPlan[];
+  dropped: string[];
+}
+
+export interface PackApplied {
+  event_id: string;
+  seq: number;
+  changes: PackChange[];
+}
+
+export function listPackCatalog(
   key: string,
-  manifest: PackManifest,
   fetcher: typeof fetch = recordingFetch
-): Promise<{ event_id: string; seq: number; version: number }> {
-  return modelingJSON(key, '/v1/packs', 'POST', manifest, fetcher);
+): Promise<PackCatalogEntry[]> {
+  return modelingJSON<{ packs: PackCatalogEntry[] }>(
+    key,
+    '/v1/pack-catalog',
+    'GET',
+    undefined,
+    fetcher
+  ).then((result) => result.packs ?? []);
+}
+
+export function listPackPublishers(
+  key: string,
+  fetcher: typeof fetch = recordingFetch
+): Promise<PackPublisher[]> {
+  return modelingJSON<{ publishers: PackPublisher[] }>(
+    key,
+    '/v1/pack-publishers',
+    'GET',
+    undefined,
+    fetcher
+  ).then((result) => result.publishers ?? []);
 }
 
 export function listPacks(
   key: string,
   fetcher: typeof fetch = recordingFetch
-): Promise<PackView[]> {
-  return modelingJSON<{ packs: PackView[] }>(key, '/v1/packs', 'GET', undefined, fetcher).then(
+): Promise<PackStatus[]> {
+  return modelingJSON<{ packs: PackStatus[] }>(key, '/v1/packs', 'GET', undefined, fetcher).then(
     (result) => result.packs ?? []
   );
 }
 
-export function getPack(
+// registerFirstPartyPack makes the first-party pack with the name installable
+// in the workspace and returns its version.
+export function registerFirstPartyPack(
   key: string,
   name: string,
   fetcher: typeof fetch = recordingFetch
-): Promise<PackView> {
-  return modelingJSON(key, `/v1/packs/${encodeURIComponent(name)}`, 'GET', undefined, fetcher);
+): Promise<{ name: string; version: number }> {
+  return modelingJSON(
+    key,
+    `/v1/packs/${encodeURIComponent(name)}/register`,
+    'POST',
+    undefined,
+    fetcher
+  );
 }
 
-export function packAction(
+// definePack registers a published pack from its signed document. The server
+// refuses one that is not signed by a trusted publisher key.
+export function definePack(
+  key: string,
+  signed: unknown,
+  fetcher: typeof fetch = recordingFetch
+): Promise<{ name: string; version: number }> {
+  return modelingJSON(key, '/v1/packs', 'POST', signed, fetcher);
+}
+
+export function planPack(
+  key: string,
+  name: string,
+  version: number,
+  fetcher: typeof fetch = recordingFetch
+): Promise<PackPlan> {
+  return modelingJSON(
+    key,
+    `/v1/packs/${encodeURIComponent(name)}/versions/${version}/plan`,
+    'GET',
+    undefined,
+    fetcher
+  );
+}
+
+// applyPack installs, upgrades to, or rolls back to a registered version.
+export function applyPack(
   key: string,
   name: string,
   action: 'install' | 'upgrade' | 'rollback',
   version: number,
   fetcher: typeof fetch = recordingFetch
-): Promise<EventAck> {
+): Promise<PackApplied> {
   return modelingJSON(
     key,
     `/v1/packs/${encodeURIComponent(name)}/${action}`,

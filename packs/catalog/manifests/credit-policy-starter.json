@@ -1,0 +1,204 @@
+{
+  "format_version": "intraktible.pack/v1",
+  "name": "credit-policy-starter",
+  "version": 1,
+  "title": "Credit Policy Starter",
+  "description": "A self-contained consumer credit policy: ratios derived from the application, a banded affordability scorecard, adverse-action reason codes, and an offered limit. It reads only its own input, so it installs and decides in an empty workspace.",
+  "artifacts": [
+    {
+      "kind": "flow",
+      "id": "credit-policy-starter",
+      "content": {
+        "format_version": "intraktible.authoring/v1",
+        "kind": "flow",
+        "slug": "credit-policy-starter",
+        "name": "Credit Policy Starter",
+        "graph": {
+          "nodes": [
+            {
+              "id": "in",
+              "type": "input",
+              "name": "Application"
+            },
+            {
+              "id": "derive",
+              "type": "assignment",
+              "name": "Derive ratios",
+              "config": {
+                "assignments": [
+                  {
+                    "target": "dti",
+                    "expr": "debt / income"
+                  },
+                  {
+                    "target": "util",
+                    "expr": "revolving_balance / credit_limit"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "score",
+              "type": "scorecard",
+              "name": "Affordability score",
+              "config": {
+                "output": "score",
+                "factors": [
+                  {
+                    "when": "dti < 0.35",
+                    "weight": 30
+                  },
+                  {
+                    "when": "util < 0.3",
+                    "weight": 25
+                  },
+                  {
+                    "when": "fico_score >= 720",
+                    "weight": 25
+                  },
+                  {
+                    "when": "delinquencies_24m == 0",
+                    "weight": 20
+                  }
+                ]
+              }
+            },
+            {
+              "id": "adverse",
+              "type": "reason",
+              "name": "Adverse-action codes",
+              "config": {
+                "reasons": [
+                  {
+                    "when": "dti >= 0.43",
+                    "code": "AA-DTI",
+                    "description": "Debt-to-income too high"
+                  },
+                  {
+                    "when": "fico_score < 640",
+                    "code": "AA-FICO",
+                    "description": "Insufficient credit score"
+                  },
+                  {
+                    "when": "delinquencies_24m > 0",
+                    "code": "AA-DELQ",
+                    "description": "Recent delinquency on file"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "limit",
+              "type": "decision_table",
+              "name": "Offered limit",
+              "config": {
+                "hit": "first",
+                "rows": [
+                  {
+                    "when": "score >= 80",
+                    "outputs": [
+                      {
+                        "target": "offered_limit",
+                        "expr": "income * 0.2"
+                      }
+                    ]
+                  },
+                  {
+                    "when": "score >= 50",
+                    "outputs": [
+                      {
+                        "target": "offered_limit",
+                        "expr": "income * 0.1"
+                      }
+                    ]
+                  },
+                  {
+                    "when": "true",
+                    "outputs": [
+                      {
+                        "target": "offered_limit",
+                        "expr": "0"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "id": "out",
+              "type": "output",
+              "name": "Decision",
+              "config": {
+                "fields": [
+                  "score",
+                  "offered_limit",
+                  "dti",
+                  "util"
+                ]
+              }
+            }
+          ],
+          "edges": [
+            {
+              "from": "in",
+              "to": "derive"
+            },
+            {
+              "from": "derive",
+              "to": "score"
+            },
+            {
+              "from": "score",
+              "to": "adverse"
+            },
+            {
+              "from": "adverse",
+              "to": "limit"
+            },
+            {
+              "from": "limit",
+              "to": "out"
+            }
+          ]
+        },
+        "input_schema": {
+          "type": "object",
+          "required": [
+            "income",
+            "debt",
+            "revolving_balance",
+            "credit_limit",
+            "fico_score",
+            "delinquencies_24m"
+          ],
+          "properties": {
+            "income": {
+              "type": "number",
+              "example": 52000
+            },
+            "debt": {
+              "type": "number",
+              "example": 14000
+            },
+            "revolving_balance": {
+              "type": "number",
+              "example": 4200
+            },
+            "credit_limit": {
+              "type": "number",
+              "example": 12000
+            },
+            "fico_score": {
+              "type": "number",
+              "example": 735
+            },
+            "delinquencies_24m": {
+              "type": "number",
+              "example": 0
+            }
+          }
+        }
+      }
+    }
+  ]
+}

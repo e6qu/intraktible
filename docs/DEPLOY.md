@@ -62,7 +62,7 @@ The event log and projection store are external dependencies for HA: use a
 networked log (`--log=postgres` or `--log=nats`) and `--store=postgres` so every
 API, worker, and scheduler replica shares one ordered log and durable read
 models. `INTRAKTIBLE_DECISION_RECOVERY_INTERVAL` controls the positive decision
-recovery scan cadence on workers (default `5s`).
+recovery scan cadence on workers (default `1s`).
 
 ## Deploy on Kubernetes (Helm)
 

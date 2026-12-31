@@ -10,22 +10,24 @@ function token(prefix: string): string {
   return `${prefix}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-// --- 1a. Author a flow from a template and publish it --------------------------
-// The from-scratch create path is covered in persistence.spec; here the guided "New
-// from template" path instantiates a complete, valid graph in the builder, which is
-// then reviewed and published — the maker→checker loop through the real backend.
-test('journey: author a flow from a template and publish it', async ({ page }) => {
+// --- 1a. Install a solution pack and publish its flow --------------------------
+// The from-scratch create path is covered in persistence.spec; here a first-party
+// pack is installed. Installing publishes nothing: the pack's flow arrives as a
+// draft with a changeset already in review, and a different actor publishes it —
+// the maker→checker loop through the real backend.
+test('journey: install a solution pack and publish its flow', async ({ page }) => {
   await forcePersona(page, 'builder');
-  await gotoReady(page, 'engine');
-  // The gallery is a disclosure — open it, then instantiate a template.
-  await page.getByTestId('template-gallery').getByText('New from template').click();
-  await page.getByTestId('use-template-credit-stp').click();
+  await gotoReady(page, 'packs');
+  const card = page.getByTestId('catalog-pack-credit-policy-starter');
+  await card.getByTestId('install-pack-credit-policy-starter').click();
+  await expect(card.getByTestId('catalog-pack-state')).toHaveText('installed v1');
+  await expect(card.getByTestId('pack-change-state')).toHaveText('in review');
+  await card.getByRole('link', { name: 'credit-policy-starter' }).click();
   await expect(page).toHaveURL(/\/engine\/[^/]+$/);
   await expect(page.getByTestId('flow-canvas')).toBeVisible();
 
-  // The template compiles at the server-owned check, then a different actor
-  // approves and publishes the exact pinned revision.
-  await page.getByRole('button', { name: 'Request review' }).click();
+  // The installer cannot approve their own proposal: a different actor approves
+  // and publishes the exact pinned revision.
   await expect(page.getByTestId('changeset-in_review')).toBeVisible();
   await switchRole(page, 'approver');
   const review = page.getByTestId('changeset-in_review');

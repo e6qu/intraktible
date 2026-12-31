@@ -24,9 +24,9 @@ binary · a pluggable append-only **event log** (file WAL, SQLite, Postgres, NAT
 projections (memory, SQLite, Postgres) · a modular monolith that also splits into services ·
 OIDC/SAML SSO, SCIM, RBAC · a pluggable AI provider.
 
-**Honest status.** The core above is implemented and tested. Four newer surfaces are **not** what
-their names suggest: the provider lifecycle, solution packs, communication channels, and tenant
-suspension/quotas currently record lifecycle events without enforcing anything. They are being made
+**Honest status.** The core above is implemented and tested. One newer surface is **not** what
+its name suggests: tenant suspension and quotas currently record lifecycle events without
+enforcing anything. It is being made
 real or removed — see [PLAN.md](PLAN.md) §8b.8–§8b.9a and [BUGS.md](BUGS.md). Where intraktible is
 thin compared with commercial platforms is in [docs/GAPS.md](docs/GAPS.md).
 
@@ -140,7 +140,9 @@ runbook: [docs/DEPLOY.md](docs/DEPLOY.md); backups/DR: [docs/DR.md](docs/DR.md).
 | `INTRAKTIBLE_AI_GUARDRAIL_PII` · `_REDACT_FIELDS` · `_BLOCK_INJECTION` | AI guardrails: redact PII in prompts/output, mask structured fields (CSV), block prompt-injection (off by default) |
 | `INTRAKTIBLE_LOGIN_RATE_LIMIT_RPS` · `_BURST` | Per-client login token bucket (defaults 10 requests/s, burst 30; RPS `0` disables). Invalid/negative values, or a zero burst while enabled, refuse startup |
 | `INTRAKTIBLE_PROCESS_ROLE` | Background ownership: `all` (single-process default), `api`, `worker`, or `scheduler`. Production HA uses separate roles so API replicas never recover durable work |
-| `INTRAKTIBLE_DECISION_RECOVERY_INTERVAL` | Positive worker scan cadence for interrupted decisions (default `5s`); malformed/non-positive values refuse startup |
+| `INTRAKTIBLE_DECISION_RECOVERY_INTERVAL` | Positive worker scan cadence for interrupted decisions (default `1s`); malformed/non-positive values refuse startup |
+| `INTRAKTIBLE_PACK_PUBLISHER_KEYS` | Comma-separated `publisher=<base64 Ed25519 public key>` entries: the publishers whose signed solution packs this deployment registers (`intraktible packs keygen` prints an entry). Empty means only the first-party packs in the binary can be installed; a malformed entry refuses startup |
+| `INTRAKTIBLE_DELIVERY_INTERVAL` | Positive cadence at which durable deliveries are considered for their next attempt (default `15s`); malformed/non-positive values refuse startup |
 | `INTRAKTIBLE_MONITOR_INTERVAL` · `INTRAKTIBLE_MODEL_DRIFT_WINDOW` | Scheduler cadence (e.g. `1m`) and optional recent model-drift window in non-negative days; malformed values refuse startup |
 | `INTRAKTIBLE_DECIDE_EVAL_TIMEOUT` | Positive Go duration limiting expression/Code evaluation per decision (for example `2s`); malformed/non-positive values refuse startup |
 | `INTRAKTIBLE_ENCRYPTION_KEY` · `_KEYS_PREVIOUS` | Encryption at rest for event payloads + projection store (base64/hex 32-byte key; previous keys retained for zero-downtime rotation; off by default) |

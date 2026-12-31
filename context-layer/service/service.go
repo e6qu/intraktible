@@ -7,6 +7,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -29,7 +30,7 @@ import (
 type Service struct {
 	cmd     *command.Handler
 	store   store.Store
-	egress  connectors.EgressPolicy
+	fetcher Fetcher
 	secrets *connectors.Keyring
 	// eraser crypto-shreds the named PII fields of custom-event data, sealed per
 	// entity subject; piiFields is the set to seal.
@@ -37,6 +38,14 @@ type Service struct {
 	piiFields map[string]bool
 	now       func() time.Time
 	contracts ContractValidator
+}
+
+// Fetcher is the governed fetch path a manual fetch goes through: it resolves
+// which provider governs the reference in the environment, refuses a fetch
+// governance does not allow, and records the outcome. The Context Layer does
+// not fetch a connector any other way.
+type Fetcher interface {
+	Fetch(ctx context.Context, id identity.Identity, environment, reference string, params json.RawMessage) (json.RawMessage, error)
 }
 
 // ContractValidator is the Context Layer's schema-governance port. The
@@ -75,12 +84,6 @@ func WithContracts(validator ContractValidator) Option {
 	return func(s *Service) { s.contracts = validator }
 }
 
-// WithEgress sets the HTTP connector's egress policy (SSRF guard). The default
-// (zero value) blocks loopback/private targets.
-func WithEgress(p connectors.EgressPolicy) Option {
-	return func(s *Service) { s.egress = p }
-}
-
 // WithSecrets enables connector credential encryption/decryption at the HTTP
 // boundary. Credential fields are encrypted before ConnectorDefined is emitted.
 func WithSecrets(kr *connectors.Keyring) Option {
@@ -106,8 +109,11 @@ func WithErasure(v *erasure.Vault, fields []string) Option {
 }
 
 // New builds the service.
-func New(cmd *command.Handler, st store.Store, opts ...Option) *Service {
-	s := &Service{cmd: cmd, store: st, now: func() time.Time { return time.Now().UTC() }}
+func New(cmd *command.Handler, st store.Store, fetcher Fetcher, opts ...Option) *Service {
+	if fetcher == nil {
+		panic("context-layer: the governed fetch path is required")
+	}
+	s := &Service{cmd: cmd, store: st, fetcher: fetcher, now: func() time.Time { return time.Now().UTC() }}
 	for _, o := range opts {
 		o(s)
 	}
@@ -543,24 +549,31 @@ func (s *Service) listConnectors(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteList(w, "connectors", recs, err)
 }
 
-// fetchConnector invokes a defined connector (the external effect) and records
-// the result as an event, so the response is auditable and replay-stable.
+// fetchConnector fetches through the governed path (the external effect) and
+// records the response as an event, so it is auditable and replay-stable. The
+// name is a provider, served from its binding in the named environment, or a
+// bare connector, which serves the sandbox only. Without an environment the
+// fetch is a sandbox fetch.
 func (s *Service) fetchConnector(w http.ResponseWriter, r *http.Request) {
 	id, ok := httpx.Caller(w, r)
 	if !ok {
 		return
 	}
 	var req struct {
-		Params json.RawMessage `json:"params,omitempty"`
+		Environment string          `json:"environment,omitempty"`
+		Params      json.RawMessage `json:"params,omitempty"`
 	}
 	if err := httpx.DecodeJSON(r, &req); err != nil {
 		httpx.Error(w, http.StatusBadRequest, err)
 		return
 	}
+	if req.Environment == "" {
+		req.Environment = "sandbox"
+	}
 	name := r.PathValue("name")
-	resp, err := connectors.InvokeWithSecrets(r.Context(), s.store, id, name, req.Params, s.egress, s.secrets)
+	resp, err := s.fetcher.Fetch(r.Context(), id, req.Environment, name, req.Params)
 	if err != nil {
-		httpx.Error(w, http.StatusBadGateway, err)
+		httpx.Error(w, fetchStatus(err), err)
 		return
 	}
 	fetchID, event, err := s.cmd.RecordFetch(r.Context(), id, name, req.Params, resp)
@@ -580,4 +593,19 @@ func (s *Service) listFetches(w http.ResponseWriter, r *http.Request) {
 	}
 	recs, err := connectors.ListFetches(r.Context(), s.store, id, r.PathValue("name"))
 	httpx.WriteList(w, "fetches", recs, err)
+}
+
+// fetchStatus maps a failed fetch to its HTTP status: a name that is nothing is
+// the caller's mistake, a fetch governance refused conflicts with the
+// provider's state, and anything else is the upstream dependency failing.
+func fetchStatus(err error) int {
+	var unknown interface{ BadProviderRef() bool }
+	if errors.As(err, &unknown) && unknown.BadProviderRef() {
+		return http.StatusNotFound
+	}
+	var refused interface{ FetchRefused() bool }
+	if errors.As(err, &refused) && refused.FetchRefused() {
+		return http.StatusConflict
+	}
+	return http.StatusBadGateway
 }

@@ -9,6 +9,7 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"time"
 )
@@ -95,18 +96,80 @@ type connectorSpec struct {
 	config map[string]any
 }
 
+// providerSpec is a provider the deployed graphs fetch through: the name a
+// Connect node references, the stub definition it binds in every environment,
+// and the response fields its contract requires.
+type providerSpec struct {
+	name        string
+	connector   string
+	description string
+	required    []string
+}
+
+func providerSpecs() []providerSpec {
+	return []providerSpec{
+		{"experian", "experian-stub", "Experian consumer credit file (demo stub: fixed data, no egress).",
+			[]string{"bureau", "file_status", "tradelines", "inquiries_6m"}},
+		{"jumio-kyc", "jumio-kyc-stub", "Jumio document verification (demo stub: fixed data, no egress).",
+			[]string{"vendor", "liveness", "document_status"}},
+		{"core-banking", "core-banking-stub", "Core-banking ledger summary (demo stub: fixed data, no egress).",
+			[]string{"ledger", "nsf_12m", "avg_balance_90d"}},
+	}
+}
+
+// seedEnvironments are the environments the demo's providers serve.
+var seedEnvironments = []string{"sandbox", "staging", "production"}
+
+// provide takes one provider through its whole lifecycle: installed and bound
+// by the flow author, conformance-tested by the platform in each environment,
+// approved and deployed by the risk approver.
+func (s *seeder) provide(spec providerSpec) {
+	var installed struct {
+		Version int `json:"version"`
+	}
+	s.call(actorPriya, http.MethodPost, "/v1/providers", map[string]any{
+		"name": spec.name, "connector_type": "static", "description": spec.description,
+		"fixture": map[string]any{},
+		"conformance": map[string]any{
+			"schema":          map[string]any{"type": "object", "required": spec.required},
+			"timeout_seconds": 5,
+		},
+	}, &installed)
+	base := fmt.Sprintf("/v1/providers/%s/%d", spec.name, installed.Version)
+	for _, env := range seedEnvironments {
+		s.call(actorPriya, http.MethodPost, base+"/bind", map[string]any{"environment": env, "connector": spec.connector}, nil)
+		var tested struct {
+			Evidence struct {
+				Passed  bool   `json:"passed"`
+				Details string `json:"details"`
+			} `json:"evidence"`
+		}
+		s.call(actorPriya, http.MethodPost, base+"/test", map[string]any{"environment": env}, &tested)
+		if !tested.Evidence.Passed {
+			fatalf("seed: provider %s failed its conformance test in %s: %s", spec.name, env, tested.Evidence.Details)
+		}
+	}
+	s.call(actorMarcus, http.MethodPost, base+"/approve", map[string]any{
+		"request_id": "provider-" + spec.name, "reason": "Conformance evidence reviewed in every environment.",
+	}, nil)
+	for _, env := range seedEnvironments {
+		s.call(actorMarcus, http.MethodPost, base+"/deploy", map[string]any{"environment": env}, nil)
+	}
+}
+
 func connectorSpecs() []connectorSpec {
 	return []connectorSpec{
-		// The three connectors the deployed graphs fetch at decide time are static
-		// stubs (fixed JSON, no egress) so every decide — seeded or interactive,
-		// native or wasm — resolves them for real.
-		{"experian", "static", map[string]any{"data": map[string]any{
+		// The three definitions the deployed graphs reach at decide time are
+		// static stubs (fixed JSON, no egress) so every decide — seeded or
+		// interactive, native or wasm — resolves them for real. The graphs name
+		// the providers that bind them (see providerSpecs), not the stubs.
+		{"experian-stub", "static", map[string]any{"data": map[string]any{
 			"bureau": "experian", "file_status": "match", "tradelines": 9, "inquiries_6m": 1,
 		}}},
-		{"jumio-kyc", "static", map[string]any{"data": map[string]any{
+		{"jumio-kyc-stub", "static", map[string]any{"data": map[string]any{
 			"vendor": "jumio", "liveness": "pass", "document_status": "readable",
 		}}},
-		{"core-banking", "static", map[string]any{"data": map[string]any{
+		{"core-banking-stub", "static", map[string]any{"data": map[string]any{
 			"ledger": "core-banking", "nsf_12m": 1, "avg_balance_90d": 18400,
 		}}},
 		{"ofac-sanctions", "http", map[string]any{
@@ -522,6 +585,9 @@ func (s *seeder) contextConfigActions(cfg *timeCursor) []action {
 			s.call(actorPriya, http.MethodPost, "/v1/context/connectors",
 				map[string]any{"name": c.name, "type": c.typ, "config": c.config}, nil)
 		}})
+	}
+	for _, p := range providerSpecs() {
+		acts = append(acts, action{at: cfg.step(3 * time.Minute), name: "provider " + p.name, run: func() { s.provide(p) }})
 	}
 	for _, f := range featureSpecs() {
 		acts = append(acts, action{at: cfg.step(time.Minute), name: "feature " + f.name, run: func() {

@@ -1,0 +1,161 @@
+{
+  "format_version": "intraktible.pack/v1",
+  "name": "kyb-onboarding",
+  "version": 1,
+  "title": "Business (KYB) Onboarding",
+  "description": "KYB with document extraction, a beneficial-owner aggregation (code node), and a KYB scorecard. Needs a connector named bank_core and an agent named doc-extractor.",
+  "artifacts": [
+    {
+      "kind": "flow",
+      "id": "kyb-onboarding",
+      "content": {
+        "format_version": "intraktible.authoring/v1",
+        "kind": "flow",
+        "slug": "kyb-onboarding",
+        "name": "Business (KYB) Onboarding",
+        "graph": {
+          "nodes": [
+            {
+              "id": "in",
+              "type": "input",
+              "name": "Business application"
+            },
+            {
+              "id": "extract",
+              "type": "ai",
+              "name": "Document extract",
+              "config": {
+                "agent": "doc-extractor",
+                "version": 1,
+                "prompt": "Extract registration, UBOs and MCC from the documents",
+                "output": "extracted"
+              }
+            },
+            {
+              "id": "registry",
+              "type": "connect",
+              "name": "Registry",
+              "config": {
+                "connector": "bank_core",
+                "output": "registry"
+              }
+            },
+            {
+              "id": "ubo",
+              "type": "code",
+              "name": "UBO aggregation",
+              "config": {
+                "code": "ubo_count = len(data.get('beneficial_owners', []))\nhigh_risk_ubo = 1 if data.get('max_ubo_risk', 0) >= 70 else 0"
+              }
+            },
+            {
+              "id": "score",
+              "type": "scorecard",
+              "name": "KYB score",
+              "config": {
+                "output": "kyb",
+                "factors": [
+                  {
+                    "when": "high_risk_ubo == 0",
+                    "weight": 40
+                  },
+                  {
+                    "when": "registry.tenure_months >= 24",
+                    "weight": 30
+                  },
+                  {
+                    "when": "ubo_count <= 3",
+                    "weight": 30
+                  }
+                ]
+              }
+            },
+            {
+              "id": "band",
+              "type": "split",
+              "name": "Clear to onboard?",
+              "config": {
+                "condition": "kyb >= 70"
+              }
+            },
+            {
+              "id": "review",
+              "type": "manual_review",
+              "name": "KYB analyst",
+              "config": {
+                "company_name": "'Business'",
+                "case_type": "'kyb_review'",
+                "sla_days": 4
+              }
+            },
+            {
+              "id": "out",
+              "type": "output",
+              "name": "Decision",
+              "config": {
+                "fields": [
+                  "kyb"
+                ]
+              }
+            }
+          ],
+          "edges": [
+            {
+              "from": "in",
+              "to": "extract"
+            },
+            {
+              "from": "extract",
+              "to": "registry"
+            },
+            {
+              "from": "registry",
+              "to": "ubo"
+            },
+            {
+              "from": "ubo",
+              "to": "score"
+            },
+            {
+              "from": "score",
+              "to": "band"
+            },
+            {
+              "from": "band",
+              "to": "out",
+              "branch": "yes"
+            },
+            {
+              "from": "band",
+              "to": "review",
+              "branch": "no"
+            },
+            {
+              "from": "review",
+              "to": "out"
+            }
+          ]
+        },
+        "input_schema": {
+          "type": "object",
+          "required": [],
+          "properties": {
+            "beneficial_owners": {
+              "type": "array",
+              "example": [
+                {
+                  "name": "Ana Ionescu",
+                  "ownership_pct": 60
+                }
+              ]
+            },
+            "max_ubo_risk": {
+              "type": "number",
+              "example": 35
+            }
+          }
+        }
+      }
+    }
+  ]
+}

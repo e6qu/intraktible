@@ -13,16 +13,12 @@ Format: `ID | severity | component | description | tranche`.
 
 Found by the 2026-12-30 code audit of `main` at `d558775`.
 
-- `F-3 | HIGH | packs | Install appends an event and creates no artifact. The signature is any non-empty string. | E10`
-- `F-4 | HIGH | comms | The delivery endpoint stores caller-authored "delivered" evidence; there is no sender. No tests, SDK, CLI, or UI. | E10`
-- `F-5 | HIGH | providers | Provider state is not read by the connector or decision path, so pause, retire, and not-deployed block nothing. The conformance contract is never enforced; the test passes on any valid JSON and marks every environment tested. | E10`
-- `F-6 | MED | providers | Health counts only successful manual fetches. Failed fetches record nothing and Connect-node traffic is not counted, so the error count is always zero. | E10`
-- `F-7 | MED | case-manager | The evidence-requirement source field is never validated, enforced, projected, or shown. | E10`
 - `F-8 | HIGH | tenancy + auth | Suspending or deleting an organization or workspace, or revoking a membership, changes no key's or session's access. | E11`
 - `F-9 | MED | tenancy | Only the workspace-count quota is enforced. Decision, artifact, and spend quotas, residency region, plan, retention days, and feature flags are stored and never read. | E11`
 - `F-11 | MED | modeling | External artifact registration verifies the signature against a public key from the same request, never fetches the bytes it hashes, and accepts caller-declared vulnerability counts. | E11`
 - `F-14 | MED | agents, models, flows | Three concepts are modelled twice with different rigor: AI nodes call the ungoverned agent registry while governed releases serve only case assists; hand-authored and synchronously trained models bypass the lineage path; deployment-level percentage challengers coexist with governed experiments. | E12`
-- `F-15 | MED | connectors + auth | Connectors have no environment, so sandbox and production decisions call the same endpoint with the same credentials. API-key scope has no staging value. | E10, E11`
+- `F-15 | MED | auth | API-key scope has no staging value. (The connector half — no environment dimension — is closed by E10.) | E11`
+- `F-21 | MED | case-manager | A case evidence link is not checked against the record it names: any subject id is accepted for a decision, entity, agent run, connector, case, or alert, and satisfies a required evidence requirement. Found 2026-12-30 while closing F-7. | E11`
 
 Not code, and not closable by a PR:
 
@@ -54,7 +50,19 @@ tenant-stream indexes and paged history (phase 10); legal hold, retention,
 consent, GLBA opt-out, reconsideration, contest, and compliance registers
 (phase 11).
 
-Closed on branch `e9-truth-and-isolation` (PR #193, 2026-12-30), not yet merged: **F-1** (the
+Closed by E10 (branch `e10-ecosystem-made-real`, not yet merged): **F-3** (a pack is a
+bundle of canonical flow sources, first party or signed with Ed25519 by a publisher the
+operator configured; install, upgrade, and rollback open reviewed changesets through
+governed authoring; non-flow artifact kinds are refused at registration), **F-4** (`comms/`
+is deleted; `decision-engine/notify` sends durable deliveries with retry, recovery,
+dead-letter, redrive, and "delivered" only from a provider-signed receipt), **F-5** (a
+provider binds one connector per environment and every fetch path resolves through it;
+undeployed, paused, or retired fails the fetch; the declared contract and schema are
+enforced), **F-6** (health counts every fetch outcome on every path), **F-7** (the
+evidence-source field is removed; requirement kinds stay enforced), and the connector half
+of **F-15** (a sandbox decision no longer calls the production binding).
+
+Closed by E9 (PR #193, merged 2026-12-30 as `8ed0804`): **F-1** (the
 packs, providers, and comms command folds read only the caller's tenant; a repository-wide
 test fails for any new tenant-blind fold), **F-2** (pack lifecycle claims are per
 transition), **F-16** (image pins bumped; quarantine raised to 72 hours), **F-18** (npm

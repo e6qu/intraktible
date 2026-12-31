@@ -47,6 +47,12 @@ const PAGES = [
     title: 'Expression language',
     nav: 'Expressions'
   },
+  {
+    file: 'docs/EXTENSIONS.md',
+    slug: 'extensions',
+    title: 'Extension contract',
+    nav: 'Extension contract'
+  },
   { file: 'AGENTS.md', slug: 'agents', title: 'AI agents', nav: 'AI agents' },
   {
     file: 'docs/ENTERPRISE.md',

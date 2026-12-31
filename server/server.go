@@ -39,9 +39,6 @@ import (
 	casedomain "github.com/e6qu/intraktible/case-manager/domain"
 	caseschedule "github.com/e6qu/intraktible/case-manager/schedule"
 	caseservice "github.com/e6qu/intraktible/case-manager/service"
-	commscmd "github.com/e6qu/intraktible/comms/command"
-	commsprojection "github.com/e6qu/intraktible/comms/projection"
-	commsservice "github.com/e6qu/intraktible/comms/service"
 	contextcmd "github.com/e6qu/intraktible/context-layer/command"
 	"github.com/e6qu/intraktible/context-layer/connectors"
 	"github.com/e6qu/intraktible/context-layer/entities"
@@ -73,7 +70,9 @@ import (
 	modelingprojection "github.com/e6qu/intraktible/modeling/projection"
 	modelingservice "github.com/e6qu/intraktible/modeling/service"
 	"github.com/e6qu/intraktible/mrm"
+	packscatalog "github.com/e6qu/intraktible/packs/catalog"
 	packscmd "github.com/e6qu/intraktible/packs/command"
+	packsdomain "github.com/e6qu/intraktible/packs/domain"
 	packsprojection "github.com/e6qu/intraktible/packs/projection"
 	packsservice "github.com/e6qu/intraktible/packs/service"
 	"github.com/e6qu/intraktible/platform/ai"
@@ -98,7 +97,7 @@ import (
 	"github.com/e6qu/intraktible/platform/sharing"
 	"github.com/e6qu/intraktible/platform/store"
 	"github.com/e6qu/intraktible/platform/web"
-	providerscmd "github.com/e6qu/intraktible/providers/command"
+	providersgateway "github.com/e6qu/intraktible/providers/gateway"
 	providersprojection "github.com/e6qu/intraktible/providers/projection"
 	providersservice "github.com/e6qu/intraktible/providers/service"
 	"github.com/e6qu/intraktible/reconsideration"
@@ -121,6 +120,9 @@ const (
 	processRoleScheduler = "scheduler"
 
 	defaultDecisionRecoveryInterval = time.Second
+	// defaultDeliveryInterval is how often durable deliveries are considered
+	// for their next attempt.
+	defaultDeliveryInterval = 15 * time.Second
 )
 
 // Config carries the caller-selected knobs New needs beyond the injected log
@@ -348,10 +350,16 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 		slog.Info("connectors: credential-field encryption enabled")
 	}
 
-	// Agents that declare tools call Context Layer connectors through this toolbox
-	// during a tool-calling run (shared by the Agent Manager and the engine's AI node).
-	connectorProvider := connectors.Provider{Store: st, Egress: egress, Secrets: connectorSecrets}
-	toolbox := tools.ConnectorToolbox{Fetcher: connectorProvider}
+	// Every connector fetch — a flow's Connect node, an agent's tool call, an
+	// operator's manual fetch, a provider's conformance test — goes through the
+	// fetch gateway, which decides whether a provider lets it be served in the
+	// environment, runs it under the provider's contract, and records it.
+	providerCommands, fetchGateway := providersgateway.Wire(
+		log, st, connectors.Provider{Store: st, Egress: egress, Secrets: connectorSecrets}, now,
+	)
+	// Agents that declare tools call connectors through this toolbox during a
+	// tool-calling run (shared by the Agent Manager and the engine's AI node).
+	toolbox := tools.ConnectorToolbox{Fetcher: fetchGateway.AgentTools()}
 
 	// The erasure vault crypto-shreds PII: it backs the /v1/erasure admin surface
 	// and seals the Context Layer's configured PII event fields per subject.
@@ -429,6 +437,12 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 	// monitor/drift pushes and the case SLA escalation, so both reach the same
 	// operator-configured webhooks.
 	notifier := notify.NewNotifier(log, st, egress.Client(15*time.Second)).WithNow(now)
+	// Durable deliveries of retained artifacts go out through the same channels
+	// and the same egress guard. Each kind names where its artifacts are kept.
+	dispatcher := notify.NewDispatcher(log, st, egress.Client(15*time.Second)).
+		WithNow(now).
+		WithLeader(schedulerLeader).
+		WithSource(fairlending.DeliveryKindNotice, fairlending.NoticeSource(st))
 	if enabled(cfg.Modules, "decision-engine") {
 		experimentHandler := experiments.NewHandler(log, st).WithNow(now)
 		// A decision can fold in a Context Layer entity's features, call Context
@@ -438,7 +452,7 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 		decideOpts := []enginecmd.DecideOption{
 			enginecmd.WithNow(now),
 			enginecmd.WithFeatures(features.Provider{Store: st}),
-			enginecmd.WithConnectors(connectorProvider),
+			enginecmd.WithConnectors(fetchGateway.Decisions()),
 			enginecmd.WithAgents(agents.Provider{Store: st, Registry: aiRegistry, Tools: toolbox}),
 			enginecmd.WithModels(enginemodels.Provider{Store: st, HTTP: egress.Client(10 * time.Second)}),
 			enginecmd.WithConsent(consentGate{store: st, cmd: consentHandler, now: now}),
@@ -475,6 +489,22 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 		engineSvc.Routes(api)
 		authoringHandler := authoring.NewHandler(log, st, engineCmd).WithNow(now)
 		authoring.New(authoringHandler, st).Routes(api)
+
+		// Solution packs install through governed authoring: applying a pack
+		// imports its flows as drafts and opens changesets. A published pack is
+		// accepted only when signed by a key the operator lists in
+		// INTRAKTIBLE_PACK_PUBLISHER_KEYS; the first-party packs ship in the binary.
+		packTrust, err := packsdomain.ParseTrustStore(os.Getenv("INTRAKTIBLE_PACK_PUBLISHER_KEYS"))
+		if err != nil {
+			return nil, fmt.Errorf("INTRAKTIBLE_PACK_PUBLISHER_KEYS: %w", err)
+		}
+		firstPartyPacks, err := packscatalog.Load()
+		if err != nil {
+			return nil, err
+		}
+		packsservice.New(
+			packscmd.NewHandler(log, authoringHandler, packTrust, firstPartyPacks).WithNow(now), firstPartyPacks, st,
+		).Routes(api)
 		authoringScheduler = authoring.NewScheduler(authoringHandler, st).WithNow(now).WithLeader(schedulerLeader)
 		experiments.New(experimentHandler, st, engineCmd).Routes(api)
 		experimentScheduler = experiments.NewScheduler(experimentHandler, st).WithNow(now).WithLeader(schedulerLeader)
@@ -487,9 +517,9 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 		policy.New(policy.NewHandler(log).WithNow(now), st).Routes(api)
 		// Pre-approvals: durable pre-decisions honored instantly at decide time.
 		preapproval.New(paCmd, st).Routes(api)
-		// Webhooks: outbound notification channel. Delivery reuses the connector
-		// egress guard (SSRF-safe) so a monitor check can push firing rules out.
-		notify.New(notify.NewHandler(log).WithNow(now), st).Routes(api)
+		// Delivery channels and durable deliveries. Sending reuses the connector
+		// egress guard (SSRF-safe).
+		notify.New(notify.NewHandler(log).WithNow(now), dispatcher, st).Routes(api)
 		// Monitors: thresholds over a flow's metrics, evaluated live (failure/refer
 		// rate, automation rate, latency, volume); a check pushes firing rules to webhooks.
 		monCmd := monitor.NewHandler(log).WithNow(now)
@@ -576,14 +606,15 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 	if enabled(cfg.Modules, "context-layer") {
 		contextOptions := []contextservice.Option{
 			contextservice.WithNow(now),
-			contextservice.WithEgress(egress),
 			contextservice.WithSecrets(connectorSecrets),
 			contextservice.WithErasure(erasureVault, erasurePIIFields),
 		}
 		if modelingService != nil {
 			contextOptions = append(contextOptions, contextservice.WithContracts(modelingService))
 		}
-		contextservice.New(contextcmd.NewHandler(log).WithNow(now), st, contextOptions...).Routes(api)
+		contextservice.New(
+			contextcmd.NewHandler(log).WithNow(now), st, fetchGateway.Manual(), contextOptions...,
+		).Routes(api)
 	}
 	srv := &Server{}
 	srv.caseScheduler = caseScheduler
@@ -638,7 +669,7 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 	// rule) parameterized by a first-class per-flow config, plus ECOA / Reg B
 	// adverse-action notice generation from a declined decision's recorded reason
 	// codes and the workspace creditor settings.
-	fairlending.New(fairlending.NewHandler(log).WithNow(now), st).Routes(api)
+	fairlending.New(fairlending.NewHandler(log).WithNow(now), st).WithDispatcher(dispatcher).Routes(api)
 
 	// Reconsideration: the human review of a solely-automated adverse decision (Art. 22
 	// human intervention / ECOA reconsideration), recorded per decision.
@@ -677,17 +708,11 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 	tenancyHandler := tenancycmd.NewHandler(log).WithNow(now)
 	tenancyservice.New(tenancyHandler, st, apiKeys).Routes(api)
 
-	// Providers: versioned provider lifecycle (install → test → approve → deploy →
-	// pause/resume → upgrade → retire) per environment, plus health reads.
-	providersservice.New(providerscmd.NewHandler(log).WithNow(now), st, connectorProvider).Routes(api)
+	// Providers: the governance layer of connectors. A provider version binds a
+	// connector definition per environment and declares the contract its fetches
+	// run under; its lifecycle decides whether the gateway serves a fetch.
+	providersservice.New(providerCommands, st, fetchGateway).Routes(api)
 
-	// Solution packs: signed, versioned, dependency-pinned pack manifests with an
-	// install/upgrade/rollback/retire lifecycle into the workspace.
-	packsservice.New(packscmd.NewHandler(log).WithNow(now), st).Routes(api)
-
-	// Communication channels: governed delivery endpoints (webhook/email/SMS/
-	// in-app) with lifecycle + delivery evidence.
-	commsservice.New(commscmd.NewHandler(log).WithNow(now), st).Routes(api)
 	// Bootstrap the default organization as a governed tenancy entity on first boot
 	// (idempotent), so the platform org exists in the tenancy read model before any
 	// organization is created through the API.
@@ -807,11 +832,27 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 			namedTimedSweeper{name: "decision_recovery", runner: recoveryWorker},
 		)
 	}
+	// Delivery retries are not an optional sweep: a notice that was not
+	// accepted on its first attempt is owed its later ones, so the dispatcher
+	// always runs where schedulers run, on its own cadence.
+	runDispatcher := runSchedulers && enabled(cfg.Modules, "decision-engine")
+	if runDispatcher {
+		healthLoops = append(healthLoops, namedTimedSweeper{name: "delivery_dispatch", runner: dispatcher})
+	}
 	schedulerState := newSchedulerHealth(healthLoops)
 	if runSchedulers {
 		if err := startTimedSweeps(ctx, os.Getenv("INTRAKTIBLE_MONITOR_INTERVAL"), sweeps, schedulerState); err != nil {
 			return nil, err
 		}
+	}
+	if runDispatcher {
+		interval, err := positiveEnvDuration("INTRAKTIBLE_DELIVERY_INTERVAL", defaultDeliveryInterval)
+		if err != nil {
+			return nil, err
+		}
+		go dispatcher.Run(ctx, interval, func(err error) {
+			schedulerState.Report("delivery_dispatch", err)
+		})
 	}
 	if recoveryWorker != nil {
 		interval, err := positiveEnvDuration(
@@ -1273,13 +1314,13 @@ func Projectors(modules string) []projection.Projector {
 	// Privacy masking config and the audit index are platform capabilities, projected
 	// regardless of which modules are enabled (so masking and the audit trail work in
 	// every profile). The audit projector re-indexes every event for tenant-scoped reads.
-	ps := []projection.Projector{privacy.Projector{}, comments.Projector{}, consent.Projector{}, sharing.Projector{}, jurisdiction.Projector{}, notifications.Projector{}, audit.Projector{}, tenancyprojection.Projector{}, providersprojection.Projector{}, packsprojection.Projector{}, commsprojection.Projector{},
+	ps := []projection.Projector{privacy.Projector{}, comments.Projector{}, consent.Projector{}, sharing.Projector{}, jurisdiction.Projector{}, notifications.Projector{}, audit.Projector{}, tenancyprojection.Projector{}, providersprojection.Projector{},
 		fairlending.ConfigProjector{}, fairlending.SettingsProjector{}, fairlending.IssuanceProjector{}, reconsideration.Projector{}, reconsideration.ContestProjector{}, modelingprojection.Projector{}}
 	if enabled(modules, "hello") {
 		ps = append(ps, stats.Projector{})
 	}
 	if enabled(modules, "decision-engine") {
-		ps = append(ps, flows.Projector{}, authoring.Projector{}, history.Projector{}, analytics.Projector{}, policy.Projector{}, preapproval.Projector{}, monitor.Projector{}, notify.Projector{}, assertions.Projector{}, shadow.Projector{}, schedule.Projector{}, grants.Projector{}, enginemodels.Projector{}, enginemodels.DriftProjector{}, experiments.Projector{}, outcomes.Projector{}, population.Projector{})
+		ps = append(ps, packsprojection.Projector{}, flows.Projector{}, authoring.Projector{}, history.Projector{}, analytics.Projector{}, policy.Projector{}, preapproval.Projector{}, monitor.Projector{}, notify.Projector{}, notify.DeliveryProjector{}, assertions.Projector{}, shadow.Projector{}, schedule.Projector{}, grants.Projector{}, enginemodels.Projector{}, enginemodels.DriftProjector{}, experiments.Projector{}, outcomes.Projector{}, population.Projector{})
 	}
 	if enabled(modules, "case-manager") {
 		ps = append(ps, cases.Projector{})

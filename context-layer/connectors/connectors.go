@@ -14,6 +14,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -38,7 +39,7 @@ const (
 	CollectionFetches    = "context_connector_fetches"
 )
 
-// fetchTimeout bounds an HTTP connector call.
+// fetchTimeout bounds one connector call that runs under no declared policy.
 const fetchTimeout = 10 * time.Second
 
 // ConnectorView is the materialized read model for one connector definition.
@@ -48,7 +49,11 @@ type ConnectorView struct {
 	Name      string               `json:"name"`
 	Type      domain.ConnectorType `json:"type"`
 	Config    json.RawMessage      `json:"config,omitempty"`
-	UpdatedAt time.Time            `json:"updated_at"`
+	// Revision is the log sequence of the event that last defined this connector.
+	// It changes on every redefinition, so evidence gathered against one
+	// revision can be told apart from the definition serving now.
+	Revision  uint64    `json:"revision"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // FetchView is one recorded connector invocation.
@@ -216,7 +221,8 @@ func applyDefined(ctx context.Context, e eventlog.Envelope, s store.Store) error
 	}
 	v := ConnectorView{
 		Org: e.Org, Workspace: e.Workspace,
-		Name: p.Name, Type: domain.ConnectorType(p.Type), Config: p.Config, UpdatedAt: e.Time,
+		Name: p.Name, Type: domain.ConnectorType(p.Type), Config: p.Config,
+		Revision: e.Seq, UpdatedAt: e.Time,
 	}
 	return store.PutDoc(ctx, s, CollectionConnectors, store.Key(e.Org, e.Workspace, p.Name), v)
 }
@@ -365,31 +371,110 @@ func (e unknownRefError) Error() string        { return e.msg }
 func (e unknownRefError) BadProviderRef() bool { return true }
 
 func InvokeWithSecrets(ctx context.Context, s store.Store, id identity.Identity, name string, params json.RawMessage, egress EgressPolicy, secrets *Keyring) (json.RawMessage, error) {
+	result, err := InvokeUnder(ctx, s, id, name, params, egress, secrets, DefaultPolicy())
+	return result.Response, err
+}
+
+// Policy is the operational contract one fetch runs under: how long an attempt
+// may take, how many attempts there are, when repeated failure opens the
+// circuit, and which header carries the idempotency key.
+type Policy struct {
+	// Timeout bounds one attempt.
+	Timeout time.Duration
+	// MaxAttempts is the total number of attempts, the first included.
+	MaxAttempts int
+	// BreakerThreshold is the number of consecutive failed fetches that opens
+	// the circuit. Zero means the fetch runs without a circuit breaker.
+	BreakerThreshold int
+	// IdempotencyHeader, when set, replaces the header the definition names.
+	IdempotencyHeader string
+	// Scope separates this caller's circuit from other callers of the same
+	// definition, so one binding's failures do not open another's circuit.
+	Scope string
+}
+
+// DefaultPolicy is the policy of a fetch that no provider governs.
+func DefaultPolicy() Policy {
+	return Policy{Timeout: fetchTimeout, MaxAttempts: defaultRetry.maxAttempts, BreakerThreshold: defaultBreakerThreshold}
+}
+
+func (p Policy) validate() error {
+	if p.Timeout <= 0 {
+		return errors.New("context-layer: a fetch policy needs a positive timeout")
+	}
+	if p.MaxAttempts < 1 {
+		return errors.New("context-layer: a fetch policy needs at least one attempt")
+	}
+	if p.BreakerThreshold < 0 {
+		return errors.New("context-layer: a fetch policy's circuit threshold cannot be negative")
+	}
+	return validateIdempotencyHeader(p.IdempotencyHeader)
+}
+
+// Result is a fetch's response and the number of attempts it took.
+type Result struct {
+	Response json.RawMessage
+	Attempts int
+}
+
+// InvokeUnder looks up a connector definition, builds the connector, and
+// fetches under policy. Recording the result is the caller's job. Result
+// carries the attempts made even when the fetch fails.
+func InvokeUnder(ctx context.Context, s store.Store, id identity.Identity, name string, params json.RawMessage, egress EgressPolicy, secrets *Keyring, policy Policy) (Result, error) {
+	if err := policy.validate(); err != nil {
+		return Result{}, err
+	}
 	def, ok, err := Read(ctx, s, id, name)
 	if err != nil {
-		return nil, err
+		return Result{}, err
 	}
 	if !ok {
-		return nil, unknownRefError{msg: fmt.Sprintf("context-layer: unknown connector %q", name)}
+		return Result{}, unknownRefError{msg: fmt.Sprintf("context-layer: unknown connector %q", name)}
 	}
 	def.Config, err = DecryptSecrets(def.Config, secrets, SecretLocation{
 		Org: def.Org, Workspace: def.Workspace, Connector: def.Name,
 	})
 	if err != nil {
-		return nil, err
+		return Result{}, err
 	}
-	c, err := build(def, egress)
+	c, err := build(def, egress, buildOptions{timeout: policy.Timeout, idempotencyHeader: policy.IdempotencyHeader})
 	if err != nil {
-		return nil, err
+		return Result{}, err
 	}
-	// Wrap the fetch in the retry budget + per-connector circuit breaker so a slow or
-	// failing outbound dependency degrades loudly and fast instead of hanging every
-	// decision (Phase 9). Retries and the breaker only fire on transient failures; the
-	// connector's response is still recorded once, by the caller, exactly as before.
-	key := id.Org + "\x00" + id.Workspace + "\x00" + name
-	return resilientFetch(ctx, connectorBreakers, defaultRetry, key, func() (json.RawMessage, error) {
-		return c.Fetch(ctx, params)
+	// The fetch runs as the tenant the definition belongs to, whatever the
+	// caller's context carried.
+	ctx = identity.With(ctx, id)
+	// The retry budget and the circuit breaker make a slow or failing dependency
+	// degrade loudly and fast instead of hanging every decision. Both act only on
+	// transient failures.
+	key := id.Org + "\x00" + id.Workspace + "\x00" + name + "\x00" + policy.Scope
+	retry := retryPolicy{
+		maxAttempts: policy.MaxAttempts, baseBackoff: defaultRetry.baseBackoff, maxBackoff: defaultRetry.maxBackoff,
+		threshold: policy.BreakerThreshold, noBreaker: policy.BreakerThreshold == 0,
+	}
+	response, attempts, err := resilientFetchCounted(ctx, connectorBreakers, retry, key, func() (json.RawMessage, error) {
+		attemptCtx, cancel := context.WithTimeout(ctx, policy.Timeout)
+		defer cancel()
+		response, err := c.Fetch(attemptCtx, params)
+		if err != nil && attemptCtx.Err() != nil && ctx.Err() == nil {
+			// The attempt ran out of its own time while the caller is still
+			// waiting: a timeout the next attempt may not hit.
+			return nil, transient(fmt.Errorf("%w after %s: %w", ErrTimeout, policy.Timeout, err))
+		}
+		return response, err
 	})
+	return Result{Response: response, Attempts: attempts}, err
+}
+
+// Definition is what a governing layer needs to know about a connector
+// definition without reading its configuration.
+type Definition struct {
+	Name     string
+	Type     domain.ConnectorType
+	Revision uint64
+	// SendsIdempotencyKey reports that this connector type can carry an
+	// idempotency key in a request header.
+	SendsIdempotencyKey bool
 }
 
 // Provider adapts the connector subsystem to a name+params→response lookup,
@@ -403,9 +488,22 @@ type Provider struct {
 	Secrets *Keyring
 }
 
-// Fetch invokes the named connector with params under the provider's egress policy.
-func (p Provider) Fetch(ctx context.Context, id identity.Identity, connector string, params json.RawMessage) (json.RawMessage, error) {
-	return InvokeWithSecrets(ctx, p.Store, id, connector, params, p.Egress, p.Secrets)
+// FetchUnder invokes the named connector with params under policy and the
+// provider's egress policy.
+func (p Provider) FetchUnder(ctx context.Context, id identity.Identity, connector string, params json.RawMessage, policy Policy) (Result, error) {
+	return InvokeUnder(ctx, p.Store, id, connector, params, p.Egress, p.Secrets, policy)
+}
+
+// Definition describes the named connector definition, if the tenant has one.
+func (p Provider) Definition(ctx context.Context, id identity.Identity, connector string) (Definition, bool, error) {
+	def, ok, err := Read(ctx, p.Store, id, connector)
+	if err != nil || !ok {
+		return Definition{}, ok, err
+	}
+	return Definition{
+		Name: def.Name, Type: def.Type, Revision: def.Revision,
+		SendsIdempotencyKey: def.Type == domain.ConnectorHTTP || def.Type == domain.ConnectorGraphQL || def.Type == domain.ConnectorExtension,
+	}, true, nil
 }
 
 // EffectDelivery reports the recovery guarantee for a connector before it is
@@ -450,33 +548,39 @@ func (p Provider) EffectDelivery(ctx context.Context, id identity.Identity, conn
 // first fetch. It must be called on the plaintext config, before secrets are
 // sealed (the constructors read credential values).
 func ValidateConfig(connectorType string, config json.RawMessage) error {
-	_, err := build(ConnectorView{Type: domain.ConnectorType(connectorType), Config: config}, EgressPolicy{})
+	_, err := build(ConnectorView{Type: domain.ConnectorType(connectorType), Config: config}, EgressPolicy{}, buildOptions{timeout: fetchTimeout})
 	return err
 }
 
+// buildOptions is the part of a fetch policy a connector is constructed with.
+type buildOptions struct {
+	timeout           time.Duration
+	idempotencyHeader string
+}
+
 // build constructs a Connector from its definition.
-func build(def ConnectorView, egress EgressPolicy) (Connector, error) {
+func build(def ConnectorView, egress EgressPolicy, opts buildOptions) (Connector, error) {
 	switch def.Type {
 	case domain.ConnectorHTTP:
-		return newHTTP(def.Config, egress)
+		return newHTTP(def.Config, egress, opts)
 	case domain.ConnectorSQL:
-		return newSQL(def.Config)
+		return newSQL(def.Config, opts.timeout)
 	case domain.ConnectorGraphQL:
-		return newGraphQL(def.Config, egress)
+		return newGraphQL(def.Config, egress, opts)
 	case domain.ConnectorStatic:
 		return newStatic(def.Config)
 	case domain.ConnectorPlaid:
-		return newPlaid(def.Config, egress)
+		return newPlaid(def.Config, egress, opts.timeout)
 	case domain.ConnectorStripe:
-		return newStripe(def.Config, egress)
+		return newStripe(def.Config, egress, opts.timeout)
 	case domain.ConnectorCreditBureau:
-		return newCreditBureau(def.Config, egress)
+		return newCreditBureau(def.Config, egress, opts.timeout)
 	case domain.ConnectorSanctions:
 		return newSanctions(def.Config)
 	case domain.ConnectorMockBureau:
 		return mockBureau{}, nil
 	case domain.ConnectorExtension:
-		return newExtension(def.Config, egress)
+		return newExtension(def.Config, egress, opts)
 	default:
 		return nil, fmt.Errorf("context-layer: connector %q has unsupported type %q", def.Name, def.Type)
 	}
@@ -501,7 +605,7 @@ type httpConnector struct {
 	idempotencyHeader string
 }
 
-func newHTTP(config json.RawMessage, egress EgressPolicy) (httpConnector, error) {
+func newHTTP(config json.RawMessage, egress EgressPolicy, opts buildOptions) (httpConnector, error) {
 	var cfg httpConfig
 	if len(config) > 0 {
 		if err := json.Unmarshal(config, &cfg); err != nil {
@@ -519,6 +623,9 @@ func newHTTP(config json.RawMessage, egress EgressPolicy) (httpConnector, error)
 	if err := cfg.Auth.validate(); err != nil {
 		return httpConnector{}, err
 	}
+	if opts.idempotencyHeader != "" {
+		cfg.IdempotencyHeader = opts.idempotencyHeader
+	}
 	if err := validateIdempotencyHeader(cfg.IdempotencyHeader); err != nil {
 		return httpConnector{}, err
 	}
@@ -526,7 +633,7 @@ func newHTTP(config json.RawMessage, egress EgressPolicy) (httpConnector, error)
 	// guards every redirect hop and resists DNS rebinding.
 	return httpConnector{
 		url: cfg.URL, method: method, headers: cfg.Headers, auth: cfg.Auth,
-		client: egress.Client(fetchTimeout), idempotencyHeader: cfg.IdempotencyHeader,
+		client: egress.Client(opts.timeout), idempotencyHeader: cfg.IdempotencyHeader,
 	}, nil
 }
 
@@ -602,7 +709,7 @@ type graphqlConnector struct {
 	idempotencyHeader string
 }
 
-func newGraphQL(config json.RawMessage, egress EgressPolicy) (graphqlConnector, error) {
+func newGraphQL(config json.RawMessage, egress EgressPolicy, opts buildOptions) (graphqlConnector, error) {
 	var cfg graphqlConfig
 	if len(config) > 0 {
 		if err := json.Unmarshal(config, &cfg); err != nil {
@@ -619,12 +726,15 @@ func newGraphQL(config json.RawMessage, egress EgressPolicy) (graphqlConnector, 
 	if err := cfg.Auth.validate(); err != nil {
 		return graphqlConnector{}, err
 	}
+	if opts.idempotencyHeader != "" {
+		cfg.IdempotencyHeader = opts.idempotencyHeader
+	}
 	if err := validateIdempotencyHeader(cfg.IdempotencyHeader); err != nil {
 		return graphqlConnector{}, err
 	}
 	return graphqlConnector{
 		url: cfg.URL, query: cfg.Query, headers: cfg.Headers, auth: cfg.Auth,
-		client: egress.Client(fetchTimeout), idempotencyHeader: cfg.IdempotencyHeader,
+		client: egress.Client(opts.timeout), idempotencyHeader: cfg.IdempotencyHeader,
 	}, nil
 }
 

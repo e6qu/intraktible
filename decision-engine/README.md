@@ -258,14 +258,32 @@ Execution runtime, decide API, and decision history (the decision event stream, 
   `firing→ok` (a `Resolved` event), so a steadily-firing monitor is not re-sent each tick. Off by default
   (the `…/monitors/check` endpoint is the on-demand alternative). `Tick` does one tenant-wide sweep;
   `Run` wraps it on a ticker.
-- **Notifications (`decision-engine/notify`):** an outbound webhook channel that makes monitors
-  actionable. `POST /v1/webhooks` (`editor`) registers an http(s) endpoint; a monitor **check** POSTs the
-  firing set (`{flow_id, checked_at, fired:[…]}`) to every active webhook and records each `Delivered`
-  event (so deliveries show in the audit log and update the webhook's last-delivery state). Delivery
-  reuses the connector **egress guard** (`connectors.EgressPolicy.Client` — SSRF-safe at dial time),
-  injected as a plain `*http.Client` so `notify` stays decoupled from the context layer (main wires the
-  guarded client). API: `POST|GET /v1/webhooks`, `DELETE /v1/webhooks/{id}`; UI: a webhook list + a
-  "Check & notify" action in the Monitors panel. (Pull-based today — a scheduled push remains.)
+- **Outbound delivery (`decision-engine/notify`):** the platform's one sender. A **channel** is an
+  http(s) endpoint (`POST /v1/webhooks`, `editor`) with an optional unique `name`, an optional
+  `receipt_key`, and a `max_attempts` bound; it is active, paused
+  (`POST /v1/webhooks/{id}/pause|resume`, `operator`), or retired (`DELETE`, final). It sends two
+  ways:
+  - **Alerts** are broadcast. A monitor check or a scheduler sweep POSTs the payload once to every
+    active channel that subscribes to the reason, and records a `Delivered` event with the result.
+    A failed alert is not queued: the scheduler that raised it re-fires on its next sweep.
+  - **Durable deliveries** carry a retained artifact to one named channel
+    (`decision.deliveries` stream). The platform feature that retains the artifact opens the
+    delivery — fair lending does, when a notice is issued with method `channel`; no endpoint
+    accepts one from a caller. The dispatcher claims each attempt in the log before sending,
+    POSTs the exact bytes with `Intraktible-Delivery-*` headers and their SHA-256, retries a 5xx,
+    429, or transport error with doubling backoff, treats an attempt with no recorded result after
+    two minutes as lost and repeats it, and dead-letters at the bound, on any other 4xx, when the
+    channel is retired, or when the retained bytes no longer match the hash the delivery was
+    opened for. A paused channel holds its deliveries. `accepted` means the endpoint answered 2xx;
+    `delivered` and `failed` are recorded only from a receipt
+    (`POST /v1/deliveries/{id}/receipt`) whose Ed25519 signature verifies against the channel's
+    `receipt_key`. `POST /v1/deliveries/{id}/redrive` reopens a dead-lettered or failed delivery
+    once. The sweep runs on scheduler replicas every `INTRAKTIBLE_DELIVERY_INTERVAL` (default 15s).
+
+  Both paths use the connector **egress guard** (`connectors.EgressPolicy.Client`, SSRF-safe at
+  dial time), injected as a plain `*http.Client`. UI: the **Deliveries** page (channels, attempts,
+  receipts, redrive), the webhook list in a flow's Monitors panel, and the notice section of a
+  declined decision.
 - **Flow export** (`decision-engine/export`, pure): a flow version renders to **Mermaid**
   (`flowchart`, `stateDiagram-v2`), **BPMN 2.0 XML with BPMNDI** layout (opens laid-out in
   bpmn.io / Camunda; node types map to start/end events, gateways, business-rule/service/script/user

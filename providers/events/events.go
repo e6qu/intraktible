@@ -10,16 +10,24 @@ import (
 // StreamProviders is the provider lifecycle stream.
 const StreamProviders = "providers"
 
+// StreamFetches carries one event per fetch asked of the governed fetch path.
+// It is its own stream so that the lifecycle commands, which fold
+// StreamProviders, do not read through the fetch traffic.
+const StreamFetches = "providers.fetches"
+
+// TypeFetchRecorded is the outcome of one fetch.
+const TypeFetchRecorded = "providers.fetch_recorded"
+
 const (
-	TypeProviderInstalled  = "providers.installed"
-	TypeProviderConfigured = "providers.configured"
-	TypeProviderTested     = "providers.tested"
-	TypeProviderApproved   = "providers.approved"
-	TypeProviderDeployed   = "providers.deployed"
-	TypeProviderPaused     = "providers.paused"
-	TypeProviderResumed    = "providers.resumed"
-	TypeProviderUpgraded   = "providers.upgraded"
-	TypeProviderRetired    = "providers.retired"
+	TypeProviderInstalled = "providers.installed"
+	TypeProviderBound     = "providers.bound"
+	TypeProviderTested    = "providers.tested"
+	TypeProviderApproved  = "providers.approved"
+	TypeProviderDeployed  = "providers.deployed"
+	TypeProviderPaused    = "providers.paused"
+	TypeProviderResumed   = "providers.resumed"
+	TypeProviderUpgraded  = "providers.upgraded"
+	TypeProviderRetired   = "providers.retired"
 )
 
 // Installed records a new immutable provider manifest version.
@@ -27,14 +35,16 @@ type Installed struct {
 	Manifest domain.Manifest `json:"manifest"`
 }
 
-// Configured records a per-environment configuration for a provider version.
-type Configured struct {
-	Name          string               `json:"name"`
-	Version       int                  `json:"version"`
-	Configuration domain.Configuration `json:"configuration"`
+// Bound records the connector definition a provider version serves an
+// environment from.
+type Bound struct {
+	Name    string         `json:"name"`
+	Version int            `json:"version"`
+	Binding domain.Binding `json:"binding"`
 }
 
-// Tested records a conformance/validation run against a provider version.
+// Tested records one conformance test of a provider version in an environment,
+// passed or failed.
 type Tested struct {
 	Name     string              `json:"name"`
 	Version  int                 `json:"version"`
@@ -89,4 +99,27 @@ type Retired struct {
 	Environment domain.Environment `json:"environment"`
 	Reason      string             `json:"reason"`
 	RetiredBy   string             `json:"retired_by"`
+}
+
+// FetchRecorded is the outcome of one fetch through the governed fetch path:
+// served, failed, or refused. It carries no request or response data.
+type FetchRecorded struct {
+	// Reference is the name the caller asked for: a provider, or a bare connector.
+	Reference   string             `json:"reference"`
+	Environment domain.Environment `json:"environment"`
+	Source      domain.Source      `json:"source"`
+	// Provider and Version are set when a provider governs the reference.
+	Provider string `json:"provider,omitempty"`
+	Version  int    `json:"version,omitempty"`
+	// Connector is the definition the fetch resolved to, when it resolved.
+	Connector string        `json:"connector,omitempty"`
+	Result    domain.Result `json:"result"`
+	// Failure classifies a result that is not ok: a refusal reason, or
+	// timeout, unavailable, circuit_open, schema, failed.
+	Failure string `json:"failure,omitempty"`
+	// Detail is the error text of a result that is not ok.
+	Detail    string  `json:"detail,omitempty"`
+	Attempts  int     `json:"attempts"`
+	LatencyMs int64   `json:"latency_ms"`
+	CostUSD   float64 `json:"cost_usd,omitempty"`
 }

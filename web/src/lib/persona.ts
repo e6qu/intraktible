@@ -42,6 +42,7 @@ export type NavId =
   | 'keys'
   | 'tenancy'
   | 'providers'
+  | 'deliveries'
   | 'packs'
   | 'audit';
 
@@ -85,6 +86,7 @@ export const NAV = new Map<NavId, NavItem>([
   ['keys', { id: 'keys', href: '/keys', label: 'API keys', icon: 'connect' }],
   ['tenancy', { id: 'tenancy', href: '/tenancy', label: 'Tenancy', icon: 'database' }],
   ['providers', { id: 'providers', href: '/providers', label: 'Providers', icon: 'connect' }],
+  ['deliveries', { id: 'deliveries', href: '/deliveries', label: 'Deliveries', icon: 'bell' }],
   ['packs', { id: 'packs', href: '/packs', label: 'Solution packs', icon: 'subflow' }],
   ['audit', { id: 'audit', href: '/audit', label: 'Audit', icon: 'shield' }]
 ]);
@@ -217,6 +219,7 @@ export const PERSONAS: PersonaConfig[] = [
       'agents',
       'data',
       'providers',
+      'deliveries',
       'packs',
       'observability',
       'audit'
@@ -260,6 +263,7 @@ export const PERSONAS: PersonaConfig[] = [
       'preapprovals',
       'policies',
       'compliance',
+      'deliveries',
       'observability',
       'audit'
     ],
@@ -300,6 +304,7 @@ export const PERSONAS: PersonaConfig[] = [
       'mrm',
       'fairlending',
       'compliance',
+      'deliveries',
       'tenancy',
       'audit'
     ],

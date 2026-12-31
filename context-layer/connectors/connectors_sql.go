@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib" // Postgres driver (registers "pgx")
 	_ "modernc.org/sqlite"             // pure-Go SQLite driver (CGO-free); registers "sqlite"
@@ -42,11 +43,12 @@ type sqlConfig struct {
 }
 
 type sqlConnector struct {
-	cfg    sqlConfig
-	driver string // resolved database/sql driver
+	cfg     sqlConfig
+	driver  string // resolved database/sql driver
+	timeout time.Duration
 }
 
-func newSQL(config json.RawMessage) (sqlConnector, error) {
+func newSQL(config json.RawMessage, timeout time.Duration) (sqlConnector, error) {
 	var cfg sqlConfig
 	if len(config) > 0 {
 		if err := json.Unmarshal(config, &cfg); err != nil {
@@ -70,7 +72,7 @@ func newSQL(config json.RawMessage) (sqlConnector, error) {
 		}
 		cfg.DSN = dsn
 	}
-	return sqlConnector{cfg: cfg, driver: driver}, nil
+	return sqlConnector{cfg: cfg, driver: driver, timeout: timeout}, nil
 }
 
 // sqliteConnectorDirEnv, when set, confines SQL-connector databases to files under
@@ -155,7 +157,7 @@ func (c sqlConnector) Fetch(ctx context.Context, params json.RawMessage) (json.R
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	out, err := c.runQuery(ctx, db, args)
 	if err != nil {

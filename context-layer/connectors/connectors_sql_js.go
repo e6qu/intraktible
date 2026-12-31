@@ -8,13 +8,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 )
 
 // The SQL connector needs the sqlite driver, which cannot compile for js/wasm.
 // Defining one in a wasm deployment fails loudly at the factory.
 type sqlConnector struct{}
 
-func newSQL(json.RawMessage) (sqlConnector, error) {
+func newSQL(json.RawMessage, time.Duration) (sqlConnector, error) {
 	return sqlConnector{}, errors.New(`context-layer: the "sql" connector type is not available in wasm builds`)
 }
 

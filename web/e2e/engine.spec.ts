@@ -764,11 +764,11 @@ test('defines an outcome monitor and sees it fire', async ({ page, request }) =>
   await panel.getByLabel('monitor op').selectOption('gt');
   await panel.getByLabel('monitor threshold').fill('2');
   await panel.getByTestId('add-monitor').click();
-  await expect(panel.locator('.mon-rule')).toContainText('volume');
+  await expect(panel.getByTestId('monitor-rule')).toContainText('volume');
   await expect(panel.locator('.mon-state')).toHaveText('ok'); // 0 > 2 is false
 
-  // Run three decisions, then check & notify — the monitor fires (no webhooks, so
-  // nothing is delivered; real delivery is covered by the Go e2e).
+  // Run three decisions, then check & notify — the monitor fires. Real delivery
+  // of the alert is covered by the Go e2e.
   for (let i = 0; i < 3; i++) {
     await request.post(`/v1/flows/${slug}/sandbox/decide`, {
       headers: { 'X-Api-Key': KEY },

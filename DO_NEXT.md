@@ -12,53 +12,55 @@ Each entry carries the evidence needed to act on it cold; the one-line register 
 
 ## Queue
 
-Everything below was read from `main` at `d558775` on 2026-12-30. The build-or-cut choices were
-delegated by the owner and are recorded as decided in PLAN §8b.9a — do not reopen them.
+The defects below were read from `main` at `d558775` on 2026-12-30; E9 (PR #193, `8ed0804`) has
+since closed its share. The build-or-cut choices were delegated by the owner and are recorded as
+decided in PLAN §8b.9a — do not reopen them.
 
-**In flight:** PR #193 (branch `e9-truth-and-isolation`, opened 2026-12-30). It carries the
-documentation rewrite, the dependency update with the 72-hour cooldown and license gates, and
-every E9 item. Every gate was run by hand before the push (the list is in `WHAT_WE_DID.md`).
-Next: CI green on #193, merge, then E10. It is the one open PR; open nothing else until it lands.
+**In flight:** branch `e10-ecosystem-made-real`, cut from `8ed0804`. No PR yet; E10 is one PR.
 
-### Before E9
+### Carried over
 
 1. **Deployed image.** An earlier queue entry asked to publish and deploy the image built from
    PR #192 (merged as `d558775`) and to re-run the Shauth browser, observation, and global-logout
    gate against it. Whether that happened is not recorded here — confirm with the owner.
-
-### E9 — truth and isolation
-
-Implemented on the branch; nothing is queued. Two things are held, not forgotten:
-
-11b. **TypeScript 7 is held at 6.0.x.** `typescript-eslint` 8.77 accepts `<6.1.0` only. Move when
-    it supports 7; nothing else in `web/` is behind (`npm outdated` lists only this).
-11c. **The real Shauth SSO test was not run** for this branch (`make test-shauth-sso` needs
-    `SHAUTH_SOURCE_DIR`). Nothing on the branch touches the OIDC flow beyond dependency updates
-    and one shell fix in `scripts/test-shauth-sso.sh`; run it before or right after merging.
+2. **TypeScript 7 is held at 6.0.x.** `typescript-eslint` 8.77 accepts `<6.1.0` only. Move when
+   it supports 7; nothing else in `web/` is behind (`npm outdated` lists only this).
+3. **CI image pulls are anonymous.** ECR Public rate-limits the shared runner addresses now and
+   then (`toomanyrequests: Data limit exceeded`), which fails a job before its tests run.
+   Authenticating the pulls or choosing another mirror would stop it; not decided.
 
 ### E10 — the ecosystem made real
 
-12. **[F-5, F-6] Providers govern nothing.** Nothing in `context-layer/` or `decision-engine/`
-    reads provider state. The conformance test is one `tester.Fetch(ctx, id, connector, {})` that
-    passes on any valid JSON (`providers/service/service.go`, `test`) and marks all three
-    environments tested (`providers/command/command.go`, `Test`); it no longer accepts a result
-    from the caller. Health counts only `context.connector_fetched`,
-    emitted only after a successful manual fetch (`context-layer/service/service.go:566`); failures
-    return 502 and record nothing, and Connect-node traffic is not counted. Decided: providers
-    become the governance and environment layer of connectors.
-13. **[F-3] Packs install nothing.** `packs/command/command.go:151` `Install` only appends
-    `packs.installed`; no consumer exists outside `packs/`. The signature check is "non-empty"
-    (`packs/domain/domain.go:98`). Decided: build on the governed canonical import
-    (`decision-engine/authoring/command.go`, `ImportCanonicalFlow`), with Ed25519 verification
-    against operator-configured publisher keys.
-14. **[F-4] Comms has no sender.** `comms/service/service.go:100` stores caller-authored
-    `DeliveryEvidence`. 670 lines, no tests, SDK, CLI, or UI. Decided: delete `comms/` and extend
-    `decision-engine/notify`, which already does recorded webhook delivery.
-15. **[F-7] Unread evidence-source field.** `case-manager/domain/enterprise.go:116-149`
-    (`EvidenceSource`, `EvidenceRequirement.Source`) is never validated, enforced, projected, or
-    shown.
-16. **[F-15] Connectors have no environment.** Sandbox and production decisions call the same
-    endpoint with the same credentials. Closed by item 12's design.
+12. **[F-5, F-6, F-15] Providers govern connectors — done on the branch, not yet merged.**
+    `providers/gateway` is the one fetch path (Connect node, agent tool, manual fetch, conformance
+    test). Evidence: `cmd/intraktible/integration_test.go`
+    `TestAProviderGovernsAProductionDecisionsConnectNode`, `providers/service/service_test.go`,
+    `web/e2e/providers.spec.ts`. The extension contract is published (`docs/EXTENSIONS.md`,
+    `intraktible extension contract|conformance`). Remaining for F-15: the API-key `staging` scope
+    is E11 (item 20).
+13. **[F-3] Packs install for real — done on the branch, not merged.** A pack is a versioned
+    bundle of canonical flow sources (`packs/domain`): first party (embedded, `packs/catalog`) or
+    published (Ed25519 over the canonical manifest, verified against
+    `INTRAKTIBLE_PACK_PUBLISHER_KEYS`). Install, upgrade, and rollback run each flow through
+    `authoring.ImportCanonicalFlow` and open a submitted changeset (`packs/command`); nothing is
+    published by the installer. The template gallery is gone; its flows are first-party packs.
+    Evidence: `packs/command/command_test.go` (the reference pack installs into an empty
+    workspace and its flow decides after independent review; untrusted, forged, and tampered
+    documents are refused; a withdrawn key stops an install; upgrade plan with workspace drift;
+    dependencies; a failed install resumes), `packs/service/service_e2e_test.go`,
+    `web/e2e/packs.spec.ts` (signs with the CLI), `web/e2e-demo/journeys.spec.ts`.
+14. **[F-4] Comms had no sender — done on the branch, not merged.** `comms/` and `/v1/comms/*`
+    are deleted. `decision-engine/notify` is the one sender: channels (name, pause, resume,
+    retire, receipt key, attempt bound) and a durable delivery outbox (`delivery.go`) used by
+    fair lending's `channel` issue method. Evidence: `decision-engine/notify/delivery_test.go`
+    (lost worker, retry bound, pause/retire, signed receipt, tenant scope),
+    `fairlending/delivery_e2e_test.go`, `web/e2e/deliveries.spec.ts`.
+15. **[F-7] Evidence-source field removed — done on the branch, not merged.** Enforcing it
+    needs provenance the case handler cannot derive: `LinkEvidence` takes the linked record's
+    kind and id from the caller and holds only the log. The field and enum are deleted; a case
+    type that sends `source` is refused as an unknown field
+    (`case-manager/service/service_e2e_test.go`). Requirement **kinds** stay enforced at link
+    time and at disposition. What it exposed is item 21 (E11).
 
 ### E11 — tenancy that governs access
 
@@ -72,10 +74,16 @@ Implemented on the branch; nothing is queued. Two things are held, not forgotten
     Ed25519 against the public key in the same request, never fetches the bytes it hashes, and
     takes vulnerability counts from the caller.
 20. **[F-15] API-key scope has no `staging`** (`platform/auth/auth.go:55`).
+21. **[F-21] A case evidence link is not checked against the record it names.**
+    `case-manager/command/operations.go:145` (`LinkEvidence`) accepts any `subject_id` for a
+    decision, entity, agent run, connector, case, or alert, and a required evidence requirement
+    is then satisfied by it. Fix: resolve the subject in the caller's tenant before appending
+    (the case handler has no store today; decide how a `--modules=case-manager` process
+    resolves another module's records — the shared log is the only thing guaranteed).
 
 ### E12 — one of each
 
-21. **[F-14] Concepts modelled twice.** Flow AI nodes call the original agent registry
+22. **[F-14] Concepts modelled twice.** Flow AI nodes call the original agent registry
     (`decision-engine/domain/nodeconfig.go:86`) while release review, campaigns, circuits, and
     budgets live in `agent-manager/governance`. Four ways create a servable model
     (`POST /v1/models`, `POST /v1/models/train`, modeling training jobs, external artifacts); only
@@ -90,8 +98,9 @@ Implemented on the branch; nothing is queued. Two things are held, not forgotten
 - **Keyword sweep is clean.** No stub, fake, mock, or placeholder in non-test Go or web code is
   presented as real. `mock_bureau` is labelled; the `platform/ai` Stub is opt-in through
   `INTRAKTIBLE_AI_STUB` and never substituted silently; the Fake KMS is test-only.
-- **Verified real on 2026-12-30:** the HTTP, GraphQL, SQL, Plaid, Stripe, bureau-shaped, sanctions,
-  and extension connectors; connector retry and circuit breaking
+- **Verified real on 2026-12-30:** the HTTP, GraphQL, SQL, Plaid, Stripe, bureau-shaped, and sanctions
+  connectors (the extension connector was real but untested and retried nothing; it now enforces
+  the published contract, `docs/EXTENSIONS.md`); connector retry and circuit breaking
   (`context-layer/connectors/resilience.go`); AWS and GCP KMS; operator-supplied AI pricing
   (`agent-manager/agents/cost.go`); the leader-elected scheduler (`platform/scheduler/loop.go`);
   `backup` / `restore`; `/capacity`; compliance registers; governed canonical import.

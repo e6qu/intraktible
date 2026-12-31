@@ -33,7 +33,7 @@ func (flags providersConnectionFlags) client() *client.Client {
 func providersCmd(args []string) error {
 	if len(args) == 0 {
 		return errors.New(
-			"providers: command required (install|list|get|configure|test|approve|deploy|" +
+			"providers: command required (install|list|get|bind|test|approve|deploy|" +
 				"pause|resume|upgrade|retire|health)",
 		)
 	}
@@ -44,7 +44,7 @@ func providersCmd(args []string) error {
 		return providersList(args[1:])
 	case "get":
 		return providersGet(args[1:])
-	case "configure", "test", "approve", "deploy", "pause", "resume", "upgrade", "retire":
+	case "bind", "test", "approve", "deploy", "pause", "resume", "upgrade", "retire":
 		return providersAction(args[0], args[1:])
 	case "health":
 		return providersHealth(args[1:])
@@ -57,23 +57,33 @@ func providersInstall(args []string) error {
 	fs := flag.NewFlagSet("providers install", flag.ContinueOnError)
 	connection := bindProvidersConnection(fs)
 	name := fs.String("name", "", "provider name (URL-safe slug)")
-	connector := fs.String("connector", "", "backing connector type")
+	connectorType := fs.String("connector-type", "", "type of connector definition the provider binds (http, graphql, ...)")
 	description := fs.String("description", "", "provider description")
-	schema := fs.String("schema", "", "JSON schema the provider returns")
-	timeout := fs.Int("timeout-seconds", 10, "per-fetch timeout (seconds)")
-	maxRetries := fs.Int("max-retries", 0, "max automatic retries (0 = none)")
-	cost := fs.Float64("cost-per-fetch-usd", 0, "per-invocation cost (USD)")
+	schema := fs.String("schema", "", "JSON Schema every response must satisfy")
+	fixture := fs.String("fixture", "{}", "params the conformance test sends, as a JSON object")
+	timeout := fs.Int("timeout-seconds", 10, "timeout of one attempt (seconds)")
+	maxRetries := fs.Int("max-retries", 0, "retries of a transient failure (0 = none)")
+	threshold := fs.Int("circuit-threshold", 0, "consecutive failed fetches that open the circuit (0 = no circuit)")
+	idempotencyHeader := fs.String("idempotency-header", "", "request header that carries the idempotency key")
+	cost := fs.Float64("cost-per-fetch-usd", 0, "declared price of one successful fetch (USD)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *name == "" || *connector == "" || *description == "" || *schema == "" {
-		return errors.New("providers install: --name, --connector, --description, and --schema are required")
+	if *name == "" || *connectorType == "" || *description == "" || *schema == "" {
+		return errors.New("providers install: --name, --connector-type, --description, and --schema are required")
 	}
-	accepted, err := connection.client().InstallProvider(
-		context.Background(), *name, *connector, *description, domain.Conformance{
-			Schema: *schema, TimeoutSeconds: *timeout, MaxRetries: *maxRetries, CostPerFetchUSD: *cost,
+	if !json.Valid([]byte(*schema)) || !json.Valid([]byte(*fixture)) {
+		return errors.New("providers install: --schema and --fixture must be JSON")
+	}
+	accepted, err := connection.client().InstallProvider(context.Background(), client.ProviderManifest{
+		Name: *name, ConnectorType: *connectorType, Description: *description,
+		Fixture: json.RawMessage(*fixture),
+		Conformance: domain.Conformance{
+			Schema: json.RawMessage(*schema), TimeoutSeconds: *timeout, MaxRetries: *maxRetries,
+			CircuitBreakerFailureThreshold: *threshold, IdempotencyHeader: *idempotencyHeader,
+			CostPerFetchUSD: *cost,
 		},
-	)
+	})
 	if err != nil {
 		return err
 	}
@@ -146,7 +156,7 @@ func providersAction(command string, args []string) error {
 	reason := fs.String("reason", "", "reason (approve/pause/retire)")
 	requestID := fs.String("request-id", "", "approval request id (approve)")
 	toVersion := fs.Int("to-version", 0, "target version (upgrade)")
-	configJSON := fs.String("config", "", "configuration as a JSON object (configure)")
+	connector := fs.String("connector", "", "connector definition to bind (bind)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -159,22 +169,26 @@ func providersAction(command string, args []string) error {
 	var result any
 	var err error
 	switch command {
-	case "configure":
-		if *version < 1 || !env.Valid() {
-			return errors.New("providers configure: positive --version and --environment are required")
+	case "bind":
+		if *version < 1 || !env.Valid() || *connector == "" {
+			return errors.New("providers bind: positive --version, --environment, and --connector are required")
 		}
-		var config map[string]any
-		if err := json.Unmarshal([]byte(*configJSON), &config); err != nil || config == nil {
-			return errors.New("providers configure: --config must be a JSON object")
-		}
-		result, err = c.ConfigureProvider(ctx, *name, *version, domain.Configuration{
-			Environment: env, Config: config,
-		})
+		result, err = c.BindProvider(ctx, *name, *version, env, *connector)
 	case "test":
-		if *version < 1 {
-			return errors.New("providers test: positive --version is required")
+		if *version < 1 || !env.Valid() {
+			return errors.New("providers test: positive --version and --environment are required")
 		}
-		result, err = c.TestProvider(ctx, *name, *version)
+		tested, testErr := c.TestProvider(ctx, *name, *version, env)
+		if testErr != nil {
+			return testErr
+		}
+		if err := printJSON(tested); err != nil {
+			return err
+		}
+		if !tested.Evidence.Passed {
+			return fmt.Errorf("providers test: the conformance test failed: %s", tested.Evidence.Details)
+		}
+		return nil
 	case "approve":
 		if *version < 1 || *requestID == "" || *reason == "" {
 			return errors.New("providers approve: positive --version, --request-id, and --reason are required")

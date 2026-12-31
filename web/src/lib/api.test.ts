@@ -2,6 +2,20 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import {
+  listPackCatalog,
+  listPackPublishers,
+  listPacks,
+  registerFirstPartyPack,
+  definePack,
+  planPack,
+  applyPack,
+  retirePack,
+  subscribeWebhook,
+  pauseWebhook,
+  resumeWebhook,
+  listDeliveries,
+  redriveDelivery,
+  ADVERSE_ACTION_DELIVERY_KIND,
   getStats,
   sayHello,
   listFlows,
@@ -93,6 +107,8 @@ import {
   logout,
   currentUser,
   listSsoProviders,
+  bindProvider,
+  testProvider,
   listSamlProviders,
   getErasureStatus,
   holdErasureSubject,
@@ -848,15 +864,160 @@ describe('context layer', () => {
     expect(JSON.parse(String(init?.body))).toMatchObject({ name: 'b', type: 'http' });
   });
 
+  it('names a channel, pauses it with a reason, and resumes it', async () => {
+    const created = fetcherReturning(201, { webhook_id: 'w1' });
+    await subscribeWebhook(
+      'k',
+      'https://mail.example/notices',
+      '',
+      { name: 'mail-house', receiptKey: 'a2V5', maxAttempts: 3 },
+      created
+    );
+    expect(JSON.parse(String(created.mock.calls[0][1]?.body))).toEqual({
+      url: 'https://mail.example/notices',
+      name: 'mail-house',
+      receipt_key: 'a2V5',
+      max_attempts: 3
+    });
+
+    const paused = fetcherReturning(200, {});
+    await pauseWebhook('k', 'w 1', 'maintenance', paused);
+    expect(paused.mock.calls[0][0]).toBe('/v1/webhooks/w%201/pause');
+    expect(JSON.parse(String(paused.mock.calls[0][1]?.body))).toEqual({ reason: 'maintenance' });
+
+    const resumed = fetcherReturning(200, {});
+    await resumeWebhook('k', 'w1', resumed);
+    expect(resumed.mock.calls[0][0]).toBe('/v1/webhooks/w1/resume');
+    await expect(
+      pauseWebhook('k', 'w1', '', fetcherReturning(400, { error: 'no' }))
+    ).rejects.toThrow();
+  });
+
+  it('lists deliveries by what they carry and redrives one', async () => {
+    const listed = fetcherReturning(200, {
+      deliveries: [{ delivery_id: 'd1', status: 'accepted' }]
+    });
+    const got = await listDeliveries(
+      'k',
+      { kind: ADVERSE_ACTION_DELIVERY_KIND, ref: 'dec 1', status: 'accepted' },
+      listed
+    );
+    expect(listed.mock.calls[0][0]).toBe(
+      '/v1/deliveries?kind=adverse_action_notice&ref=dec+1&status=accepted'
+    );
+    expect(got[0].delivery_id).toBe('d1');
+    const all = fetcherReturning(200, {});
+    expect(await listDeliveries('k', {}, all)).toEqual([]);
+    expect(all.mock.calls[0][0]).toBe('/v1/deliveries');
+
+    const redriven = fetcherReturning(200, { delivery_id: 'd2' });
+    expect((await redriveDelivery('k', 'd1', redriven)).delivery_id).toBe('d2');
+    expect(redriven.mock.calls[0][0]).toBe('/v1/deliveries/d1/redrive');
+    await expect(
+      redriveDelivery('k', 'd1', fetcherReturning(409, { error: 'x' }))
+    ).rejects.toThrow();
+  });
+
+  it('issues a notice through a channel and returns the delivery', async () => {
+    const issued = fetcherReturning(200, { event_id: 'e', seq: 4, delivery_id: 'd9' });
+    const ack = await issueAdverseAction(
+      'k',
+      'dec-1',
+      { method: 'channel', channel: 'mail-house', based_on_consumer_report: false },
+      issued
+    );
+    expect(ack.delivery_id).toBe('d9');
+    expect(JSON.parse(String(issued.mock.calls[0][1]?.body))).toMatchObject({
+      method: 'channel',
+      channel: 'mail-house'
+    });
+  });
+
+  it('reads the pack catalog, the trusted publishers, and the workspace packs', async () => {
+    const catalog = fetcherReturning(200, { packs: [{ name: 'credit-policy-starter' }] });
+    expect((await listPackCatalog('k', catalog))[0].name).toBe('credit-policy-starter');
+    expect(catalog.mock.calls[0][0]).toBe('/v1/pack-catalog');
+    const publishers = fetcherReturning(200, { publishers: [{ publisher: 'acme' }] });
+    expect((await listPackPublishers('k', publishers))[0].publisher).toBe('acme');
+    expect(publishers.mock.calls[0][0]).toBe('/v1/pack-publishers');
+    expect(await listPackCatalog('k', fetcherReturning(200, {}))).toEqual([]);
+    expect(await listPackPublishers('k', fetcherReturning(200, {}))).toEqual([]);
+    expect(await listPacks('k', fetcherReturning(200, {}))).toEqual([]);
+    await expect(listPacks('k', fetcherReturning(403, { error: 'x' }))).rejects.toThrow();
+  });
+
+  it('registers a pack by name or by its signed document', async () => {
+    const byName = fetcherReturning(200, { name: 'kyb onboarding', version: 1 });
+    expect((await registerFirstPartyPack('k', 'kyb onboarding', byName)).version).toBe(1);
+    expect(byName.mock.calls[0][0]).toBe('/v1/packs/kyb%20onboarding/register');
+    expect(byName.mock.calls[0][1]?.body).toBeUndefined();
+
+    const signed = { manifest: { name: 'scoring' }, publisher: 'acme', signature: 'c2ln' };
+    const bySignature = fetcherReturning(201, { name: 'scoring', version: 2 });
+    expect((await definePack('k', signed, bySignature)).version).toBe(2);
+    expect(bySignature.mock.calls[0][0]).toBe('/v1/packs');
+    // The document goes to the server as it was signed; the server verifies it.
+    expect(JSON.parse(String(bySignature.mock.calls[0][1]?.body))).toEqual(signed);
+    await expect(
+      definePack('k', signed, fetcherReturning(422, { error: 'signature does not verify' }))
+    ).rejects.toThrow('signature does not verify');
+  });
+
+  it('plans a pack version, applies it, and retires the pack', async () => {
+    const planned = fetcherReturning(200, { name: 'scoring', version: 2, flows: [], dropped: [] });
+    expect((await planPack('k', 'scoring', 2, planned)).version).toBe(2);
+    expect(planned.mock.calls[0][0]).toBe('/v1/packs/scoring/versions/2/plan');
+    expect(planned.mock.calls[0][1]?.method).toBe('GET');
+
+    for (const action of ['install', 'upgrade', 'rollback'] as const) {
+      const applied = fetcherReturning(200, { event_id: 'e', seq: 3, changes: [{ slug: 'a' }] });
+      expect((await applyPack('k', 'scoring', action, 2, applied)).changes[0].slug).toBe('a');
+      expect(applied.mock.calls[0][0]).toBe(`/v1/packs/scoring/${action}`);
+      expect(JSON.parse(String(applied.mock.calls[0][1]?.body))).toEqual({ version: 2 });
+    }
+
+    const retired = fetcherReturning(202, { event_id: 'e', seq: 9 });
+    await retirePack('k', 'scoring', 'no longer tracked', retired);
+    expect(retired.mock.calls[0][0]).toBe('/v1/packs/scoring/retire');
+    expect(JSON.parse(String(retired.mock.calls[0][1]?.body))).toEqual({
+      reason: 'no longer tracked'
+    });
+  });
+
+  it('binds a provider version and runs its conformance test in one environment', async () => {
+    const bound = fetcherReturning(202, { event_id: 'e1', seq: 7 });
+    await bindProvider('k', 'credit bureau', 2, 'production', 'bureau-prod', bound);
+    expect(bound.mock.calls[0][0]).toBe('/v1/providers/credit%20bureau/2/bind');
+    expect(JSON.parse(String(bound.mock.calls[0][1]?.body))).toEqual({
+      environment: 'production',
+      connector: 'bureau-prod'
+    });
+
+    // The test request names the environment and states no result; whether it
+    // passed is read from the evidence the platform sends back.
+    const tested = fetcherReturning(200, {
+      event_id: 'e2',
+      seq: 9,
+      evidence: { environment: 'production', passed: false, details: 'status 500' }
+    });
+    const result = await testProvider('k', 'credit bureau', 2, 'production', tested);
+    expect(JSON.parse(String(tested.mock.calls[0][1]?.body))).toEqual({
+      environment: 'production'
+    });
+    expect(result.evidence.passed).toBe(false);
+    expect(result.evidence.details).toBe('status 500');
+  });
+
   it('tests a connector and reads its recorded fetches', async () => {
     const fetch = fetcherReturning(200, {
       fetch_id: 'fx-1',
       response: { risk_score: 42 }
     });
-    const result = await fetchConnector('k', 'bureau one', { subject: 'a' }, fetch);
+    const result = await fetchConnector('k', 'bureau one', { subject: 'a' }, 'staging', fetch);
     expect(result.response).toEqual({ risk_score: 42 });
     expect(fetch.mock.calls[0][0]).toBe('/v1/context/connectors/bureau%20one/fetch');
     expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({
+      environment: 'staging',
       params: { subject: 'a' }
     });
 

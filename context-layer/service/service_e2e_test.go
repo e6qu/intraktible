@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/e6qu/intraktible/context-layer/command"
 	"github.com/e6qu/intraktible/context-layer/connectors"
@@ -15,15 +16,24 @@ import (
 	"github.com/e6qu/intraktible/context-layer/features"
 	"github.com/e6qu/intraktible/context-layer/service"
 	"github.com/e6qu/intraktible/platform/erasure"
+	"github.com/e6qu/intraktible/platform/eventlog"
 	"github.com/e6qu/intraktible/platform/identity"
 	"github.com/e6qu/intraktible/platform/store"
 	"github.com/e6qu/intraktible/platform/testutil"
+	providersgateway "github.com/e6qu/intraktible/providers/gateway"
 )
+
+// fetcher is the governed fetch path over the test's log and store, as the
+// server composes it.
+func fetcher(log eventlog.Log, st store.Store) service.Fetcher {
+	_, gateway := providersgateway.Wire(log, st, connectors.Provider{Store: st}, func() time.Time { return time.Now().UTC() })
+	return gateway.Manual()
+}
 
 func start(t *testing.T) *testutil.API {
 	t.Helper()
 	log, st := testutil.NewLogStore(t)
-	svc := service.New(command.NewHandler(log), st)
+	svc := service.New(command.NewHandler(log), st, fetcher(log, st))
 	id := identity.Identity{Org: "demo", Workspace: "main", Actor: "dev"}
 	return testutil.StartAPI(t, log, st, "test-key", id, svc.Routes,
 		entities.Projector{}, features.Projector{}, connectors.Projector{})
@@ -32,7 +42,7 @@ func start(t *testing.T) *testutil.API {
 func startWithSecrets(t *testing.T, kr *connectors.Keyring) (*testutil.API, store.Store) {
 	t.Helper()
 	log, st := testutil.NewLogStore(t)
-	svc := service.New(command.NewHandler(log), st, service.WithSecrets(kr))
+	svc := service.New(command.NewHandler(log), st, fetcher(log, st), service.WithSecrets(kr))
 	id := identity.Identity{Org: "demo", Workspace: "main", Actor: "dev"}
 	return testutil.StartAPI(t, log, st, "test-key", id, svc.Routes,
 		entities.Projector{}, features.Projector{}, connectors.Projector{}), st
@@ -45,7 +55,7 @@ func jsonContains(raw json.RawMessage, want string) bool {
 func TestContextEventErasure(t *testing.T) {
 	log, st := testutil.NewLogStore(t)
 	vault := erasure.NewVault(st)
-	svc := service.New(command.NewHandler(log), st, service.WithErasure(vault, []string{"ssn"}))
+	svc := service.New(command.NewHandler(log), st, fetcher(log, st), service.WithErasure(vault, []string{"ssn"}))
 	id := identity.Identity{Org: "demo", Workspace: "main", Actor: "dev"}
 	api := testutil.StartAPI(t, log, st, "test-key", id, svc.Routes, entities.Projector{}, features.Projector{})
 
@@ -387,7 +397,7 @@ func TestConnectorDefinitionEncryptsStoredSecrets(t *testing.T) {
 // audit surface), never persisted in plaintext.
 func TestConnectorDefinitionRedactsSecretsWithoutKeyring(t *testing.T) {
 	log, st := testutil.NewLogStore(t)
-	svc := service.New(command.NewHandler(log), st) // no WithSecrets — the default
+	svc := service.New(command.NewHandler(log), st, fetcher(log, st)) // no WithSecrets — the default
 	id := identity.Identity{Org: "demo", Workspace: "main", Actor: "dev"}
 	api := testutil.StartAPI(t, log, st, "test-key", id, svc.Routes,
 		entities.Projector{}, features.Projector{}, connectors.Projector{})
@@ -444,7 +454,7 @@ func TestContextAPIValidationAndAuth(t *testing.T) {
 	api.Request(t, http.MethodPost, "/v1/context/connectors",
 		map[string]any{"name": "c", "type": "carrier_pigeon"}, http.StatusBadRequest, nil)
 	// Fetching an undefined connector -> 502 (the invocation could not be made).
-	api.Request(t, http.MethodPost, "/v1/context/connectors/ghost/fetch", map[string]any{}, http.StatusBadGateway, nil)
+	api.Request(t, http.MethodPost, "/v1/context/connectors/ghost/fetch", map[string]any{}, http.StatusNotFound, nil)
 	// Unknown entity -> 404.
 	api.Request(t, http.MethodGet, "/v1/context/entities/customer/ghost", nil, http.StatusNotFound, nil)
 	// Unauthenticated -> 401.

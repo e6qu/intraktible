@@ -15,6 +15,12 @@
     issuedAdverseActionNotice,
     getAdverseAction,
     issueAdverseAction,
+    listDeliveries,
+    listWebhooks,
+    redriveDelivery,
+    ADVERSE_ACTION_DELIVERY_KIND,
+    type Delivery,
+    type Webhook,
     getReconsideration,
     recordReconsideration,
     decisionExplanation,
@@ -38,7 +44,7 @@
   import { user } from '#lib/session';
   import { roleAtLeast } from '#lib/roles';
   import Badge from '#lib/Badge.svelte';
-  import { statusTone, dispositionTone } from '#lib/badge';
+  import { statusTone, dispositionTone, deliveryTone } from '#lib/badge';
   import { nodeAccent } from '#lib/nodevis';
   import Hint from '#lib/Hint.svelte';
 
@@ -187,6 +193,24 @@
   let regulatoryError = $state('');
   let regulatoryLoading = $state(false);
   let issueMethod = $state('mail');
+  // Named delivery channels the notice can be sent through, the one chosen, and
+  // the durable deliveries of this decision's notice (newest first).
+  let channels = $state<Webhook[]>([]);
+  let issueChannel = $state('');
+  let noticeDeliveries = $state<Delivery[]>([]);
+  let redriving = $state(false);
+  async function redriveNotice(deliveryId: string) {
+    redriving = true;
+    try {
+      await redriveDelivery(key, deliveryId);
+      toast.success('Delivery reopened.');
+      await loadRegulatory();
+    } catch (e) {
+      toast.error(msg(e));
+    } finally {
+      redriving = false;
+    }
+  }
   let issueConsumerReport = $state(false);
   let issuing = $state(false);
   const canIssue = $derived(roleAtLeast($user?.role, 'operator'));
@@ -196,13 +220,18 @@
     regulatoryLoading = true;
     regulatoryError = '';
     try {
-      const [res, nextReview, nextContest] = await Promise.all([
+      const [res, nextReview, nextContest, nextDeliveries, nextChannels] = await Promise.all([
         getAdverseAction(key, reqId, issueConsumerReport),
         getReconsideration(key, reqId),
-        getContest(key, reqId)
+        getContest(key, reqId),
+        listDeliveries(key, { kind: ADVERSE_ACTION_DELIVERY_KIND, ref: reqId }),
+        listWebhooks(key)
       ]);
       if (id !== reqId) return;
       issuance = res.issuance ?? null;
+      noticeDeliveries = nextDeliveries;
+      channels = nextChannels.filter((c) => !!c.name);
+      if (!issueChannel && channels.length > 0) issueChannel = channels[0].name ?? '';
       review = nextReview;
       contest = nextContest;
     } catch (e) {
@@ -214,11 +243,17 @@
   async function submitIssue() {
     issuing = true;
     try {
+      const viaChannel = issueMethod === 'channel';
       await issueAdverseAction(key, id, {
         method: issueMethod,
+        channel: viaChannel ? issueChannel : undefined,
         based_on_consumer_report: issueConsumerReport
       });
-      toast.success('Adverse-action notice recorded as issued.');
+      toast.success(
+        viaChannel
+          ? `Adverse-action notice issued and sent to ${issueChannel}.`
+          : 'Adverse-action notice recorded as issued.'
+      );
       await loadRegulatory();
     } catch (e) {
       toast.error(msg(e));
@@ -392,6 +427,7 @@
     void id; // reload on initial mount and sibling navigation
     cf = null;
     issuance = null;
+    noticeDeliveries = [];
     review = null;
     contest = null;
     regulatoryError = '';
@@ -739,10 +775,52 @@
       {/if}
       {#if issuance}
         <dl class="issuance">
-          <dt>Served</dt>
-          <dd>
-            {issuance.method.replace('_', ' ')} · {issuance.issued_at?.slice(0, 10)} · by {issuance.issued_by}
-          </dd>
+          {#if issuance.method === 'channel'}
+            <dt>Issued</dt>
+            <dd>
+              sent through channel <strong>{issuance.channel}</strong> · {issuance.issued_at?.slice(
+                0,
+                10
+              )} · by {issuance.issued_by}
+            </dd>
+            <dt>Delivery</dt>
+            <dd data-testid="notice-delivery">
+              {#each noticeDeliveries as nd (nd.delivery_id)}
+                <div>
+                  <Badge tone={deliveryTone(nd.status)}>{nd.status.replace('_', '-')}</Badge>
+                  {#if nd.status === 'accepted'}
+                    the endpoint accepted it; no signed receipt yet
+                  {:else if nd.status === 'delivered'}
+                    receipt {nd.receipts?.[0]?.provider_reference}
+                  {:else if nd.status === 'dead_lettered'}
+                    {nd.dead_letter_reason}
+                  {:else if nd.status === 'failed'}
+                    the provider reported it failed
+                  {:else}
+                    {nd.attempts.length} of {nd.max_attempts} attempts made
+                  {/if}
+                  {#if canIssue && !nd.redriven_by && (nd.status === 'dead_lettered' || nd.status === 'failed')}
+                    <button
+                      class="link"
+                      disabled={redriving}
+                      onclick={() => redriveNotice(nd.delivery_id)}
+                    >
+                      Redrive
+                    </button>
+                  {/if}
+                </div>
+              {:else}
+                <span class="muted">no delivery recorded</span>
+              {/each}
+              <a href={appHref('/deliveries')}>All deliveries</a>
+            </dd>
+          {:else}
+            <dt>Served</dt>
+            <dd>
+              {issuance.method.replace('_', ' ')} · {issuance.issued_at?.slice(0, 10)} · by {issuance.issued_by}
+              <span class="muted">(the issuer's statement; the platform did not send it)</span>
+            </dd>
+          {/if}
           <dt>Consumer report</dt>
           <dd>{issuance.based_on_consumer_report ? 'yes (FCRA disclosures included)' : 'no'}</dd>
           <dt>Reasons cited</dt>
@@ -772,15 +850,49 @@
           </label>
           <div class="aa-controls">
             <select bind:value={issueMethod} aria-label="delivery method">
-              <option value="mail">mail</option>
-              <option value="email">email</option>
-              <option value="in_app">in_app</option>
-              <option value="hand_delivered">hand_delivered</option>
+              <option value="channel">send through a channel</option>
+              <option value="mail">served by mail</option>
+              <option value="email">served by email</option>
+              <option value="in_app">served in app</option>
+              <option value="hand_delivered">hand delivered</option>
             </select>
-            <button class="notice-btn" onclick={submitIssue} disabled={issuing}>
-              {issuing ? 'Recording…' : 'Record as issued'}
+            {#if issueMethod === 'channel'}
+              <select bind:value={issueChannel} aria-label="delivery channel">
+                {#each channels as c (c.webhook_id)}
+                  <option value={c.name}>{c.name}{c.stage === 'paused' ? ' (paused)' : ''}</option>
+                {/each}
+              </select>
+            {/if}
+            <button
+              class="notice-btn"
+              onclick={submitIssue}
+              disabled={issuing || (issueMethod === 'channel' && !issueChannel)}
+            >
+              {#if issuing}
+                Recording…
+              {:else if issueMethod === 'channel'}
+                Issue and send
+              {:else}
+                Record as issued
+              {/if}
             </button>
           </div>
+          {#if issueMethod === 'channel'}
+            <p class="muted small">
+              {#if channels.length === 0}
+                No named channel exists. Add one on the
+                <a href={appHref('/deliveries')}>Deliveries</a> page.
+              {:else}
+                The platform sends the issued bytes to the channel, retries an endpoint that is
+                down, and marks the notice delivered only on the provider's signed receipt.
+              {/if}
+            </p>
+          {:else}
+            <p class="muted small">
+              This records your statement that the notice was served outside the platform. The
+              platform sends nothing.
+            </p>
+          {/if}
         </div>
       {/if}
       <p class="muted small">

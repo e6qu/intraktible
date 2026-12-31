@@ -65,28 +65,4 @@ and the AWS deployment module) predates this file; `PLAN.md` §8 summarizes it a
 | #188 | 10-09 | `c3f2f1b` | Go 1.26.9, x/net, OpenTelemetry, and gRPC updates for three advisories. |
 | #189–#191 | 10-11 | `d7ba182` | CI, build, and compose images pulled from mirrors, pinned by digest. |
 | #192 | 11-30 | `d558775` | Go 1.27.4, JOSE, x/net, x/crypto, compress, crewjam/saml 0.6.3 (closes GO-2026-6909), Debian 13 runtime. |
-
-## Branch `e9-truth-and-isolation` (PR #193, opened 2026-12-30, unmerged)
-
-Replace these with one table row when the pull request merges.
-
-- `736685d` — code audit and product study recorded; `PLAN.md` §8b.8 and §8b.9 corrected,
-  §8b.9a added (tranches E9–E12); every doc streamlined. The previous full text of each is at
-  `d558775`.
-- Dependencies: Go 1.27.5 and every Go module, npm package, GitHub Action, and container image
-  updated; SvelteKit 3, ESLint 10, Vitest 5, `@xyflow/svelte` 2, Node 26; Go tools pinned;
-  72-hour cooldown (`cmd/depcooldown`) with an advisory-checked override; npm license gate
-  (`cmd/npmlicenses`); image quarantine raised to 72 hours; a compressed log segment is no
-  longer decompressed without a bound.
-- E9, first part: the packs, providers, and channel commands fold only the caller's tenant
-  (F-1); pack lifecycle claims are per transition (F-2).
-- E9, second part: demo AI is recorded as `simulated` (F-10); modeling cost only at an
-  operator's price (F-12); the Providers and Packs pages send typed input, and the conformance
-  test takes no result from the caller (F-13); `GET /source` and the footer link (F-17); docs
-  site links (F-19); Terraform provider locks, and the Terraform and Node.js CI releases, under
-  the cooldown (F-20); erasure routes in OpenAPI.
-- Run by hand on the final tree: `make fmtcheck vet lint sast deadcode dupl vuln licenses
-  cooldown image-pins container-release-check terraform-check`, `go test -race ./...` with
-  `INTRAKTIBLE_TEST_POSTGRES` set, and in `web/` `check`, `lint`, `format:check`, unit tests,
-  `build:docs`, and the native, embedded, and wasm-demo Playwright suites. Not run: GitHub CI and
-  the real Shauth SSO test.
+| #193 | 12-30 | `8ed0804` | E9: docs rewritten to match the code; every dependency updated under a 72-hour cooldown with license gates; tenant-scoped packs, providers, and channel commands; demo AI labelled simulated; `GET /source`; no invented modeling cost; typed input on the Providers and Packs pages and a conformance test that takes no result from the caller; Terraform, Node.js, and provider pins. |

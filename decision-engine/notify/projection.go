@@ -16,15 +16,22 @@ import (
 // Collection is the webhooks read-model collection.
 const Collection = "decision_webhooks"
 
-// View is a stored webhook subscription plus its last-delivery state.
+// View is a stored channel plus the state of its last alert attempt. Active
+// says alerts and deliveries are being sent to it: a paused channel is listed
+// with Active false, and a retired one is not listed.
 type View struct {
 	Org            string    `json:"org"`
 	Workspace      string    `json:"workspace"`
 	WebhookID      string    `json:"webhook_id"`
+	Name           string    `json:"name,omitempty"`
 	URL            string    `json:"url"`
 	Note           string    `json:"note,omitempty"`
 	Template       string    `json:"template,omitempty"`
 	Events         []string  `json:"events,omitempty"`
+	ReceiptKey     string    `json:"receipt_key,omitempty"`
+	MaxAttempts    int       `json:"max_attempts"`
+	Stage          Stage     `json:"stage"`
+	PausedReason   string    `json:"paused_reason,omitempty"`
 	Active         bool      `json:"active"`
 	DeliveryCount  int       `json:"delivery_count"`
 	LastStatus     int       `json:"last_status,omitempty"`
@@ -52,10 +59,12 @@ func (Projector) Apply(ctx context.Context, e eventlog.Envelope, s store.Store) 
 		if err := json.Unmarshal(e.Payload, &p); err != nil {
 			return fmt.Errorf("decision_webhooks: decode subscribed seq %d: %w", e.Seq, err)
 		}
+		p = withChannelDefaults(p)
 		v := View{
-			Org: e.Org, Workspace: e.Workspace, WebhookID: p.WebhookID, URL: p.URL,
+			Org: e.Org, Workspace: e.Workspace, WebhookID: p.WebhookID, Name: p.Name, URL: p.URL,
 			Note: p.Note, Template: p.Template, Events: p.Events,
-			Active: true, CreatedAt: e.Time, CreatedBy: e.Actor, Seq: e.Seq,
+			ReceiptKey: p.ReceiptKey, MaxAttempts: p.MaxAttempts,
+			Stage: StageActive, Active: true, CreatedAt: e.Time, CreatedBy: e.Actor, Seq: e.Seq,
 		}
 		return store.PutDoc(ctx, s, Collection, store.Key(e.Org, e.Workspace, p.WebhookID), v)
 	case TypeUnsubscribed:
@@ -63,16 +72,19 @@ func (Projector) Apply(ctx context.Context, e eventlog.Envelope, s store.Store) 
 		if err := json.Unmarshal(e.Payload, &p); err != nil {
 			return fmt.Errorf("decision_webhooks: decode unsubscribed seq %d: %w", e.Seq, err)
 		}
-		ok, err := store.UpdateDoc(ctx, s, Collection, store.Key(e.Org, e.Workspace, p.WebhookID), func(v *View) {
-			v.Active = false
-		})
-		if err != nil {
-			return err
+		return setStage(ctx, s, e, p.WebhookID, StageRetired, "")
+	case TypePaused:
+		var p Paused
+		if err := json.Unmarshal(e.Payload, &p); err != nil {
+			return fmt.Errorf("decision_webhooks: decode paused seq %d: %w", e.Seq, err)
 		}
-		if !ok {
-			return fmt.Errorf("decision_webhooks: unsubscribed seq %d for unknown webhook %q", e.Seq, p.WebhookID)
+		return setStage(ctx, s, e, p.WebhookID, StagePaused, p.Reason)
+	case TypeResumed:
+		var p Resumed
+		if err := json.Unmarshal(e.Payload, &p); err != nil {
+			return fmt.Errorf("decision_webhooks: decode resumed seq %d: %w", e.Seq, err)
 		}
-		return nil
+		return setStage(ctx, s, e, p.WebhookID, StageActive, "")
 	case TypeDelivered:
 		var p Delivered
 		if err := json.Unmarshal(e.Payload, &p); err != nil {
@@ -93,7 +105,21 @@ func (Projector) Apply(ctx context.Context, e eventlog.Envelope, s store.Store) 
 	return nil
 }
 
-// List returns the tenant's webhooks, newest first (Seq breaks same-tick ties).
+func setStage(ctx context.Context, s store.Store, e eventlog.Envelope, webhookID string, stage Stage, pausedReason string) error {
+	ok, err := store.UpdateDoc(ctx, s, Collection, store.Key(e.Org, e.Workspace, webhookID), func(v *View) {
+		v.Stage, v.Active, v.PausedReason = stage, stage == StageActive, pausedReason
+	})
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("decision_webhooks: %s seq %d for unknown webhook %q", e.Type, e.Seq, webhookID)
+	}
+	return nil
+}
+
+// List returns the tenant's channels that are not retired, newest first (Seq
+// breaks same-tick ties).
 func List(ctx context.Context, s store.Store, id identity.Identity) ([]View, error) {
 	all, err := store.ListByTime(ctx, s, Collection, store.Key(id.Org, id.Workspace, ""),
 		func(v View) time.Time { return v.CreatedAt }, func(v View) uint64 { return v.Seq }, true)
@@ -102,14 +128,37 @@ func List(ctx context.Context, s store.Store, id identity.Identity) ([]View, err
 	}
 	out := all[:0]
 	for _, v := range all {
-		if v.Active {
+		if v.stage() != StageRetired {
 			out = append(out, v)
 		}
 	}
 	return out, nil
 }
 
-// active returns the tenant's active webhooks (delivery targets).
+// stage is the channel's stage. A record projected before channels had
+// stages carries only Active.
+func (v View) stage() Stage {
+	switch {
+	case v.Stage != "":
+		return v.Stage
+	case v.Active:
+		return StageActive
+	default:
+		return StageRetired
+	}
+}
+
+// active returns the tenant's active channels: the ones an alert is sent to.
 func active(ctx context.Context, s store.Store, id identity.Identity) ([]View, error) {
-	return List(ctx, s, id)
+	all, err := List(ctx, s, id)
+	if err != nil {
+		return nil, err
+	}
+	out := all[:0]
+	for _, v := range all {
+		if v.stage() == StageActive {
+			out = append(out, v)
+		}
+	}
+	return out, nil
 }

@@ -19,11 +19,16 @@ twice. The corrective program is four serialized tranches, E9–E12, specified i
 `PLAN.md` §8b.9a. The owner delegated the build-or-cut choices; they are
 recorded there as decided.
 
-**State:** E9 is implemented on branch `e9-truth-and-isolation`, open as
-PR #193 (opened 2026-12-30): the documentation rewrite, every dependency
-updated under a 72-hour cooldown with license gates, and every E9 item in
-`PLAN.md` §8b.9a. All gates were run by hand before the push. **Next:** get
-CI green on #193, merge, fetch and reconcile `origin/main`, then E10.
+**State:** E9 is delivered (PR #193, merged 2026-12-30 as `8ed0804`, CI green).
+E10 is open as PR #194 from branch `e10-ecosystem-made-real` (cut from
+`8ed0804`). On the branch, not on `main`: providers govern connectors, the
+extension contract is published, `comms/` is replaced by one outbound
+delivery subsystem in `decision-engine/notify`, solution packs install through
+governed authoring with verified publisher signatures, and the unread
+evidence-source field is removed. Every local gate passed on 2026-12-30 (static
+checks, race tests including Postgres, supply-chain gates, and the native,
+wasm-demo, and embedded Playwright suites). **Next:** get PR #194 green and
+merged (the user merges); after it merges, E11 in `DO_NEXT.md`.
 
 ## Standing rules (user-issued, non-negotiable)
 
@@ -63,19 +68,13 @@ crypto-shred erasure; the leader-elected scheduler; backup and restore; the
 wasm demo, which runs the real backend. The frontend calls the real `/v1` API
 on every page.
 
-**Not real** (evidence in `DO_NEXT.md`; one-line register in `BUGS.md`):
+**Not real** (evidence in `DO_NEXT.md`; one-line register in `BUGS.md`). On
+`main` the provider lifecycle and solution packs are also still ledgers and
+`comms/` still has no sender; the branch fixes all three.
 
-- (Fixed on the branch: tenant-blind packs, providers, and comms folds; demo AI
-  recorded under a real vendor's name; the invented modeling cost; canned
-  Providers and Packs submissions; a conformance test that took the caller's
-  word; the missing source offer.)
-- Solution packs install nothing; the signature is any non-empty string.
-- Communication channels have no sender.
-- The provider lifecycle does not affect the connector it names.
-- Evidence-source boundaries are one unread field.
+- A case evidence link is not checked against the record it names.
 - Tenancy suspension, deletion, membership, and all quotas except the workspace
   count change nobody's access.
-- The provider conformance test is one fetch that passes on any valid JSON.
 - External model-artifact "verification" checks a signature against a key from
   the same request.
 
@@ -90,8 +89,10 @@ since contradicts those rounds.
   run `npm ci` in `web/` before any web gate.
 - `make cooldown` calls the GitHub API; anonymous use is limited to 60 calls an
   hour, so set `GITHUB_TOKEN` when running it repeatedly.
-- On `main` the scheduled `image-pins` workflow fails daily until this branch
-  merges (it bumps the six drifted pins).
+- CI pulls its images anonymously from ECR Public; a run occasionally fails at
+  "Initialize containers" with `toomanyrequests`. Re-run the job.
+- The `web` CI job has no generated demo assets (`web/static` is absent in a
+  fresh checkout): anything typed against them must be checked that way.
 - `GET /source` is the AGPL source offer; an operator running a modified build
   sets `INTRAKTIBLE_SOURCE_URL`.
 - Pre-commit hooks are not installed in this checkout: run the gates by hand.

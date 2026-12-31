@@ -77,25 +77,28 @@ func TestProviderConfigValidation(t *testing.T) {
 		wantOK bool
 	}{
 		{"plaid ok", func() error {
-			_, e := newPlaid(json.RawMessage(`{"env":"sandbox","client_id":"c","secret":"s","path":"/x"}`), egress)
+			_, e := newPlaid(json.RawMessage(`{"env":"sandbox","client_id":"c","secret":"s","path":"/x"}`), egress, fetchTimeout)
 			return e
 		}, true},
 		{"plaid bad env", func() error {
-			_, e := newPlaid(json.RawMessage(`{"env":"prod","client_id":"c","secret":"s","path":"/x"}`), egress)
+			_, e := newPlaid(json.RawMessage(`{"env":"prod","client_id":"c","secret":"s","path":"/x"}`), egress, fetchTimeout)
 			return e
 		}, false},
-		{"plaid no creds", func() error { _, e := newPlaid(json.RawMessage(`{"env":"sandbox","path":"/x"}`), egress); return e }, false},
+		{"plaid no creds", func() error {
+			_, e := newPlaid(json.RawMessage(`{"env":"sandbox","path":"/x"}`), egress, fetchTimeout)
+			return e
+		}, false},
 		{"plaid bad path", func() error {
-			_, e := newPlaid(json.RawMessage(`{"env":"sandbox","client_id":"c","secret":"s","path":"x"}`), egress)
+			_, e := newPlaid(json.RawMessage(`{"env":"sandbox","client_id":"c","secret":"s","path":"x"}`), egress, fetchTimeout)
 			return e
 		}, false},
 		{"stripe ok", func() error {
-			_, e := newStripe(json.RawMessage(`{"secret_key":"sk","path":"/v1/x"}`), egress)
+			_, e := newStripe(json.RawMessage(`{"secret_key":"sk","path":"/v1/x"}`), egress, fetchTimeout)
 			return e
 		}, true},
-		{"stripe no key", func() error { _, e := newStripe(json.RawMessage(`{"path":"/v1/x"}`), egress); return e }, false},
+		{"stripe no key", func() error { _, e := newStripe(json.RawMessage(`{"path":"/v1/x"}`), egress, fetchTimeout); return e }, false},
 		{"stripe bad path", func() error {
-			_, e := newStripe(json.RawMessage(`{"secret_key":"sk","path":"v1/x"}`), egress)
+			_, e := newStripe(json.RawMessage(`{"secret_key":"sk","path":"v1/x"}`), egress, fetchTimeout)
 			return e
 		}, false},
 	}

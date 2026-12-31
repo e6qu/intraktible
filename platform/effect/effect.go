@@ -55,3 +55,23 @@ func FromContext(ctx context.Context) (Request, bool) {
 	request, ok := ctx.Value(contextKey{}).(Request)
 	return request, ok
 }
+
+type environmentKey struct{}
+
+// WithEnvironment marks the calls made under ctx as belonging to a decision in
+// the named environment, so a connector reached indirectly (an agent's tool
+// call inside a decision) resolves the same environment binding the decision's
+// own Connect nodes do.
+func WithEnvironment(ctx context.Context, environment string) (context.Context, error) {
+	if environment == "" {
+		return nil, fmt.Errorf("effect: an environment is required")
+	}
+	return context.WithValue(ctx, environmentKey{}, environment), nil
+}
+
+// Environment returns the decision environment the call belongs to. A call made
+// outside a decision has none.
+func Environment(ctx context.Context) (string, bool) {
+	environment, ok := ctx.Value(environmentKey{}).(string)
+	return environment, ok
+}

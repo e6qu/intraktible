@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/e6qu/intraktible/decision-engine/notify"
 	"github.com/e6qu/intraktible/platform/eventlog"
 	"github.com/e6qu/intraktible/platform/identity"
 	"github.com/e6qu/intraktible/platform/store"
@@ -34,13 +35,20 @@ const ArtifactCollection = "fairlending_adverse_action_artifacts"
 // NoticeContentType is the media type of the immutable issuance artifact.
 const NoticeContentType = "text/markdown; charset=utf-8"
 
-// DeliveryMethod is how the notice was delivered to the applicant. It is a named
-// type so an unrecognized method is rejected at the boundary, not stored as free
-// text — the record must show how the notice reached the applicant (ECOA requires it
+// DeliveryMethod is how the notice reaches the applicant. It is a named type so
+// an unrecognized method is rejected at the boundary, not stored as free text —
+// the record must show how the notice reached the applicant (ECOA requires it
 // be sent, and the 30-day clock runs to delivery).
+//
+// DeliveryChannel is the one method the platform performs: the exact issued
+// bytes are sent to a named delivery channel, retried, and marked delivered
+// only by the provider's signed receipt. The other methods are the issuer's
+// statement of what they did outside the platform, which the platform records
+// and cannot check.
 type DeliveryMethod string
 
 const (
+	DeliveryChannel       DeliveryMethod = "channel"
 	DeliveryMail          DeliveryMethod = "mail"
 	DeliveryEmail         DeliveryMethod = "email"
 	DeliveryInApp         DeliveryMethod = "in_app"
@@ -50,12 +58,16 @@ const (
 // Valid reports whether m is a recognized delivery method.
 func (m DeliveryMethod) Valid() bool {
 	switch m {
-	case DeliveryMail, DeliveryEmail, DeliveryInApp, DeliveryHandDelivered:
+	case DeliveryChannel, DeliveryMail, DeliveryEmail, DeliveryInApp, DeliveryHandDelivered:
 		return true
 	default:
 		return false
 	}
 }
+
+// DeliveryKindNotice is the delivery kind of an issued adverse-action notice.
+// Its reference is the decision id.
+const DeliveryKindNotice = "adverse_action_notice"
 
 // Issued is the event recording an adverse-action notice issuance. It is the durable
 // proof ECOA/Reg B expects a creditor to keep: which decision, to which subject, on
@@ -66,6 +78,7 @@ type Issued struct {
 	DecisionID            string         `json:"decision_id"`
 	Subject               string         `json:"subject,omitempty"` // "type/id", the same subject key as consent/PII/erasure
 	Method                DeliveryMethod `json:"method"`
+	Channel               string         `json:"channel,omitempty"` // the delivery channel, for DeliveryChannel
 	BasedOnConsumerReport bool           `json:"based_on_consumer_report"`
 	PrincipalReasons      []string       `json:"principal_reasons"`
 	ContentHash           string         `json:"content_hash"`
@@ -89,35 +102,48 @@ type IssueCmd struct {
 	DecisionID            string
 	Subject               string
 	Method                DeliveryMethod
+	Channel               string
 	BasedOnConsumerReport bool
 	PrincipalReasons      []string
 	Artifact              string
 }
 
-// Issue records that an adverse-action notice was issued. It re-checks the essentials
-// (a known delivery method, at least one principal reason, and exact rendered
-// bytes) so a malformed issuance never reaches the log, derives the hash from those
-// bytes, then appends the event.
+// Validate checks the essentials of an issuance: a decision, a known delivery
+// method with a channel exactly when the method is a channel, at least one
+// principal reason, and the exact rendered bytes.
+func (cmd IssueCmd) Validate() error {
+	if strings.TrimSpace(cmd.DecisionID) == "" {
+		return fmt.Errorf("fairlending: decision_id is required")
+	}
+	if !cmd.Method.Valid() {
+		return fmt.Errorf("fairlending: unknown delivery method %q", cmd.Method)
+	}
+	if (cmd.Method == DeliveryChannel) != (cmd.Channel != "") {
+		return fmt.Errorf("fairlending: a channel is named exactly when the delivery method is %q", DeliveryChannel)
+	}
+	if len(cmd.PrincipalReasons) == 0 {
+		return fmt.Errorf("fairlending: an issuance must cite at least one principal reason")
+	}
+	if cmd.Artifact == "" {
+		return fmt.Errorf("fairlending: an issuance must carry the exact notice artifact")
+	}
+	return nil
+}
+
+// Issue records that an adverse-action notice was issued. It re-checks the
+// essentials so a malformed issuance never reaches the log, derives the hash
+// from the exact bytes, then appends the event.
 func (h *Handler) Issue(ctx context.Context, id identity.Identity, cmd IssueCmd) (eventlog.Envelope, error) {
 	if err := id.Valid(); err != nil {
 		return eventlog.Envelope{}, err
 	}
 	cmd.DecisionID = strings.TrimSpace(cmd.DecisionID)
-	if cmd.DecisionID == "" {
-		return eventlog.Envelope{}, fmt.Errorf("fairlending: decision_id is required")
-	}
-	if !cmd.Method.Valid() {
-		return eventlog.Envelope{}, fmt.Errorf("fairlending: unknown delivery method %q", cmd.Method)
-	}
-	if len(cmd.PrincipalReasons) == 0 {
-		return eventlog.Envelope{}, fmt.Errorf("fairlending: an issuance must cite at least one principal reason")
-	}
-	if cmd.Artifact == "" {
-		return eventlog.Envelope{}, fmt.Errorf("fairlending: an issuance must carry the exact notice artifact")
+	if err := cmd.Validate(); err != nil {
+		return eventlog.Envelope{}, err
 	}
 	hash, algo := HashNotice(cmd.Artifact)
 	b, err := json.Marshal(Issued{
-		DecisionID: cmd.DecisionID, Subject: cmd.Subject, Method: cmd.Method,
+		DecisionID: cmd.DecisionID, Subject: cmd.Subject, Method: cmd.Method, Channel: cmd.Channel,
 		BasedOnConsumerReport: cmd.BasedOnConsumerReport, PrincipalReasons: cmd.PrincipalReasons,
 		ContentHash: hash, HashAlgo: algo, ContentType: NoticeContentType, Artifact: cmd.Artifact,
 	})
@@ -139,6 +165,7 @@ type IssuanceView struct {
 	DecisionID            string         `json:"decision_id"`
 	Subject               string         `json:"subject,omitempty"`
 	Method                DeliveryMethod `json:"method"`
+	Channel               string         `json:"channel,omitempty"`
 	BasedOnConsumerReport bool           `json:"based_on_consumer_report"`
 	PrincipalReasons      []string       `json:"principal_reasons"`
 	ContentHash           string         `json:"content_hash"`
@@ -182,7 +209,7 @@ func (IssuanceProjector) Apply(ctx context.Context, e eventlog.Envelope, s store
 	}
 	v := IssuanceView{
 		Org: e.Org, Workspace: e.Workspace, DecisionID: p.DecisionID, Subject: p.Subject,
-		Method: p.Method, BasedOnConsumerReport: p.BasedOnConsumerReport, PrincipalReasons: p.PrincipalReasons,
+		Method: p.Method, Channel: p.Channel, BasedOnConsumerReport: p.BasedOnConsumerReport, PrincipalReasons: p.PrincipalReasons,
 		ContentHash: p.ContentHash, HashAlgo: p.HashAlgo, ContentType: p.ContentType,
 		IssuedAt: e.Time, IssuedBy: e.Actor,
 	}
@@ -209,6 +236,20 @@ func ReadIssuance(ctx context.Context, s store.Store, id identity.Identity, deci
 // ReadIssuedArtifact returns the exact retained notice for a decision.
 func ReadIssuedArtifact(ctx context.Context, s store.Store, id identity.Identity, decisionID string) (IssuedArtifactView, bool, error) {
 	return store.GetDoc[IssuedArtifactView](ctx, s, ArtifactCollection, store.Key(id.Org, id.Workspace, decisionID))
+}
+
+// NoticeSource is where the delivery subsystem reads an issued notice from:
+// the exact bytes retained at issuance, by decision id. A notice re-issued
+// since a delivery was opened no longer hashes to what that delivery carries,
+// and the delivery says so instead of sending the newer text.
+func NoticeSource(s store.Store) notify.ArtifactSource {
+	return func(ctx context.Context, id identity.Identity, decisionID string) (notify.Artifact, bool, error) {
+		artifact, found, err := ReadIssuedArtifact(ctx, s, id, decisionID)
+		if err != nil || !found {
+			return notify.Artifact{}, false, err
+		}
+		return notify.Artifact{ContentType: artifact.ContentType, Body: []byte(artifact.Artifact)}, true, nil
+	}
 }
 
 // ListIssuances returns the tenant's issuance records, most recently issued first.

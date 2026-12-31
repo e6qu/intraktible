@@ -13,8 +13,8 @@ level up (`../specs/`, `../docs/`) and is never mixed into this repository.
 **License: `AGPL-3.0-or-later`** ([`LICENSE`](LICENSE), policy in [`docs/LICENSING.md`](docs/LICENSING.md)).
 Every dependency must be AGPL-compatible; SSPL, BUSL/BSL, Elastic License, Commons Clause,
 GPL-2.0-_only_, and proprietary licenses are disallowed and fail CI. As a network service, AGPL §13
-applies: a hosted instance must offer its source to its users. The served application does not yet
-do so — only the public demo links the repository (tranche E9).
+applies: a hosted instance must offer its source to its users. `GET /source` and the footer of
+every page carry that offer; a modified build sets `INTRAKTIBLE_SOURCE_URL`.
 
 ---
 
@@ -407,13 +407,13 @@ document, UI label, or seeded record claims behaviour that does not exist.
 regenerated seed passes its labelling assertions in native and real-Wasm journeys; a reviewer
 reading only the docs cannot find a capability the code does not have.
 
-*Progress (PR #193, branch `e9-truth-and-isolation`, unmerged, 2026-12-30):* every item above is
-implemented. The cross-tenant suite (`platform/eventlog/tenant_isolation_test.go`) passes on the
-memory, file, SQLite, NATS, and Postgres logs. The regenerated seed passes its labelling assertion
-in the seeder, in `TestSeedAssetReplays`, and in the real-Wasm journeys (`web/e2e-demo`). Found
-and fixed along the way: the provider conformance endpoint accepted the caller's own result, and
-the CI Node.js release floated within a major version. The tranche is delivered when this branch
-merges with CI green; until then `main` still has every E9 defect.
+*Delivered 2026-12-30 (PR #193, `8ed0804`).* The cross-tenant suite
+(`platform/eventlog/tenant_isolation_test.go`) passes on the memory, file, SQLite, NATS, and
+Postgres logs, locally and in the `go` and `postgres` CI jobs. The regenerated seed passes its
+labelling assertion in the seeder, in `TestSeedAssetReplays`, and in the real-Wasm journeys
+(`web/e2e-demo`, the `demo` CI job). Found and fixed along the way: the provider conformance
+endpoint accepted the caller's own result, and the CI Node.js release floated within a major
+version.
 
 #### E10 — the ecosystem made real
 
@@ -466,6 +466,17 @@ visible in health; a failing endpoint increments the error count; a notice deliv
 worker crash and dead-letters after its retry bound; the reference pack installs into an empty
 workspace through changesets and its flow decides; a pack signed by an untrusted key is refused.
 
+*Exit evidence met on branch `e10-ecosystem-made-real` (2026-12-30; not yet merged).*
+`TestAProviderGovernsAProductionDecisionsConnectNode` (`cmd/intraktible/integration_test.go`):
+a paused provider fails the production Connect node and health counts the failure.
+`decision-engine/notify/delivery_test.go`: a delivery whose worker is lost is retried after its
+lease and dead-letters at the channel's attempt bound. `packs/command/command_test.go`:
+`TestTheReferencePackInstallsThroughChangesetsAndItsFlowDecides` and
+`TestAPackSignedByAnUntrustedKeyIsRefused`. Decided in the build: packs carry flows only and
+depend only on other packs (a provider version is a workspace-local counter, so a pack cannot pin
+one); the evidence-source field is removed, not enforced, because the case handler cannot derive
+provenance — which exposed that evidence links are unchecked (BUGS F-21, scheduled into E11).
+
 #### E11 — tenancy that governs access, and attestations with a trust anchor
 
 *Outcome:* the tenancy control plane is the authority for who can act where, and a "verified"
@@ -486,10 +497,14 @@ artifact is verified against something the caller does not control.
   operator-configured trusted publisher keys, and the stage transition to validated fetches the
   referenced bytes and checks the hash. Caller-supplied scanner results are stored and displayed
   as unverified attestations, and cannot alone satisfy a production gate.
+- **Case evidence names a real record.** Linking a decision, entity, agent run, connector, case,
+  or alert to a case resolves it in the caller's tenant first; a link to a record that does not
+  exist is refused, so a required evidence requirement cannot be satisfied by an invented id.
 
 *Exit evidence:* a suspended workspace's valid key receives a typed refusal on every route class
 and its queued work does not run; a revoked member's session and key stop working; a quota
-refusal is observable and replay-stable; an artifact signed by an unknown key is refused.
+refusal is observable and replay-stable; an artifact signed by an unknown key is refused; a case
+with required decision evidence cannot be closed on a link to a decision that does not exist.
 
 #### E12 — one of each
 
