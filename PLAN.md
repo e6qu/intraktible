@@ -590,7 +590,7 @@ How it is built, and what was decided in the build:
 model cannot be approved for production; one journey per persona reaches its work in at most two
 navigation steps.
 
-*Exit evidence met 2026-12-31 (PR #197).*
+*Delivered 2026-12-31 (PR #197, `6c40498`).*
 
 How it is built, and what was decided in the build:
 
@@ -621,6 +621,43 @@ How it is built, and what was decided in the build:
   `server/model_intake_test.go`, `decision-engine/deploy_test.go`,
   `decision-engine/legacy_e2e_test.go`, `server/modules_test.go`, `web/e2e/agent-node.spec.ts`,
   `web/e2e/navigation.spec.ts`.
+
+### 8b.9b Tranche E13 — credit modeling depth
+
+**Why this, and why now.** The corrective program is complete, and the three thinnest places a
+credit-risk team meets first are all in model building ([docs/GAPS.md](docs/GAPS.md), thin areas
+3, 6, and 7): training fits logistic regression only, although gradient-boosted trees are already
+served; a probability is never calibrated or expressed on a points scale; and input drift is a
+mean and variance shift rather than the population stability index the field reports. All three
+are pure, deterministic computation over data the platform already governs, so they need no new
+dependency. The owner left the choice of next work to the builder (2026-12-31).
+
+*Outcome:* a risk team can train a challenger tree model through the same governed job as the
+logistic champion, read a calibrated probability and a score in points from either, and see which
+input has drifted by the measure its validators ask for.
+
+- **Gradient-boosted training.** A second training runtime fits boosted regression trees on the
+  logistic loss: histogram splits over quantile bins, Newton leaf values, shrinkage, depth and
+  leaf-size limits, and early stopping on the validation partition. It is deterministic — no
+  sampling, ties broken by feature order — so the same snapshot and parameters give the same
+  artifact hash. The job, artifact, signature, lineage, evaluation, and approval path are the ones
+  the logistic runtime uses; the served spec is the existing `gbm` kind.
+- **Calibration and score scaling.** A model spec may carry a calibration (a fitted monotone map
+  from raw score to probability) and a scaling (base points, base odds, points to double the
+  odds). The training job fits the calibration on the validation partition when asked, and the
+  evaluation reports calibration error before and after. A prediction then carries the calibrated
+  probability and, where scaling is set, points. Both are part of the hashed, signed spec.
+- **Population stability for inputs.** The drift projection keeps a bounded, data-independent
+  sketch of each input's distribution, so capturing a baseline snapshots it and drift is the
+  population stability index over the baseline's deciles — for the whole history or a recent
+  window — beside the prediction index that already exists. The mean and standard deviation stay
+  as description, not as a second measure of drift.
+
+*Exit evidence:* a boosted model trained twice from one snapshot has one artifact hash and
+separates a non-linear dataset the logistic runtime cannot; a calibrated model's reliability error
+on held-out rows is lower than the uncalibrated one's, and doubling the odds moves its points by
+exactly the configured amount; an input whose live distribution shifts shows a population
+stability index above 0.25 while an unshifted one stays below 0.1.
 
 ### 8b.10 Parallel organisational release track
 

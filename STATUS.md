@@ -8,34 +8,21 @@ needs. History belongs in `WHAT_WE_DID.md`, plans in `PLAN.md`.
 
 ## Task
 
-**Correct what E7 and E8 overstated, then converge the duplicated concepts.**
+**Deepen model building for a credit-risk team (tranche E13, PLAN §8b.9b).**
 
-A code audit of `main` at `d558775` (2026-12-30) found that the E8 verticals
-(provider lifecycle, solution packs, communication channels, regulatory
-boundaries) and the E7 tenancy control plane record lifecycle events without the
-behaviour the events describe, and that the packs, providers, and comms command
-folds ignore the tenant. A product study then found several concepts modelled
-twice. The corrective program is four serialized tranches, E9–E12, specified in
-`PLAN.md` §8b.9a. The owner delegated the build-or-cut choices; they are
-recorded there as decided.
+The corrective program that preceded it (E9–E12, PLAN §8b.9a) is complete. A
+2026-12-30 audit had found surfaces that recorded lifecycle events without the
+behaviour, and concepts modelled twice; PRs #193, #194, #195, and #197
+(`6c40498`, 2026-12-31) made each real or removed it, and PR #196 (`918748c`)
+moved the web toolchain to oxlint and TypeScript 7.
 
-**State:** E9, E10, and E11 are delivered: PR #193 (`8ed0804`), PR #194
-(`b2aa8bf`), and PR #195 (squash-merged 2026-12-31 as `ae43669`). Providers
-govern connectors, packs install through governed authoring, one delivery
-subsystem sends, tenancy governs access and background work, quotas are
-metered, external model artifacts have a trust anchor, a case evidence link
-names a record that exists, and SCIM deprovisioning ends memberships.
+With no tranche scheduled after it, the owner left the choice of next work to
+the builder. E13 takes the three thin areas of model building: training
+gradient-boosted trees (they are already served), calibrating a probability
+and scaling it to points, and measuring input drift as a population stability
+index. No new dependency.
 
-PR #196 (squash-merged 2026-12-31 as `918748c`) moved the web lint from ESLint
-to oxlint and TypeScript to 7.1, and type-checks the browser tests.
-
-In flight is PR #197 from `e12-one-of-each` (rebased onto `918748c`): E12, the
-last corrective tranche. Its exit evidence is met: an AI node outside the
-sandbox runs a reviewed release, a model needs lineage to be approved, a
-deployment carries no challenger, what still runs on the retired paths is
-listed for its owner, the header is grouped by job, and the flow page and API
-client are split. **Next:** watch its CI; the owner merges. With it the
-corrective program (PLAN §8b.9a) is complete.
+**State:** branch `e13-credit-modeling-depth`, cut from `6c40498`. No PR yet.
 
 ## Standing rules (user-issued, non-negotiable)
 
@@ -75,8 +62,7 @@ crypto-shred erasure; the leader-elected scheduler; backup and restore; the
 wasm demo, which runs the real backend. The frontend calls the real `/v1` API
 on every page.
 
-**Not real.** Nothing known. Convergence (E12, `BUGS.md` F-14) is built in
-PR #197 and not yet on `main`.
+**Not real.** Nothing known.
 
 **Not re-audited on 2026-12-30:** the internals of the decision engine, Case
 Manager, and agent governance. Earlier rounds covered them and nothing read

@@ -43,7 +43,7 @@ tenant-stream indexes and paged history (phase 10); legal hold, retention,
 consent, GLBA opt-out, reconsideration, contest, and compliance registers
 (phase 11).
 
-Closed by E12 (PR #197): **F-14** (an AI node
+Closed by E12 (PR #197, `6c40498`): **F-14** (an AI node
 outside the sandbox is answered by a governed release deployed in the decision's environment, and
 a flow version goes live there only on such nodes; a model version without lineage cannot be
 approved; a deployment carries no challenger. What already ran on the retired paths keeps serving
