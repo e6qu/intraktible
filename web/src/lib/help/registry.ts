@@ -28,7 +28,7 @@ export const HELP = new Map<string, PageHelp>([
         'Define immutable source schemas and route them through independent approval.',
         'Resolve record-quality and source-freshness incidents from one queue.',
         'Create bitemporal dataset snapshots and durable feature backfills.',
-        'Run deterministic training and verify content-addressed artifact signatures.',
+        'Run deterministic training, or define a model from a signed spec artifact, and verify artifact signatures.',
         'Execute independent evaluations and compare champion/challenger evidence.',
         'Trace a production model back through artifact, snapshot, dataset, feature, and schema versions.'
       ],
@@ -908,7 +908,8 @@ export const HELP = new Map<string, PageHelp>([
       summary:
         'Predictive models hosted as data (logistic, GBM, expression, or an external endpoint), referenced from a flow’s Predict node.',
       capabilities: [
-        'Define a model from a spec.',
+        'Define a model from a spec to try it in the sandbox.',
+        'Validate and approve a model that has lineage; one written by hand serves the sandbox only.',
         'See each model’s owner and drift status at a glance.',
         'Capture a baseline and set a drift (PSI) monitor per model.',
         'Reconcile realized outcomes to immutable decision predictions.',
@@ -920,7 +921,17 @@ export const HELP = new Map<string, PageHelp>([
           steps: [
             'Enter a Name and click a starter (logistic, gbm, expression, external) to load a spec.',
             'Edit the Spec (JSON) — the kind and its parameters live in the spec.',
-            'Click Define model — a flow’s Predict node can reference it by name.'
+            'Click Define model — a flow’s Predict node can reference it by name, in the sandbox.',
+            'The model shows as sandbox only: nothing records where it came from, so it cannot be approved.'
+          ]
+        },
+        {
+          name: 'Take a model beyond the sandbox',
+          steps: [
+            'Give it lineage on Modeling: train it with a governed training job, or register its spec as a signed artifact and click Define model from spec.',
+            'On Models, click Governance on its row; the panel names the job or artifact the version came from.',
+            'An approver other than the author records independent validation, citing the artifact shown.',
+            'The author clicks Request approval; the approver approves with a reason once the artifact is at the production stage.'
           ]
         },
         {

@@ -350,33 +350,44 @@ Spans: **Models** (`/models`), referenced from a flow's **predict** node.
 
 1. Define a model from a spec—or train a logistic model from a labelled dataset.
    Supported kinds: **logistic**, **GBM**, **expression**, or an **external**
-   endpoint. Outcome: a versioned model hosted as data.
-2. Request approval. A different actor with the **approver** role follows the shared
+   endpoint. Outcome: a versioned model hosted as data that serves the **sandbox
+   only**. Nothing records where such a model came from, so the Models page shows it
+   as *sandbox only* and offers no approval.
+2. Give the model lineage. Either train it with a governed training job on
+   **Modeling**, or have the build pipeline publish its spec as a signed artifact in
+   the `intraktible-model-spec` format: register the artifact, then choose **Define
+   model from spec** on its card. The platform fetches the bytes, checks them against
+   the registered hash, and reads the spec from them; the artifact becomes the
+   version's recorded source.
+3. Request approval. A different actor with the **approver** role follows the shared
    notification to the exact Governance panel and records independent validation for
    the current version: the holdout dataset, named metrics, pass/fail, and substantive
    notes. Authentication supplies the validator identity; the model owner cannot
    validate their own work. Approval is disabled and the backend refuses it until the
    latest independent record passes, then the checker records an approve/reject
-   reason. A changed definition needs fresh validation and approval; unapproved models
-   are refused outside sandbox.
-3. Expand the model's **Drift** readout on the Models page and **capture a baseline**.
+   reason. For a model with lineage the validation names its artifact, which must be
+   at the validated stage first and at the production stage before the approval. A
+   changed definition needs fresh validation and approval; unapproved models are
+   refused outside sandbox. A version approved before lineage was required keeps
+   serving until it is redefined.
+4. Expand the model's **Drift** readout on the Models page and **capture a baseline**.
    Outcome: the current score distribution is recorded as the reference for drift.
-4. Set a drift monitor: alert when **PSI** (Population Stability Index) exceeds a
+5. Set a drift monitor: alert when **PSI** (Population Stability Index) exceeds a
    threshold. Outcome: the model's drift status shows the current PSI versus the
    baseline and whether the monitor is firing; the drift state surfaces on the model
    list and in the model-risk inventory.
-5. Record the realized business fact on the completed decision or its experiment:
+6. Record the realized business fact on the completed decision or its experiment:
    choose an outcome key, binary or continuous value, event time, source-system
    record, and label version. A later correction supersedes the prior value without
    erasing its history. The backend derives the flow/version/environment, experiment
    arm, and Predict-node/model lineage from immutable execution evidence; callers do
    not author those facts.
-6. On Models, select that outcome key as **Performance evidence** (and the Predict node
+7. On Models, select that outcome key as **Performance evidence** (and the Predict node
    only when the flow invokes the same model more than once). Outcome: current,
    corrected binary outcomes produce calibration, accuracy, Brier score, and realized
    AUC for the exact model-version and experiment cohort. The model-specific actuals
    endpoint remains compatibility-only.
-7. When model logic is redefined, recapture its drift baseline and collect new
+8. When model logic is redefined, recapture its drift baseline and collect new
    current-version outcomes. Outcome: prediction, baseline, and performance evidence
    restart as one homogeneous version cohort instead of blending unlike models.
 

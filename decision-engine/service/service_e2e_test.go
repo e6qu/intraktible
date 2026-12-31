@@ -3626,6 +3626,16 @@ func TestDecisionsVariantFilterSeparatesArms(t *testing.T) {
 	api.Request(t, http.MethodPost, "/v1/flows/"+created.FlowID+"/deployments",
 		map[string]any{"environment": "staging", "version": 1, "challenger_version": 2, "challenger_pct": 50},
 		http.StatusBadRequest, nil)
+	// Nor a time: a direct deployment is immediate, and one that names a time is
+	// refused rather than applied now. Timed deployments are scheduled or requested.
+	api.Request(t, http.MethodPost, "/v1/flows/"+created.FlowID+"/deployments",
+		map[string]any{"environment": "staging", "version": 1, "at": "2999-01-01T00:00:00Z"},
+		http.StatusBadRequest, nil)
+	var undeployed flows.FlowView
+	api.Request(t, http.MethodGet, "/v1/flows/"+created.FlowID, nil, http.StatusOK, &undeployed)
+	if _, live := undeployed.Deployments["staging"]; live {
+		t.Fatal("a refused deployment went live")
+	}
 	// v1 champion, v2 challenger at 50%, deployed before that.
 	api.Append(t, flowtest.LegacySplit(api.Identity, created.FlowID, "staging", 1, 2, 50))
 

@@ -3512,6 +3512,18 @@ export interface Model {
     parameters_hash: string;
     seed: number;
   };
+  /**
+   * Set when the version's spec was read from a registered external artifact. A
+   * version with neither lineage nor source was defined by hand and serves the
+   * sandbox only.
+   */
+  source?: {
+    artifact_id: string;
+    artifact_hash: string;
+    publisher: string;
+    storage_ref: string;
+    checked_at: string;
+  };
   retired_version?: number;
   retired_by?: string;
   retired_at?: string;
@@ -7744,6 +7756,8 @@ export interface ModelArtifact {
   };
   registered_by: string;
   registered_at: string;
+  /** Set once the platform has read a model's spec out of this artifact's bytes. */
+  defined_model?: { name: string; defined_by: string; defined_at: string };
 }
 
 export interface ArtifactDependency {
@@ -8255,6 +8269,22 @@ export function changeModelArtifactStage(
     `/v1/modeling/artifacts/${encodeURIComponent(artifactId)}/stage`,
     'POST',
     { stage, reason },
+    fetcher
+  );
+}
+
+// defineModelFromArtifact has the platform read a model's spec out of a registered
+// model-spec artifact and define the model from it. Nothing about the model is sent.
+export function defineModelFromArtifact(
+  key: string,
+  artifactId: string,
+  fetcher: typeof fetch = recordingFetch
+): Promise<EventAck> {
+  return modelingJSON(
+    key,
+    `/v1/modeling/artifacts/${encodeURIComponent(artifactId)}/model`,
+    'POST',
+    undefined,
     fetcher
   );
 }

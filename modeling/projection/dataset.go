@@ -133,6 +133,16 @@ type ArtifactView struct {
 	Publication  decisionevents.TrainingPublication `json:"publication"`
 	RegisteredBy string                             `json:"registered_by"`
 	RegisteredAt time.Time                          `json:"registered_at"`
+	// DefinedModel is set once the platform has read a model's spec out of this
+	// external artifact's bytes. An artifact defines one model version.
+	DefinedModel *ArtifactModelDefinition `json:"defined_model,omitempty"`
+}
+
+// ArtifactModelDefinition records the model version an artifact's bytes defined.
+type ArtifactModelDefinition struct {
+	Name      string    `json:"name"`
+	DefinedBy string    `json:"defined_by"`
+	DefinedAt time.Time `json:"defined_at"`
 }
 
 // registeredReason says what a registration's signature was checked against.
@@ -420,6 +430,23 @@ func applyDatasetEvent(ctx context.Context, envelope eventlog.Envelope, st store
 		var payload decisionevents.ModelDefined
 		if err := decode(envelope, &payload); err != nil {
 			return err
+		}
+		if payload.Source != nil {
+			key := store.Key(envelope.Org, envelope.Workspace, payload.Source.ArtifactID)
+			view, found, err := store.GetDoc[ArtifactView](ctx, st, CollectionArtifacts, key)
+			if err != nil {
+				return err
+			}
+			if !found {
+				return fmt.Errorf(
+					"modeling projection: model %q names artifact %q, which is not registered",
+					payload.Name, payload.Source.ArtifactID,
+				)
+			}
+			view.DefinedModel = &ArtifactModelDefinition{
+				Name: payload.Name, DefinedBy: envelope.Actor, DefinedAt: envelope.Time,
+			}
+			return store.PutDoc(ctx, st, CollectionArtifacts, key, view)
 		}
 		if payload.Lineage == nil || payload.Training == nil {
 			return nil

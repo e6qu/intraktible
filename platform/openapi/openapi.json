@@ -1562,7 +1562,7 @@
           "deployments"
         ],
         "summary": "Deploy a version to an environment",
-        "description": "Makes a published version live in an environment (a direct deploy). Requires the approver role.",
+        "description": "Makes a published version live in an environment now (a direct deploy). The body is the environment and the version only: a second version or a percentage is refused, as is a time. Requires the approver role.",
         "parameters": [
           {
             "$ref": "#/components/parameters/FlowID"
@@ -2195,7 +2195,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DeployRequest"
+                "$ref": "#/components/schemas/DeploymentProposal"
               }
             }
           }
@@ -16956,6 +16956,27 @@
           "registered_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "defined_model": {
+            "type": "object",
+            "description": "Set once the platform has read a model's spec out of this external artifact's bytes (POST /v1/modeling/artifacts/{artifact_id}/model). An artifact defines one model version.",
+            "required": [
+              "name",
+              "defined_by",
+              "defined_at"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "defined_by": {
+                "type": "string"
+              },
+              "defined_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
           }
         }
       },
@@ -19014,10 +19035,34 @@
       },
       "DeployRequest": {
         "type": "object",
+        "description": "One version of a flow, live in an environment now. It carries no second version and no time: versions are compared in a governed experiment (/v1/experiments), and a timed deployment is scheduled or requested for review. A body with any other field is refused.",
         "required": [
           "environment",
           "version"
         ],
+        "additionalProperties": false,
+        "properties": {
+          "environment": {
+            "type": "string",
+            "enum": [
+              "sandbox",
+              "staging",
+              "production"
+            ]
+          },
+          "version": {
+            "type": "integer"
+          }
+        }
+      },
+      "DeploymentProposal": {
+        "type": "object",
+        "description": "A deployment proposed for review. With at it is a request to deploy at that time, optionally reverting at until.",
+        "required": [
+          "environment",
+          "version"
+        ],
+        "additionalProperties": false,
         "properties": {
           "environment": {
             "type": "string",
@@ -19030,15 +19075,15 @@
           "version": {
             "type": "integer"
           },
-          "challenger_version": {
-            "type": "integer",
-            "deprecated": true,
-            "description": "Legacy request-time challenger version. Use the first-class /v1/experiments resource for new controlled tests."
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the approved deployment takes effect."
           },
-          "challenger_pct": {
-            "type": "integer",
-            "deprecated": true,
-            "description": "Legacy request-time challenger percentage. Use stable subject allocations on /v1/experiments."
+          "until": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it reverts. Requires at."
           }
         }
       },

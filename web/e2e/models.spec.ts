@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { test, expect } from '@playwright/test';
-import { actorKey } from './actor';
+import { secondActor, trainGovernedModel } from './governed-model';
 
 const KEY = 'dev-sandbox-key';
 
@@ -73,13 +73,34 @@ test('defines a predictive model and reconciles decision-linked ground truth', a
   await expect(page.getByTestId('model-performance')).toContainText('model v1');
   await expect(page.getByTestId('model-performance')).toContainText('from 1 recorded actual');
 
-  // The author can request review but cannot approve their own model.
+  // A model defined by hand has no lineage. The page says so where it is defined,
+  // shows it as sandbox-only, and offers no approval; the API refuses one too.
+  await expect(page.getByTestId('define-sandbox-note')).toContainText('serves the sandbox only');
+  await expect(row.getByText('sandbox only')).toBeVisible();
   await row.getByRole('button', { name: 'Governance' }).click();
   const governance = page.getByTestId('model-governance');
-  await governance.getByRole('button', { name: 'Request approval' }).click();
-  const selfApprove = governance.getByRole('button', { name: 'Approve' });
-  await expect(selfApprove).toBeDisabled();
-  await expect(selfApprove).toHaveAttribute('title', /four-eyes/i);
+  const origin = governance.getByTestId('model-origin');
+  await expect(origin).toHaveAttribute('data-origin', 'authored');
+  await expect(origin).toContainText('cannot be approved');
+  await expect(governance.getByRole('button', { name: 'Request approval' })).toHaveCount(0);
+  const refused = await request.post(`/v1/models/${name}/approval-request`, {
+    headers: { 'X-Api-Key': KEY }
+  });
+  expect(refused.status()).toBe(400);
+  expect(((await refused.json()) as { error: string }).error).toContain('defined by hand');
+  // Outside the sandbox the flow that uses it does not serve.
+  const deployed = await request.post(`/v1/flows/${flow_id}/deployments`, {
+    headers: { 'X-Api-Key': KEY },
+    data: { environment: 'staging', version: 1 }
+  });
+  expect(deployed.ok(), await deployed.text()).toBeTruthy();
+  const staged = await request.post(`/v1/flows/actual-${suffix}/staging/decide`, {
+    headers: { 'X-Api-Key': KEY },
+    data: { data: { fico: 780 } }
+  });
+  expect(staged.ok() && ((await staged.json()) as { status: string }).status === 'completed').toBe(
+    false
+  );
 });
 
 test('a failed model drift summary is visibly unavailable', async ({ page, request }) => {
@@ -107,23 +128,31 @@ test('a failed model drift summary is visibly unavailable', async ({ page, reque
   await expect(unavailable).toHaveAttribute('title', 'drift projection offline');
 });
 
-test('a different actor approves a model with recorded reasoning', async ({ page, request }) => {
+test('a different actor approves a governed model with recorded reasoning', async ({
+  page,
+  request
+}) => {
+  test.setTimeout(120_000);
   const suffix = Math.random().toString(36).slice(2, 8);
-  const secret = await actorKey(request, `maker-${suffix}`, 'editor', `model-maker-${suffix}`);
-  const makerHeaders = { 'X-Api-Key': secret };
-  const name = `approved-${suffix}`;
-  const defined = await request.post('/v1/models', {
-    headers: makerHeaders,
-    data: {
-      name,
-      spec: { kind: 'logistic', intercept: -3, coefficients: { fico: 0.005 } }
-    }
-  });
-  expect(defined.ok()).toBeTruthy();
+  const maker = await secondActor(request, 'editor', suffix);
+  const steward = await secondActor(request, 'approver', suffix);
+  // Trained by a governed job, so it has the lineage an approval needs.
+  const governed = await trainGovernedModel(request, suffix, maker, steward);
+  const name = governed.modelName;
+  // The signed-in checker clears the artifact gates; the model's maker asks for review.
+  const devHeaders = { 'X-Api-Key': KEY };
+  const stage = async (to: 'validated' | 'production') => {
+    const res = await request.post(`/v1/modeling/artifacts/${governed.artifactId}/stage`, {
+      headers: devHeaders,
+      data: { stage: to, reason: `Independent ${to} gate passed.` }
+    });
+    expect(res.ok(), await res.text()).toBeTruthy();
+  };
+  await stage('validated');
   const requested = await request.post(`/v1/models/${name}/approval-request`, {
-    headers: makerHeaders
+    headers: maker.headers
   });
-  expect(requested.ok()).toBeTruthy();
+  expect(requested.ok(), await requested.text()).toBeTruthy();
 
   // The manager cockpit includes model (not only flow) approvals and exposes both
   // governance surfaces in its navigation.
@@ -154,27 +183,60 @@ test('a different actor approves a model with recorded reasoning', async ({ page
   );
   const governance = page.getByTestId('model-governance');
   await expect(governance).toBeVisible();
+  await expect(governance.getByTestId('model-origin')).toHaveAttribute('data-origin', 'trained');
+  await expect(governance.getByTestId('model-origin')).toContainText(governed.artifactId);
   const approve = governance.getByRole('button', { name: 'Approve' });
   await expect(approve).toBeDisabled();
   await expect(approve).toHaveAttribute('title', /independent validation/i);
-  await governance.getByPlaceholder('dataset (e.g. backtest_Q1)').fill('holdout_2026Q2');
+
+  // The validation cites the exact artifact and snapshot, which the panel has
+  // already filled in from the model's lineage.
+  await expect(governance.getByPlaceholder(/^artifact id/)).toHaveValue(governed.artifactId);
+  await expect(governance.getByPlaceholder(/^snapshot id/)).toHaveValue(governed.snapshotId);
+  await governance.getByPlaceholder('dataset (e.g. backtest_Q1)').fill(governed.datasetName);
   await governance.getByPlaceholder('metrics (auc=0.81, ks=0.42)').fill('auc=0.84, ks=0.45');
   await governance
     .getByPlaceholder('independent review notes')
     .fill('Independent holdout review met the documented acceptance thresholds.');
+  await governance
+    .getByPlaceholder('signed evaluation hash (64 hex characters)')
+    .fill(governed.evaluation.report_hash);
+  for (const attestation of [
+    'leakage checks passed',
+    'calibration reviewed',
+    'fairness reviewed',
+    'threshold reviewed'
+  ]) {
+    await governance.getByLabel(attestation).check();
+  }
   const validationRequest = page.waitForRequest(
     (req) => req.url().endsWith(`/v1/models/${name}/validation`) && req.method() === 'POST'
   );
   await governance.getByRole('button', { name: 'Record validation' }).click();
   expect((await validationRequest).postDataJSON()).toEqual({
-    dataset: 'holdout_2026Q2',
+    dataset: governed.datasetName,
     metrics: { auc: 0.84, ks: 0.45 },
     notes: 'Independent holdout review met the documented acceptance thresholds.',
-    passed: true
+    passed: true,
+    artifact_id: governed.artifactId,
+    snapshot_id: governed.snapshotId,
+    evaluation_hash: governed.evaluation.report_hash,
+    leakage_passed: true,
+    calibration_reviewed: true,
+    fairness_reviewed: true,
+    threshold_reviewed: true
   });
   await expect(governance.getByText('Current independent validation:')).toBeVisible();
   await expect(approve).toBeEnabled();
+
+  // A passing validation is still not an approval while the artifact is short of
+  // production: the platform refuses, and says which gate is open.
   await approve.click();
+  await page.getByLabel('model decision reason').fill('Independent validation passed.');
+  await governance.getByRole('button', { name: 'Confirm approval' }).click();
+  await expect(page.getByText(/must be production/)).toBeVisible();
+  await stage('production');
+
   await page.getByLabel('model decision reason').fill('Independent validation passed.');
   const approvalRequest = page.waitForRequest(
     (req) => req.url().endsWith(`/v1/models/${name}/approve`) && req.method() === 'POST'

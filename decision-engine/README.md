@@ -65,7 +65,12 @@ Flow model and versioning:
     `expression` score, or an `external` BYO model served over an egress-guarded HTTP endpoint).
     `POST /v1/models/train` **fits** a logistic model from a labelled dataset (deterministic gradient
     descent + k-fold cross-validation + feature importance) and defines it — a servable model from data,
-    not hand-authored coefficients. A
+    not hand-authored coefficients. Both doors produce a model with **no lineage**: it serves the
+    sandbox only, and requesting or granting its approval is refused. A model reaches other
+    environments from a governed training job (`POST /v1/modeling/training-jobs`) or from a signed
+    artifact in the `intraktible-model-spec` format, whose bytes the platform fetches, checks against
+    the registered hash, and reads the spec from (`POST /v1/modeling/artifacts/{artifact_id}/model`).
+    A version approved before this rule keeps serving until it is redefined. A
     **Predict** node references one by name; when graph traversal reaches it, the
     interpreter yields the exact current record to the shell, which evaluates
     (or, for `external`, calls) it and records the result before resuming under

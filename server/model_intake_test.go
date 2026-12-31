@@ -160,6 +160,10 @@ func TestOnlyAModelWithLineageServesOutsideTheSandbox(t *testing.T) {
 	if model["version"] != 2.0 || source["artifact_id"] != "risk-2" || source["publisher"] != "model-ci" {
 		t.Fatalf("the model does not name its source artifact: %v", model)
 	}
+	registered := d.want(modeler, http.MethodGet, "/v1/modeling/artifacts/risk-2", nil, http.StatusOK)
+	if defined, _ := registered["defined_model"].(map[string]any); defined["name"] != "risk" || defined["defined_by"] != "mona" {
+		t.Fatalf("the artifact does not say which model it defined: %v", registered["defined_model"])
+	}
 	// One artifact is one version of the model.
 	d.want(modeler, http.MethodPost, "/v1/modeling/artifacts/risk-2/model", nil, http.StatusBadRequest)
 	if completed, prob := score("sandbox"); !completed || prob <= 0.8 {

@@ -45,25 +45,24 @@ evidence: PLAN §8b.9a E12. Parts, in order:
    `TestALegacySplitServesUntilTheNextDeploymentAndIsNeverApprovedAgain`
    (`decision-engine/deploy_test.go`), `TestDecisionsVariantFilterSeparatesArms`. Tests plant
    pre-change history with `flowtest.LegacySplit` and `testutil.API.Append`.
-2. **[F-14] Model intake — designed, not built.** Today `POST /v1/models` and
-   `POST /v1/models/train` define a model with no lineage and it can still be approved for
-   production (`decision-engine/command/command.go` `decideModelApproval` checks the artifact
-   stage only `if g.trained`). An external artifact (`modeling/command/artifact.go`) never becomes
-   a servable model at all. Seven of the seed's eight models are hand-authored GBM, expression,
-   and logistic specs (`cmd/intraktible-seed/context.go` `modelSpecs`), so "train it" cannot be the
-   only lineage path. **Chosen design:** a third artifact origin, `authored`, beside
-   `platform_trained` and `external` (`modeling/domain/registry.go`). Registering a sandbox model
-   for governance stores its spec as artifact content, the platform computes the hash and signs it
-   with the artifact key (as the training worker does), and the model is redefined with lineage
-   naming that artifact. Validation then needs the artifact `validated` and approval needs it
-   `production`, through the existing `requireTrainedArtifactStage`. `RequestModelApproval` and
-   `decideModelApproval` refuse a version with no lineage. A model approved before the change
-   keeps serving; the rule bites at its next definition. An `external`-kind model (an HTTP
-   endpoint) may also name a registered external artifact; the platform cannot check that the
-   endpoint serves those bytes, so the UI must call that binding declared.
-   Knock-on work: the seed's `modelActions` (`context.go:604`) must register each model before
-   validation; the lineage view (`modeling/service/lineage.go` `readModelLineage`) must render an
-   authored artifact, which has no snapshot, dataset, or job.
+2. **Model intake — done on the branch.** `RequestModelApproval` and `decideModelApproval`
+   (`decision-engine/command/command.go`) refuse a version with no lineage
+   (`command.ErrModelWithoutLineage`): one posted to `POST /v1/models` or fitted by
+   `POST /v1/models/train` serves the sandbox only. Lineage is a governed training job or a
+   registered artifact: `POST /v1/modeling/artifacts/{artifact_id}/model`
+   (`modeling/service/artifact_content.go` `DefineModelFromArtifact`) fetches an
+   `intraktible-model-spec` artifact's bytes, checks them against the registered hash, and defines
+   the model with the artifact as its `source`; the artifact's stage then gates validation and
+   approval. A version approved earlier keeps serving until redefined; a request left pending is
+   refused and can be rejected. The seed publishes its seven hand-written models through a
+   scripted build pipeline (`cmd/intraktible-seed/artifacts.go`, `server.Config.ArtifactFetcher`).
+   Evidence: `TestOnlyAModelWithLineageServesOutsideTheSandbox` (`server/model_intake_test.go`),
+   `TestAHandAuthoredModelServesTheSandboxOnly`,
+   `TestAModelApprovedBeforeLineageWasRequiredServesUntilItIsRedefined`
+   (`decision-engine/command/model_governance_test.go`), `web/e2e/models.spec.ts`,
+   `web/e2e-demo/modeling.spec.ts`. Not covered in a browser against the native backend:
+   defining a model from an artifact needs a trusted publisher and a reachable https host, which
+   that harness has not got; the wasm demo covers the result and the Go test covers the path.
 3. **[F-14] Agents — not started.** Flow AI nodes resolve the original registry by pinned
    version (`decision-engine/domain/nodeconfig.go:86`); outside sandbox they must resolve a
    governed release through its environment deployment (`agent-manager/governance`), and the two

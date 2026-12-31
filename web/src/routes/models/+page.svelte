@@ -32,6 +32,8 @@
     type TrainReport,
     type TrainRow
   } from '#lib/api';
+  import { modelOrigin, sandboxOnly, validationArtifact } from '#lib/model-intake';
+  import { appHref } from '#lib/paths';
   import { roleAtLeast } from '#lib/roles';
   import { user } from '#lib/session';
   import Badge from '#lib/Badge.svelte';
@@ -100,8 +102,14 @@
     govOpen = govOpen === name ? '' : name;
     govDecision = null;
     govReason = '';
+    prefillValidation(name);
+  }
+
+  // prefillValidation names the artifact and snapshot a validation of the model's
+  // current version must cite, so the validator confirms them rather than retyping.
+  function prefillValidation(name: string) {
     const model = models.find((item) => item.name === name);
-    valArtifact = model?.lineage?.artifact_id ?? '';
+    valArtifact = model ? validationArtifact(model) : '';
     valSnapshot = model?.lineage?.snapshot_id ?? '';
   }
 
@@ -110,6 +118,7 @@
     if (m.retired_version === m.version) return { tone: 'neutral', label: 'retired' };
     if (modelApproved(m)) return { tone: 'ok', label: 'approved' };
     if (m.pending) return { tone: 'warn', label: 'pending review' };
+    if (sandboxOnly(m)) return { tone: 'neutral', label: 'sandbox only' };
     return { tone: 'danger', label: 'not approved' };
   }
 
@@ -197,6 +206,9 @@
       if (!Object.keys(metrics).length) throw new Error('At least one named metric is required.');
       if (!valNotes.trim()) throw new Error('Validation notes are required.');
       const model = models.find((item) => item.name === name);
+      if (model?.source && !valArtifact.trim()) {
+        throw new Error('A model read from an artifact requires that artifact id.');
+      }
       if (model?.lineage) {
         if (!valArtifact.trim() || !valSnapshot.trim() || valEvaluationHash.trim().length !== 64) {
           throw new Error(
@@ -224,13 +236,16 @@
               fairness_reviewed: valFairness,
               threshold_reviewed: valThreshold
             }
-          : {})
+          : model?.source
+            ? { artifact_id: valArtifact.trim() }
+            : {})
       });
       toast.success('Validation evidence recorded.');
-      valDataset = valMetrics = valNotes = valArtifact = valSnapshot = valEvaluationHash = '';
+      valDataset = valMetrics = valNotes = valEvaluationHash = '';
       valPassed = true;
       valLeakage = valCalibration = valFairness = valThreshold = false;
       await refreshModels();
+      prefillValidation(name);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
@@ -476,6 +491,7 @@
       }
       if (requestedGovernance) {
         govOpen = requestedGovernance;
+        prefillValidation(requestedGovernance);
       } else if (requestedDiscussion) {
         discussOpen = requestedDiscussion;
       }
@@ -581,6 +597,11 @@
         {busy ? 'Saving…' : 'Define model'}
       </button>
     </div>
+    <p class="muted" data-testid="define-sandbox-note">
+      A model defined here serves the sandbox only: nothing records where it came from, so it cannot
+      be approved. A model reaches other environments from a governed training job or a signed
+      artifact, both on <a href={appHref('/modeling')}>Modeling</a>.
+    </p>
     <label class="field">
       Spec (JSON)
       <textarea bind:value={spec} aria-label="model spec" rows="9" spellcheck="false"></textarea>
@@ -591,8 +612,9 @@
     <summary>Train a logistic model from a dataset</summary>
     <p class="muted">
       Fit a logistic-regression model from labelled examples instead of hand-authoring coefficients.
-      The fit is deterministic and cross-validated; the result is an ordinary model a Predict node
-      serves.
+      The fit is deterministic and cross-validated; the result is a model a Predict node serves in
+      the sandbox. The dataset is not kept, so the model has no lineage and cannot be approved; a
+      governed training job on Modeling produces one that can.
     </p>
     <form
       class="define"
@@ -731,6 +753,8 @@
                       {:else if m.pending}
                         <Badge tone="warn">pending review</Badge>
                         <span class="muted">requested by {m.pending.requested_by}</span>
+                      {:else if sandboxOnly(m)}
+                        <Badge tone="neutral">sandbox only</Badge>
                       {:else}
                         <Badge tone="danger">not approved</Badge>
                         <span class="muted">unapproved models are refused outside the sandbox</span>
@@ -775,8 +799,30 @@
                       {/if}
                     </div>
 
+                    <p class="origin" data-testid="model-origin" data-origin={modelOrigin(m)}>
+                      {#if m.lineage}
+                        Trained by governed job <code>{m.lineage.training_job_id}</code> on
+                        {m.lineage.dataset_name} v{m.lineage.dataset_version}; artifact
+                        <code>{m.lineage.artifact_id}</code>.
+                      {:else if m.source}
+                        Read from artifact <code>{m.source.artifact_id}</code>, signed by trusted
+                        publisher {m.source.publisher}; bytes fetched and hash checked
+                        <RelativeTime value={m.source.checked_at} />.
+                      {:else if modelApproved(m)}
+                        This version was defined by hand and approved before lineage was required.
+                        It keeps serving. The next version needs lineage to be approved: train it
+                        with a governed job, or register its spec as a signed artifact on
+                        <a href={appHref('/modeling')}>Modeling</a>.
+                      {:else}
+                        This version was defined by hand, so nothing records where it came from. It
+                        serves the sandbox only and cannot be approved. To take it further, train it
+                        with a governed job or register its spec as a signed artifact on
+                        <a href={appHref('/modeling')}>Modeling</a>.
+                      {/if}
+                    </p>
+
                     <div class="gov-actions">
-                      {#if !m.pending && !modelApproved(m) && roleAtLeast($user?.role, 'editor')}
+                      {#if !m.pending && !modelApproved(m) && !sandboxOnly(m) && roleAtLeast($user?.role, 'editor')}
                         <button
                           class="btn"
                           disabled={govBusy}
@@ -816,17 +862,19 @@
                           <button
                             class="btn primary"
                             disabled={govBusy ||
+                              sandboxOnly(m) ||
                               m.owner === $user?.actor ||
                               m.pending.requested_by === $user?.actor ||
                               !latestIndependentValidation(m)?.passed}
-                            title={m.owner === $user?.actor ||
-                            m.pending.requested_by === $user?.actor
-                              ? 'Four-eyes: you authored or requested this — a different approver must approve'
-                              : !latestIndependentValidation(m)
-                                ? 'Record independent validation for this version before approval'
-                                : !latestIndependentValidation(m)?.passed
-                                  ? 'The latest independent validation failed'
-                                  : undefined}
+                            title={sandboxOnly(m)
+                              ? 'This version has no lineage, so the request can only be rejected'
+                              : m.owner === $user?.actor || m.pending.requested_by === $user?.actor
+                                ? 'Four-eyes: you authored or requested this — a different approver must approve'
+                                : !latestIndependentValidation(m)
+                                  ? 'Record independent validation for this version before approval'
+                                  : !latestIndependentValidation(m)?.passed
+                                    ? 'The latest independent validation failed'
+                                    : undefined}
                             onclick={() => startGovDecision(m.name, true)}
                           >
                             Approve
@@ -898,6 +946,13 @@
                             placeholder="metrics (auc=0.81, ks=0.42)"
                           />
                           <input bind:value={valNotes} placeholder="independent review notes" />
+                          {#if m.source}
+                            <input
+                              bind:value={valArtifact}
+                              aria-label="validated artifact id"
+                              placeholder={`artifact id (expected ${m.source.artifact_id})`}
+                            />
+                          {/if}
                           {#if m.lineage}
                             <input
                               bind:value={valArtifact}
@@ -1262,6 +1317,12 @@
     background: var(--surface);
     color: var(--fg);
     font: inherit;
+  }
+  .origin {
+    margin: 0.4rem 0;
+    font-size: 0.85rem;
+    color: var(--fg-subtle);
+    max-width: 44rem;
   }
   .decision-reason {
     min-width: 16rem;
