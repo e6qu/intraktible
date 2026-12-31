@@ -104,7 +104,7 @@ store always full-rebuilds from the log.
 
 `make ci` runs the complete Go gate locally: gofmt, vet, golangci-lint, gosec,
 dupl, deadcode, govulncheck, AGPL licenses, and race tests. The `web` and `e2e`
-CI jobs run Prettier, ESLint security rules, Svelte typechecking, Vitest, and
+CI jobs run Prettier, oxlint with the security rules, Svelte typechecking, Vitest, and
 Playwright. The pre-push gate additionally runs the embedded-binary smoke.
 `make check` is the fast Go subset.
 `SHAUTH_SOURCE_DIR=/path/to/shauth make test-shauth-sso`

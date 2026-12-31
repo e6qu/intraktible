@@ -156,6 +156,6 @@
   stroke-linejoin="round"
   aria-hidden="true"
 >
-  <!-- eslint-disable-next-line svelte/no-at-html-tags -->
+  <!-- Raw markup, allowed in components.test.ts: the string is a constant from the table above. -->
   {@html pathFor(name)}
 </svg>

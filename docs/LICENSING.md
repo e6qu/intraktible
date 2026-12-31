@@ -69,7 +69,7 @@ The CI gate, not this table, is authoritative; the table records what each depen
 | coder/websocket | agent run streaming | ISC |
 | golang.org/x/time | rate limiting | BSD-3-Clause |
 | @xyflow/svelte | flow canvas (the only runtime web dependency) | MIT |
-| Svelte · SvelteKit · Vite · Vitest · Playwright · marked · ESLint · Prettier | web build and test (dev-only) | MIT · Apache-2.0 (Playwright) |
+| Svelte · SvelteKit · Vite · Vitest · Playwright · marked · oxlint · eslint-plugin-security · TypeScript · Prettier | web build and test (dev-only) | MIT · Apache-2.0 (Playwright, eslint-plugin-security, TypeScript) |
 | golangci-lint · gosec · deadcode · dupl · govulncheck · go-licenses | Go tooling (dev-only), pinned in the `Makefile` | GPL-3.0-or-later (golangci-lint) · Apache-2.0 · BSD-3-Clause · MIT |
 
 The AI provider is reached over HTTP with no vendor SDK.

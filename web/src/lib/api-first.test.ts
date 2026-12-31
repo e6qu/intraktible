@@ -5,7 +5,7 @@
 //
 // This test deliberately walks the source tree, so its fs paths are computed, not
 // literal — the non-literal-fs lint doesn't apply to a build-time source scanner.
-/* eslint-disable security/detect-non-literal-fs-filename */
+/* oxlint-disable security/detect-non-literal-fs-filename */
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';

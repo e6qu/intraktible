@@ -4,10 +4,13 @@
   "exclude": ["src/service-worker"],
   "compilerOptions": {
     "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     "moduleResolution": "bundler",
     "paths": {
       "#lib": ["./src/lib"],
       "#lib/*": ["./src/lib/*"]
     }
-  }
+  },
+  "contentMappers": [{ "package": "@sveltejs/ts-content-mapper", "include": ["src/**/*"] }]
 }

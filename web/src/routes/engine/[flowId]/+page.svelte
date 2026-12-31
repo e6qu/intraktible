@@ -582,7 +582,7 @@
     const props = (inputSchema as { properties?: Record<string, SchemaProp> } | undefined)
       ?.properties;
     if (!props) return; // unreachable: the button is disabled without a schema
-    // Build via fromEntries (no dynamic-key writes — keeps eslint-security clean).
+    // Build via fromEntries (no dynamic-key writes — keeps the security lint clean).
     const obj = Object.fromEntries(Object.entries(props).map(([k, p]) => [k, sampleValue(p)]));
     dataText = JSON.stringify(obj, null, 2);
   }

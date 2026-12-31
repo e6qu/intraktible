@@ -7,7 +7,7 @@
 //
 // Build-time script (not app code): fs paths are computed from a fixed doc list, so
 // the non-literal-fs lint doesn't apply.
-/* eslint-disable security/detect-non-literal-fs-filename */
+/* oxlint-disable security/detect-non-literal-fs-filename */
 import { marked } from 'marked';
 import {
   readFileSync,

@@ -141,7 +141,7 @@ function extractContent(main: ParentNode | null): string[] {
   const details: string[] = [];
   for (const dl of main.querySelectorAll('dl')) {
     let dt: string | null = null;
-    for (const el of [...dl.children]) {
+    for (const el of dl.children) {
       if (el.tagName === 'DT') dt = text(el);
       else if (el.tagName === 'DD' && dt !== null) {
         details.push(`- ${dt}: ${text(el)}`);

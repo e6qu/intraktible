@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Strict lint and JS/TS static security analysis for the web app. Types are
+// checked separately (`npm run check`). In a component, oxlint reads only the
+// `<script>` block; what the markup must not do is enforced by
+// src/lib/components.test.ts.
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc"],
+  "jsPlugins": ["eslint-plugin-security"],
+  "categories": { "correctness": "error" },
+  "options": {
+    "denyWarnings": true,
+    "reportUnusedDisableDirectives": "error",
+    "respectEslintDisableDirectives": false
+  },
+  "env": { "browser": true, "node": true },
+  "globals": {
+    // Build provenance, injected by Vite `define` at build time (see vite.config.ts).
+    "__APP_GIT_SHA__": "readonly",
+    "__APP_BUILD_TIME__": "readonly"
+  },
+  "ignorePatterns": [
+    ".svelte-kit/",
+    "build/",
+    "build-docs/",
+    "node_modules/",
+    "playwright-report/",
+    "test-results/",
+    ".pw-data/",
+    // Go's vendored wasm runtime shim, copied in by `make wasm` (not our code).
+    "static/wasm_exec.js"
+  ],
+  "rules": {
+    // Beyond the correctness category: the rest of the strict TypeScript set.
+    "typescript/no-array-constructor": "error",
+    "typescript/no-dynamic-delete": "error",
+    "typescript/no-empty-object-type": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/no-extraneous-class": "error",
+    "typescript/no-invalid-void-type": "error",
+    "typescript/no-namespace": "error",
+    "typescript/no-non-null-asserted-nullish-coalescing": "error",
+    "typescript/no-non-null-assertion": "error",
+    "typescript/no-require-imports": "error",
+    "typescript/no-unnecessary-type-constraint": "error",
+    "typescript/no-unsafe-function-type": "error",
+    "typescript/no-unused-expressions": "error",
+    "typescript/no-useless-constructor": "error",
+    "typescript/prefer-literal-enum-member": "error",
+    "typescript/unified-signatures": "error",
+    // A suppressed type error says why, in at least ten characters.
+    "typescript/ban-ts-comment": ["error", { "minimumDescriptionLength": 10 }],
+    // An identifier that exists only to shape a signature is prefixed with `_`.
+    "typescript/no-unused-vars": [
+      "error",
+      { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_", "caughtErrorsIgnorePattern": "^_" }
+    ],
+
+    "no-case-declarations": "error",
+    "no-empty": "error",
+    "no-fallthrough": "error",
+    "no-prototype-builtins": "error",
+    "no-regex-spaces": "error",
+    "no-unexpected-multiline": "error",
+    "no-useless-assignment": "error",
+    "no-var": "error",
+    "prefer-const": "error",
+    "prefer-rest-params": "error",
+    "prefer-spread": "error",
+    "preserve-caught-error": "error",
+    // Svelte's private runtime is not an API.
+    "no-restricted-imports": ["error", { "patterns": ["svelte/internal", "svelte/internal/*"] }],
+    // A flow rule clause is `{ when, then }` on the wire; it is data, never awaited.
+    "unicorn/no-thenable": "off",
+
+    // Static security analysis.
+    "security/detect-bidi-characters": "error",
+    "security/detect-buffer-noassert": "error",
+    "security/detect-child-process": "error",
+    "security/detect-disable-mustache-escape": "error",
+    "security/detect-eval-with-expression": "error",
+    "security/detect-invisible-characters": "error",
+    "security/detect-new-buffer": "error",
+    "security/detect-no-csrf-before-method-override": "error",
+    "security/detect-non-literal-fs-filename": "error",
+    "security/detect-non-literal-regexp": "error",
+    "security/detect-non-literal-require": "error",
+    "security/detect-object-injection": "error",
+    "security/detect-possible-timing-attacks": "error",
+    "security/detect-pseudoRandomBytes": "error",
+    "security/detect-unsafe-regex": "error"
+  }
+}

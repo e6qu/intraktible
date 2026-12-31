@@ -165,6 +165,16 @@ The UI is on SvelteKit 3, configured in `web/vite.config.ts` (there is no
 `goto()` goes through `appHref` (`web/src/lib/paths.ts`) so the app also works under the
 demo's base path.
 
+## Web lint and types
+
+`npm run lint` is oxlint (`web/.oxlintrc.json`) with the security rules as errors; a warning
+or an unused `oxlint-disable` comment fails it. oxlint reads only the `<script>` block of a
+component, so what the markup must not do is a test over every component's parsed template
+(`web/src/lib/components.test.ts`): add a template rule there, and list a component in its
+allow-list only with the reason. `npm run check` type-checks the app with `svelte-check` on
+TypeScript 7 and the browser tests with `tsconfig.e2e.json`; unused locals and parameters are
+errors. A SvelteKit route file's `load` is annotated by hand (`LayoutLoad`, `PageLoad`).
+
 ## Deliberately NOT done (don't "finish" these)
 - **Codebase-wide field unexporting / `NewX` for every command** — the
   validate-then-trust pattern (handlers call `Validate()` consistently) is the

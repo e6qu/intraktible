@@ -92,14 +92,14 @@ repos:
         pass_filenames: false
 
       - id: web-lint
-        name: 'web · lint + sast (eslint + security, strict)'
+        name: 'web · lint + sast (oxlint + security, strict)'
         entry: bash -c 'cd web && npm run lint'
         language: system
         files: ^web/
         pass_filenames: false
 
       - id: web-typecheck
-        name: 'web · typecheck (svelte-check, strict)'
+        name: 'web · typecheck (svelte-check and tsc, strict)'
         entry: bash -c 'cd web && npm run check'
         language: system
         files: ^web/
