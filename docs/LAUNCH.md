@@ -69,8 +69,10 @@ The in-memory store always rebuilds from the log.
 - `GET /healthz` — **liveness** + projection/log/scheduler health (503 `degraded`
   if projection consumption, the live log, or any configured background sweep
   failed; a later successful tick clears only that scheduler's latched failure).
-- `GET /readyz` — **readiness**: 503 (`rebuilding`) until this replica's projections have caught
-  up to the log head, then 200 (`ready`). Wire it as the readiness probe so a rolling deploy never
+- `GET /readyz` — **readiness**: 503 (`starting`, then `rebuilding`) until this replica's
+  projections have caught up to the log head, then 200 (`ready`); 503 again if another build
+  takes over its read models. `/healthz` is 200 (`starting`) throughout a start, so wait on
+  this one to know the process takes requests. Wire it as the readiness probe so a rolling deploy never
   routes traffic to a pod still rebuilding its read models. Reports `{applied, head}`.
 - `GET /version` — build revision + Go toolchain (confirm what's deployed).
 - `GET /metrics` — Prometheus exposition (unauthenticated, aggregate counters only): HTTP

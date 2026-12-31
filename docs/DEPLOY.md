@@ -254,8 +254,11 @@ the person signs in again.
 
 ## Observability
 
-- **`/healthz`** (liveness): 503 if the projection consumer stalled.
-- **`/readyz`** (readiness): 503 until this replica's projections reach the log head.
+- **`/healthz`** (liveness): 503 if the projection consumer stalled. It is 200 from the
+  moment the process listens, with status `starting` until it can serve: wait on
+  `/readyz`, not on this, to know a process takes requests.
+- **`/readyz`** (readiness): 503 until this replica's projections reach the log head, and
+  503 once another build has taken over the read models it serves.
 - **`/metrics`**: Prometheus (unauthenticated — keep it internal via NetworkPolicy).
 - **`/version`**: build revision + Go toolchain.
 - Distributed tracing: set `INTRAKTIBLE_OTEL_EXPORTER` (OTLP).

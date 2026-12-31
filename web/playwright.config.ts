@@ -85,7 +85,8 @@ export default defineConfig({
         INTRAKTIBLE_LOGIN_RATE_LIMIT_RPS: '1000',
         INTRAKTIBLE_LOGIN_RATE_LIMIT_BURST: '2000'
       },
-      url: `${apiOrigin}/healthz`,
+      // Ready, not just alive: the program answers /healthz while it is still starting.
+      url: `${apiOrigin}/readyz`,
       reuseExistingServer: false,
       // The backend logs a line per request at INFO on stdout. Piping that to the
       // test runner floods pre-commit's captured (non-blocking) stdout and aborts

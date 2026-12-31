@@ -190,7 +190,8 @@ env -i PATH="$PATH" HOME="${HOME:-/tmp}" TMPDIR="${TMPDIR:-/tmp}" \
 	INTRAKTIBLE_LOGIN_RATE_LIMIT_BURST=2000 "$work/intraktible" serve --addr=":${api_port}" \
 	--log=postgres --store=postgres --modules=all >"$work/intraktible.log" 2>&1 &
 api_pid=$!
-wait_http "http://localhost:${api_port}/healthz" "Intraktible API"
+# Ready, not just alive: the program answers /healthz while it is still starting.
+wait_http "http://localhost:${api_port}/readyz" "Intraktible API"
 intraktible_process=$(ps eww -p "$api_pid" -o command=)
 for forbidden in SHAUTH_VALIDATION_USERNAME= SHAUTH_VALIDATION_PASSWORD= "$validation_password"; do
 	case $intraktible_process in
