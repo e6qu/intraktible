@@ -166,12 +166,15 @@ test('a signed-in member of a suspended organization is told why, and admitted a
   expect(suspended.status(), await suspended.text()).toBe(202);
 
   // The page's next request is refused, and the app says what refused it
-  // instead of showing an empty or "admins only" page.
-  await expect(async () => {
-    await page.getByRole('button', { name: 'Reload' }).click({ timeout: 1_000 });
-    await expect(page.getByTestId('access-refused')).toBeVisible({ timeout: 1_000 });
-  }).toPass({ timeout: 15_000 });
+  // instead of showing an empty or "admins only" page. The refusal screen replaces
+  // the page, Reload included, so a retry reloads only while the page is still up.
   const refusal = page.getByTestId('access-refused');
+  await expect(async () => {
+    if (!(await refusal.isVisible())) {
+      await page.getByRole('button', { name: 'Reload' }).click({ timeout: 1_000 });
+    }
+    await expect(refusal).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
   await expect(refusal).toHaveAttribute('data-code', 'organization_suspended');
   await expect(refusal).toContainText('this organization');
 
@@ -179,11 +182,12 @@ test('a signed-in member of a suspended organization is told why, and admitted a
     headers: { 'X-Api-Key': KEY }
   });
   expect(resumed.status(), await resumed.text()).toBe(200);
+  const admitted = page.getByRole('heading', { name: 'Tenant administration' });
   await expect(async () => {
-    await page.getByRole('button', { name: 'Try again' }).click({ timeout: 1_000 });
-    await expect(page.getByRole('heading', { name: 'Tenant administration' })).toBeVisible({
-      timeout: 1_000
-    });
+    if (!(await admitted.isVisible())) {
+      await page.getByRole('button', { name: 'Try again' }).click({ timeout: 1_000 });
+    }
+    await expect(admitted).toBeVisible({ timeout: 1_000 });
   }).toPass({ timeout: 15_000 });
 });
 
