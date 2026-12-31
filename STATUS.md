@@ -19,25 +19,17 @@ twice. The corrective program is four serialized tranches, E9–E12, specified i
 `PLAN.md` §8b.9a. The owner delegated the build-or-cut choices; they are
 recorded there as decided.
 
-**State:** E9 is delivered (PR #193, merged 2026-12-30 as `8ed0804`) and so is
-E10 (PR #194, squash-merged 2026-12-31 as `b2aa8bf`): providers govern
-connectors, the extension contract is published, `comms/` is replaced by one
-outbound delivery subsystem in `decision-engine/notify`, solution packs install
-through governed authoring with verified publisher signatures, and the unread
-evidence-source field is removed.
+**State:** E9, E10, and E11 are delivered: PR #193 (`8ed0804`), PR #194
+(`b2aa8bf`), and PR #195 (squash-merged 2026-12-31 as `ae43669`). Providers
+govern connectors, packs install through governed authoring, one delivery
+subsystem sends, tenancy governs access and background work, quotas are
+metered, external model artifacts have a trust anchor, a case evidence link
+names a record that exists, and SCIM deprovisioning ends memberships.
 
-E11 is PR #195 from branch `e11-tenancy-governs-access`, rebased onto
-`b2aa8bf`: tenancy governs access and background work, the decision and
-artifact quotas are metered, external model artifacts have a trust anchor and
-their bytes are checked, a case evidence link must name a record that exists,
-and SCIM deprovisioning ends memberships. Every local gate passed on
-2026-12-31 (static checks, race tests against Postgres, supply-chain gates, and
-the native, wasm-demo, and embedded Playwright suites). **Next:** watch the
-PR's CI; the owner merges. Start E12 only after E11 merges.
-
-Stacked on E11 and pushed without a PR is `toolchain-oxlint-typescript-7`: the
-web lint is oxlint instead of ESLint, TypeScript is 7.1, and the browser tests
-are type-checked. Its PR opens when #195 merges.
+In flight is PR #196 from `toolchain-oxlint-typescript-7` (cut from
+`ae43669`): the web lint is oxlint instead of ESLint, TypeScript is 7.1, and
+the browser tests are type-checked. **Next:** watch its CI; the owner merges.
+Then E12, the last corrective tranche, is cut from `origin/main`.
 
 ## Standing rules (user-issued, non-negotiable)
 
@@ -77,11 +69,8 @@ crypto-shred erasure; the leader-elected scheduler; backup and restore; the
 wasm demo, which runs the real backend. The frontend calls the real `/v1` API
 on every page.
 
-**Not real.** Nothing known, once E11 merges. On `main` today tenancy changes
-nobody's access, external artifact "verification" trusts a key from the same
-request, and a case evidence link is unchecked (E11 fixes those). What remains
-after it is E12: agents, model intake, and traffic splitting are each modelled
-twice (`BUGS.md` F-14).
+**Not real.** Nothing known. What remains is convergence, E12: agents, model
+intake, and traffic splitting are each modelled twice (`BUGS.md` F-14).
 
 **Not re-audited on 2026-12-30:** the internals of the decision engine, Case
 Manager, and agent governance. Earlier rounds covered them and nothing read
@@ -101,7 +90,7 @@ since contradicts those rounds.
 - `GET /source` is the AGPL source offer; an operator running a modified build
   sets `INTRAKTIBLE_SOURCE_URL`.
 - Pre-commit hooks are not installed in this checkout: run the gates by hand.
-- On the toolchain branch: `npm run lint` is oxlint, which reads only the
+- `npm run lint` is oxlint (PR #196), which reads only the
   `<script>` block of a component; template rules are a Vitest test
   (`web/src/lib/components.test.ts`). `svelte-check` calls its TypeScript 7
   mode experimental, and under it a SvelteKit route file (`+layout.ts`) needs

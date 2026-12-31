@@ -45,7 +45,7 @@ tenant-stream indexes and paged history (phase 10); legal hold, retention,
 consent, GLBA opt-out, reconsideration, contest, and compliance registers
 (phase 11).
 
-Closed by E11 (PR #195, not yet merged): **F-8** (organization,
+Closed by E11 (PR #195, `ae43669`): **F-8** (organization,
 workspace, and membership status are checked on every authenticated request and by every
 background loop; a refusal is a typed 403; a key is minted only for a member and acts with the
 lower of its role and the membership's; SCIM deprovisioning ends memberships), **F-9** (decision

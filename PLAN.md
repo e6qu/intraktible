@@ -506,7 +506,7 @@ and its queued work does not run; a revoked member's session and key stop workin
 refusal is observable and replay-stable; an artifact signed by an unknown key is refused; a case
 with required decision evidence cannot be closed on a link to a decision that does not exist.
 
-*Exit evidence met on branch `e11-tenancy-governs-access` (2026-12-31; PR #195, not yet merged).*
+*Delivered 2026-12-31 (PR #195, `ae43669`).*
 All in `server/`, over the assembled server:
 `TestASuspendedWorkspaceRefusesItsValidKeyOnEveryRouteClass` and
 `TestASuspendedWorkspacesQueuedWorkDoesNotRunAndSaysSo`;
