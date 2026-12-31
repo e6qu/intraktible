@@ -664,7 +664,7 @@ scores an AUC of 0.97 or more on the test partition where the logistic fit stays
 a calibrated fit halves its held-out calibration error), `decision-engine/models/explain_test.go`
 (doubling the odds adds exactly the configured points; contributions and baseline sum to the
 log-odds of the probability), and `decision-engine/models/inputs_test.go` (the shifted input
-reads 1.30, the unshifted one 0.012). The tranche is delivered when its PR merges.
+reads 1.30, the unshifted one 0.012). The tranche is delivered when PR #198 merges.
 
 What the build added to the design:
 

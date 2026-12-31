@@ -43,7 +43,7 @@ tenant-stream indexes and paged history (phase 10); legal hold, retention,
 consent, GLBA opt-out, reconsideration, contest, and compliance registers
 (phase 11).
 
-Found and fixed by E13 (PLAN.md §8b.9b), none of them on the open list: the logistic training
+Found and fixed by E13 (PR #198, PLAN.md §8b.9b), none of them on the open list: the logistic training
 runtime's explanation contract named a per-input contribution that nothing computed (every
 attributable prediction now records one); a population stability index over a handful of
 observations read as significant drift and could fire a model's drift alert or a flow's

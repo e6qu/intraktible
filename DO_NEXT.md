@@ -14,8 +14,8 @@ Each entry carries the evidence needed to act on it cold; the one-line register 
 
 The corrective program (PLAN §8b.9a, E9–E12) is complete: PRs #193, #194, #195, and #197.
 
-**In flight:** tranche E13, credit modeling depth, on branch `e13-credit-modeling-depth` (cut from
-`6c40498`): built, not yet merged. Spec and exit evidence: PLAN §8b.9b. The owner left the choice
+**In flight:** tranche E13, credit modeling depth, PR #198 on branch `e13-credit-modeling-depth`
+(cut from `6c40498`): built, not yet merged. Spec and exit evidence: PLAN §8b.9b. The owner left the choice
 of next work to the builder; the reasoning is recorded there.
 
 ### Carried over
@@ -32,9 +32,9 @@ of next work to the builder; the reasoning is recorded there.
 All three parts are built (PLAN §8b.9b lists the evidence and what the build added to the
 design). What is left:
 
-1. **Land it.** Open the PR from `e13-credit-modeling-depth`, watch CI, and ask the owner before
-   merging (squash, one line). After the merge: add its line to `WHAT_WE_DID.md`, put the PR
-   number and commit on the E13 paragraphs of `PLAN.md` and `BUGS.md`, and mark §8b.9b delivered.
+1. **Land it.** PR #198 is open from `e13-credit-modeling-depth`. Watch CI, and ask the owner
+   before merging (squash, one line). After the merge: add its line to `WHAT_WE_DID.md`, put the
+   commit on the E13 paragraphs of `PLAN.md` and `BUGS.md`, and mark §8b.9b delivered.
 2. **Follow-ups the tranche left open**, none started, none scheduled:
    - the sandbox quick fit (`POST /v1/models/train`, `decision-engine/models/train.go`) is
      logistic-only; the governed job is the one that fits trees, calibrates, and scales;

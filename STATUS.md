@@ -23,8 +23,8 @@ and scaling it to points, and measuring input drift as a population stability
 index. No new dependency.
 
 **State:** branch `e13-credit-modeling-depth`, cut from `6c40498`. All three
-parts are built and their exit evidence is met by test (PLAN §8b.9b); the PR is
-the next step, and merging it is the owner's call.
+parts are built and their exit evidence is met by test (PLAN §8b.9b). PR #198 is
+open; merging it is the owner's call.
 
 ## Standing rules (user-issued, non-negotiable)
 
