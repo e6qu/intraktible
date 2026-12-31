@@ -184,6 +184,7 @@ func buildSeed() ([]eventlog.Envelope, demoOperationalState) {
 	acts = append(acts, s.entityEventActions(anchor)...)
 	acts = append(acts, s.modelingDataActions(anchor)...)
 	acts = append(acts, s.decisionActions(slots)...)
+	acts = append(acts, s.claimBacklogActions(slots, anchor)...)
 	acts = append(acts, s.experimentActions(anchor)...)
 	acts = append(acts, s.populationActions(anchor)...)
 	acts = append(acts, s.caseWorkActions(bySeed, anchor)...)
@@ -405,7 +406,8 @@ func spotCheck(srv *server.Server) string {
 		Total int `json:"total"`
 	}
 	get("/v1/decisions?limit=1", &decisions)
-	requireEq("decisions", decisions.Total, len(trafficPattern)*trafficRotations+demoExperimentDecisions)
+	requireEq("decisions", decisions.Total,
+		len(trafficPattern)*trafficRotations+demoExperimentDecisions+claimBacklogBefore+claimBacklogAfter)
 
 	var experiments struct {
 		Experiments []struct {
@@ -665,6 +667,19 @@ func spotCheck(srv *server.Server) string {
 	}
 	requireEq("trained models", trained, 1)
 	requireEq("artifact-sourced models", sourced, len(modelSpecs()))
+
+	// The abuse model's scores have moved since its baseline, on enough claims to say
+	// so: the alert fires because of the season, not because a decile was empty.
+	var claimDrift struct {
+		Count    int      `json:"count"`
+		PSI      *float64 `json:"psi"`
+		PSINoise *float64 `json:"psi_noise"`
+		Firing   bool     `json:"firing"`
+	}
+	get("/v1/models/claim_fraud/drift", &claimDrift)
+	if claimDrift.PSI == nil || claimDrift.PSINoise == nil || *claimDrift.PSI <= *claimDrift.PSINoise || !claimDrift.Firing {
+		fatalf("round trip: claim_fraud should show a judged shift that fires its monitor: %+v", claimDrift)
+	}
 
 	var schemas struct {
 		Schemas []json.RawMessage `json:"schemas"`

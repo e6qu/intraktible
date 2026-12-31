@@ -116,7 +116,7 @@ func threadSeeds(bySeed map[string]*decideSlot) []threadSeed {
 			{actorPriya, "That came from pinning the driver list to the model's feature contributions, so it cannot editorialize beyond them.", 27, true},
 		}},
 		{"model", literalID("claim_fraud"), []commentSeed{
-			{actorMarcus, "PSI is hovering just under the 0.1 alert threshold — chargeback season again. The drift review stays scheduled; do not recapture the baseline early.", 44, false},
+			{actorMarcus, "PSI is far past the 0.1 alert threshold, and past sampling noise — chargeback season again. The drift review stays scheduled; do not recapture the baseline early.", 44, false},
 			{actorPriya, "Agreed. The repeat-claimant cohort is what moved, and recapturing now would normalize exactly the signal the abuse band keys on.", 41, true},
 		}},
 		{"entity", literalID("applicant/APP-1002"), []commentSeed{

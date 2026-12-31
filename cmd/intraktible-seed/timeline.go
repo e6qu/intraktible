@@ -176,34 +176,36 @@ func (s *seeder) keyLifecycleActions(anchor time.Time) []action {
 	}
 }
 
+// regimeBoundary is the moment between a flow's last old-regime decision and its
+// first new-regime one (slot j counts back from the newest).
+func regimeBoundary(slots []*decideSlot, slug string, firstNewJ int) time.Time {
+	var oldest, newest time.Time
+	for _, slot := range slots {
+		if slot.slug != slug {
+			continue
+		}
+		if slot.j == firstNewJ-1 && (newest.IsZero() || slot.at.Before(newest)) {
+			newest = slot.at
+		}
+		if slot.j == firstNewJ {
+			oldest = slot.at
+		}
+	}
+	if oldest.IsZero() || newest.IsZero() {
+		fatalf("baseline boundary for %s at j=%d not found", slug, firstNewJ)
+	}
+	return oldest.Add(newest.Sub(oldest) / 2)
+}
+
 // baselineActions capture drift baselines: the dispute flow's disposition mix
 // and the claim-abuse model's score distribution are captured just before their
 // seeded regime shifts, so both genuinely drift; the rest are captured late and
 // sit comfortably inside their thresholds.
 func (s *seeder) baselineActions(slots []*decideSlot, anchor time.Time) []action {
-	// The moment just before the newest old-regime decision of a flow.
-	boundary := func(slug string, firstNewJ int) time.Time {
-		var oldest, newest time.Time
-		for _, slot := range slots {
-			if slot.slug != slug {
-				continue
-			}
-			if slot.j == firstNewJ-1 && (newest.IsZero() || slot.at.Before(newest)) {
-				newest = slot.at
-			}
-			if slot.j == firstNewJ {
-				oldest = slot.at
-			}
-		}
-		if oldest.IsZero() || newest.IsZero() {
-			fatalf("baseline boundary for %s at j=%d not found", slug, firstNewJ)
-		}
-		return oldest.Add(newest.Sub(oldest) / 2)
-	}
 	var acts []action
-	acts = append(acts, action{at: boundary("dispute-triage", 18), name: "baseline dispute flow", run: func() {
+	acts = append(acts, action{at: regimeBoundary(slots, "dispute-triage", 18), name: "baseline dispute flow", run: func() {
 		s.call(actorMarcus, http.MethodPost, "/v1/flows/"+s.flowID("dispute-triage")+"/baseline", nil, nil)
-	}}, action{at: boundary("claim-triage", 8), name: "baseline claim_fraud model", run: func() {
+	}}, action{at: regimeBoundary(slots, "claim-triage", claimRegimeShiftJ), name: "baseline claim_fraud model", run: func() {
 		s.call(actorMarcus, http.MethodPost, "/v1/models/claim_fraud/baseline", nil, nil)
 	}})
 	for i, slug := range []string{"credit-decision", "aml-screening", "card-fraud", "payout-risk"} {
