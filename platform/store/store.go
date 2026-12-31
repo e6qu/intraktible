@@ -36,7 +36,7 @@ type Store interface {
 // Tx is a Store scoped to a transaction: its writes are atomic — they all commit
 // together or roll back together. It satisfies Store, so a projector can write
 // through it unchanged. The projection runtime uses a Tx to apply one event AND
-// advance its checkpoint atomically, which makes crash-safe incremental resume
+// advance its progress atomically, which makes crash-safe incremental resume
 // possible without requiring every projector to be idempotent.
 type Tx interface {
 	Store
@@ -48,7 +48,7 @@ type Tx interface {
 	GetForUpdate(ctx context.Context, collection, key string) (json.RawMessage, bool, error)
 	// PutIfAbsent inserts a row only when its key is not already present (INSERT …
 	// ON CONFLICT DO NOTHING), leaving an existing row untouched — the projection
-	// bootstrap uses it to create-if-missing the checkpoint row so concurrent boots
+	// bootstrap uses it to create-if-missing its progress row so concurrent boots
 	// serialize on it without clobbering a peer's committed value.
 	PutIfAbsent(ctx context.Context, collection, key string, doc json.RawMessage) error
 	Commit() error
@@ -66,7 +66,7 @@ type TxStore interface {
 // Ephemeral marks a Store that loses all data on restart, so the projection
 // runtime may safely use its non-atomic apply path (a crash simply triggers a
 // full rebuild from the log). A *durable* store must instead implement TxStore,
-// so its checkpoint advances atomically with each event — otherwise non-idempotent
+// so its progress advances atomically with each event — otherwise non-idempotent
 // projector counters would double-count on crash recovery. The projection runtime
 // rejects a store that is neither at construction, so this load-bearing property
 // is enforced by the type system rather than left to a comment.

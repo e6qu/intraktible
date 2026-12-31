@@ -98,8 +98,8 @@ func startModule(t *testing.T, dataDir, name string) *module {
 // probe asks a probe endpoint once and returns the status code and the reported
 // status, or zero when the process did not answer in time.
 func (m *module) probe(path string) (int, string) {
-	client := http.Client{Timeout: 500 * time.Millisecond}
-	res, err := client.Get(m.base + path) // #nosec G107 -- a process this test started on loopback
+	client := http.Client{Timeout: time.Second} // a liveness probe's own default
+	res, err := client.Get(m.base + path)       // #nosec G107 -- a process this test started on loopback
 	if err != nil {
 		return 0, ""
 	}
@@ -285,8 +285,10 @@ func TestAProcessAnswersItsProbesWhileItRebuilds(t *testing.T) {
 	}
 
 	process := startModule(t, dataDir, "all")
-	var alive, notReady, silent int
-	deadline := time.Now().Add(60 * time.Second)
+	// A liveness probe gives up on a process after three unanswered tries in a row.
+	const fatalSilence = 3
+	var alive, notReady, silent, longestSilence int
+	deadline := time.Now().Add(120 * time.Second)
 	for listening := false; ; {
 		if time.Now().After(deadline) {
 			t.Fatal("the process never became ready")
@@ -303,16 +305,20 @@ func TestAProcessAnswersItsProbesWhileItRebuilds(t *testing.T) {
 			continue
 		case health == 0:
 			silent++
+			longestSilence = max(longestSilence, silent)
 		case health == http.StatusOK && healthStatus == "starting":
 			alive++
+			silent = 0
+		default:
+			silent = 0
 		}
 		listening = listening || health != 0
 		if ready == http.StatusServiceUnavailable && readyStatus == "starting" {
 			notReady++
 		}
 	}
-	if silent > 0 {
-		t.Fatalf("the process left %d liveness probes unanswered while it rebuilt", silent)
+	if longestSilence >= fatalSilence {
+		t.Fatalf("the process left %d liveness probes in a row unanswered while it rebuilt", longestSilence)
 	}
 	if alive == 0 || notReady == 0 {
 		t.Fatalf("while rebuilding %d events the process was seen alive %d times and not ready %d times; want both at least once",

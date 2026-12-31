@@ -284,7 +284,10 @@ run the same binary. There is no version to bump and no migration to run.
   has, each old process finds the store owned by another build at its next event: it
   stops projecting, and `/readyz` answers 503 with the build that replaced it. `/healthz`
   stays 200 on purpose. The rollout removes these processes; nothing should restart
-  them, because a restart would rebuild the store with the old logic.
+  them, because a restart would rebuild the store with the old logic. From that
+  moment only processes of the new build are in the pool, so the pool is as large
+  as the rollout's surge until the rest of them start; they resume and are ready in
+  seconds. Size the surge for the traffic of that interval.
 - **A rollback** is the same thing in the other direction: the processes of the build
   being rolled back to rebuild the store, and those of the abandoned build stand down.
 - **One build per store.** Processes that share a projection store must run the same

@@ -205,8 +205,8 @@ func (t *sqliteTx) Put(ctx context.Context, collection, key string, doc json.Raw
 
 // PutIfAbsent inserts the doc only when (collection,key) is not already present.
 // SQLite serializes all transactions behind one writer lock, so this is race-free by
-// construction; it exists so the projection bootstrap can create-if-missing the
-// checkpoint row uniformly across the durable backends.
+// construction; it exists so the projection bootstrap can create-if-missing its
+// progress row uniformly across the durable backends.
 func (t *sqliteTx) PutIfAbsent(ctx context.Context, collection, key string, doc json.RawMessage) error {
 	_, err := t.tx.ExecContext(ctx,
 		`INSERT INTO docs (collection, key, doc) VALUES (?, ?, ?)
