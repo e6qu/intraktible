@@ -247,7 +247,7 @@ func flowSpecs() []flowSpec {
 				{kycGraphV2(), kycSchema(), actorPriya},
 			}},
 		{"flow:card-fraud", "card-fraud", "Card Fraud Scoring",
-			"Scores card authorizations in real time from velocity, device, and amount-ratio features. High fraud probability blocks outright, the mid band refers to a fraud analyst, and the v4 challenger shades scores with trusted-customer rules.",
+			"Scores card authorizations in real time from velocity, device, and amount-ratio features. High fraud probability blocks outright, the mid band refers to a fraud analyst, and v4, in an experiment on a share of production, shades scores with trusted-customer rules.",
 			actorAva, []versionSpec{
 				{fraudGraphV1(), nil, actorAva},
 				{fraudGraphV2(), nil, actorPriya},
@@ -329,26 +329,21 @@ func (s *seeder) flowActions(cfg *timeCursor) []action {
 // deployStep is one change-control step: a direct deploy (non-production) or a
 // maker-checker deployment request with its verdict.
 type deployStep struct {
-	slug              string
-	env               string
-	version           int
-	challengerVersion int
-	challengerPct     int
-	requestTag        string // non-empty = go through a deployment request
-	requestedBy       string
-	requestReason     string
-	verdict           string // "approved" | "rejected"
-	verdictBy         string
-	verdictReason     string
-	by                string // direct-deploy actor (non-production)
+	slug          string
+	env           string
+	version       int
+	requestTag    string // non-empty = go through a deployment request
+	requestedBy   string
+	requestReason string
+	verdict       string // "approved" | "rejected"
+	verdictBy     string
+	verdictReason string
+	by            string // direct-deploy actor (non-production)
 }
 
 func deploySteps() []deployStep {
 	direct := func(slug, env string, version int) deployStep {
 		return deployStep{slug: slug, env: env, version: version, by: actorMarcus}
-	}
-	directCh := func(slug, env string, version, chVersion, chPct int) deployStep {
-		return deployStep{slug: slug, env: env, version: version, challengerVersion: chVersion, challengerPct: chPct, by: actorMarcus}
 	}
 	approved := func(tag, slug string, version int, reqBy, reason, verdictReason string) deployStep {
 		return deployStep{slug: slug, env: "production", version: version, requestTag: tag,
@@ -356,19 +351,19 @@ func deploySteps() []deployStep {
 	}
 	return []deployStep{
 		// Consumer credit: v2 to production through maker-checker, staging walks
-		// v2 -> v3, sandbox runs the v3 champion with a v2 challenger arm.
+		// v2 -> v3, sandbox runs v3 (an experiment compares v2 against it).
 		approved("req:c0", "credit-decision", 2, actorPriya,
 			"Backtest parity confirmed; dual-model rollout",
 			"Parity report looks right and the reason codes are Reg B-clean."),
 		direct("credit-decision", "staging", 2),
 		direct("credit-decision", "staging", 3),
-		directCh("credit-decision", "sandbox", 3, 2, 20),
-		// AML: v2 to production, staging runs the v3 champion with a v2 challenger
-		// (the structuring experiment), sandbox v3.
+		direct("credit-decision", "sandbox", 3),
+		// AML: v2 to production, staging runs v3 (the structuring experiment
+		// compares v2 against it), sandbox v3.
 		approved("req:a0", "aml-screening", 2, actorPriya,
 			"Composite screening + SAR narrative rollout",
 			"Sanctions hard-stop verified against the watchlist suite."),
-		directCh("aml-screening", "staging", 3, 2, 30),
+		direct("aml-screening", "staging", 3),
 		direct("aml-screening", "sandbox", 3),
 		// KYC: v1 then v2 to production (previous version preserved), v2 elsewhere.
 		approved("req:k0", "kyc-onboarding", 1, actorPriya,
@@ -379,19 +374,14 @@ func deploySteps() []deployStep {
 			"Hold band verified against last quarter's EDD queue."),
 		direct("kyc-onboarding", "staging", 2),
 		direct("kyc-onboarding", "sandbox", 2),
-		// Card fraud: v2 then v3 through maker-checker, then the v4 challenger arm;
-		// staging/sandbox run v4.
+		// Card fraud: v2 then v3 through maker-checker (an experiment then sends
+		// a share of production to v4); staging/sandbox run v4.
 		approved("req:f-1", "card-fraud", 2, actorPriya,
 			"Add the analyst explanation to production scoring",
 			"Explanation adds reviewer context without changing the bands."),
 		approved("req:f0", "card-fraud", 3, actorPriya,
 			"Tighten the review band to 35 after the Q2 loss review",
 			"Referral volume impact is within what the fraud queue can absorb. Approved."),
-		{slug: "card-fraud", env: "production", version: 3, challengerVersion: 4, challengerPct: 15,
-			requestTag: "req:f1", requestedBy: actorPriya,
-			requestReason: "Run the trusted-customer rules as a 15% production challenger",
-			verdict:       "approved", verdictBy: actorMarcus,
-			verdictReason: "Arm is small enough to unwind fast if the block rate moves."},
 		direct("card-fraud", "staging", 4),
 		direct("card-fraud", "sandbox", 4),
 		// Dispute: v1 to production; staging walks v1 -> v2; sandbox v2.
@@ -443,15 +433,67 @@ func deploySteps() []deployStep {
 	}
 }
 
+// splitExperiment compares a second published version against the deployed one
+// on a share of an environment's traffic. A deployment cannot split traffic, so
+// each comparison is a governed experiment: pinned arms, assignment by a stable
+// subject key, and an independent launch approval in production.
+type splitExperiment struct {
+	slug, env        string
+	name, hypothesis string
+	champion         int
+	challenger       int
+	challengerName   string
+	challengerBPS    int
+	metric           map[string]any
+	launchReason     string
+}
+
+func (x splitExperiment) spec(flowID string) map[string]any {
+	return map[string]any{
+		"name": x.name, "hypothesis": x.hypothesis, "owner": actorPriya,
+		"flow_id": flowID, "environment": x.env,
+		"subject_key_expression": "company_name", "salt": x.slug + "-" + x.env + "-v1",
+		"arms": []map[string]any{
+			{"key": "control", "name": "Deployed version", "kind": "champion",
+				"version": x.champion, "allocation_bps": 10000 - x.challengerBPS},
+			{"key": "candidate", "name": x.challengerName, "kind": "challenger",
+				"version": x.challenger, "allocation_bps": x.challengerBPS},
+		},
+		"primary_metric":         x.metric,
+		"minimum_sample_per_arm": 200, "minimum_effect": 0.02,
+		"confidence": 0.95, "observation_window_days": 30,
+	}
+}
+
+func splitExperiments() []splitExperiment {
+	binary := func(key, name, direction string) map[string]any {
+		return map[string]any{"key": key, "name": name, "kind": "binary", "direction": direction}
+	}
+	return []splitExperiment{
+		{slug: "credit-decision", env: "sandbox",
+			name:       "Dual-model rollout parity",
+			hypothesis: "The dual-model version approves the same applicants the single-model version did",
+			champion:   3, challenger: 2, challengerName: "Single-model version", challengerBPS: 2000,
+			metric: binary("approved", "Approved", "increase")},
+		{slug: "aml-screening", env: "staging",
+			name:       "Structuring heuristics referral load",
+			hypothesis: "The structuring heuristics refer more sub-threshold deposit patterns than the version in production clears",
+			champion:   3, challenger: 2, challengerName: "Version without structuring heuristics", challengerBPS: 3000,
+			metric: binary("referred", "Referred to an analyst", "decrease")},
+		{slug: "card-fraud", env: "production",
+			name:       "Trusted-customer rules",
+			hypothesis: "Shading the fraud probability for trusted customers lowers false blocks without raising fraud losses",
+			champion:   3, challenger: 4, challengerName: "Trusted-customer rules", challengerBPS: 1500,
+			metric:       binary("false_block", "Legitimate authorization blocked", "decrease"),
+			launchReason: "Arm is small enough to unwind fast if the block rate moves."},
+	}
+}
+
 func (s *seeder) deployActions(cfg *timeCursor) []action {
 	var acts []action
 	for _, d := range deploySteps() {
 		acts = append(acts, action{at: cfg.step(9 * time.Minute), name: "deploy " + d.slug + " " + d.env, run: func() {
 			body := map[string]any{"environment": d.env, "version": d.version}
-			if d.challengerVersion > 0 {
-				body["challenger_version"] = d.challengerVersion
-				body["challenger_pct"] = d.challengerPct
-			}
 			flowID := s.flowID(d.slug)
 			if d.requestTag == "" {
 				s.call(d.by, http.MethodPost, "/v1/flows/"+flowID+"/deployments", body, nil)
@@ -466,6 +508,29 @@ func (s *seeder) deployActions(cfg *timeCursor) []action {
 			s.call(d.verdictBy, http.MethodPost,
 				"/v1/flows/"+flowID+"/deployment-requests/"+res.RequestID+"/"+verdictPath(d.verdict),
 				map[string]any{"reason": d.verdictReason}, nil)
+		}})
+	}
+	for _, x := range splitExperiments() {
+		acts = append(acts, action{at: cfg.step(9 * time.Minute), name: "experiment " + x.slug + " " + x.env, run: func() {
+			var created struct {
+				ExperimentID string `json:"experiment_id"`
+			}
+			s.call(actorPriya, http.MethodPost, "/v1/experiments", x.spec(s.flowID(x.slug)), &created)
+			s.setID("experiment:"+x.slug, created.ExperimentID)
+			var started struct {
+				RequestID string `json:"request_id"`
+			}
+			path := "/v1/experiments/" + url.PathEscape(created.ExperimentID)
+			s.call(actorPriya, http.MethodPost, path+"/start", nil, &started)
+			if (started.RequestID != "") != (x.env == "production") {
+				fatalf("experiment %s in %s: launch request %q", x.slug, x.env, started.RequestID)
+			}
+			if started.RequestID != "" {
+				s.clk.Advance(45 * time.Minute) // the checker reviews before deciding
+				s.call(actorMarcus, http.MethodPost,
+					path+"/launch-requests/"+url.PathEscape(started.RequestID)+"/approve",
+					map[string]any{"reason": x.launchReason}, nil)
+			}
 		}})
 	}
 	return acts

@@ -758,15 +758,13 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) {
 }
 
 type deployRequest struct {
-	Environment       string `json:"environment"`
-	Version           int    `json:"version"`
-	ChallengerVersion int    `json:"challenger_version,omitempty"`
-	ChallengerPct     int    `json:"challenger_pct,omitempty"`
-	At                string `json:"at,omitempty"`
-	Until             string `json:"until,omitempty"`
+	Environment string `json:"environment"`
+	Version     int    `json:"version"`
+	At          string `json:"at,omitempty"`
+	Until       string `json:"until,omitempty"`
 }
 
-// deploy makes a flow version (and optional A/B challenger) live in an environment.
+// deploy makes a flow version live in an environment.
 func (s *Service) deploy(w http.ResponseWriter, r *http.Request) {
 	id, ok := httpx.Caller(w, r)
 	if !ok {
@@ -784,11 +782,9 @@ func (s *Service) deploy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	e, err := s.cmd.Deploy(r.Context(), id, domain.DeployVersion{
-		FlowID:            r.PathValue("flow_id"),
-		Environment:       req.Environment,
-		Version:           req.Version,
-		ChallengerVersion: req.ChallengerVersion,
-		ChallengerPct:     req.ChallengerPct,
+		FlowID:      r.PathValue("flow_id"),
+		Environment: req.Environment,
+		Version:     req.Version,
 	})
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, err)
@@ -1207,11 +1203,9 @@ func (s *Service) requestDeployment(w http.ResponseWriter, r *http.Request) {
 	// flow whose live version is unhealthy is exactly the one whose fix must be
 	// proposable. The gates run on the approval, which is the write that goes live.
 	cmd := domain.DeployVersion{
-		FlowID:            r.PathValue("flow_id"),
-		Environment:       req.Environment,
-		Version:           req.Version,
-		ChallengerVersion: req.ChallengerVersion,
-		ChallengerPct:     req.ChallengerPct,
+		FlowID:      r.PathValue("flow_id"),
+		Environment: req.Environment,
+		Version:     req.Version,
 	}
 	var reqID string
 	var e eventlog.Envelope

@@ -223,6 +223,8 @@ export interface FlowDependency {
 
 export interface DeploymentView {
   version: number;
+  // Set only on a deployment made while a deployment could still split traffic. It
+  // keeps serving that split until the environment is next deployed.
   challenger_version?: number;
   challenger_pct?: number;
   previous_version?: number; // the version live before this one (for rollback)
@@ -232,6 +234,7 @@ export interface DeploymentRequest {
   request_id: string;
   environment: Environment;
   version: number;
+  // Set only on a request raised for a traffic split; it can no longer be approved.
   challenger_version?: number;
   challenger_pct?: number;
   schedule_id?: string;
@@ -2128,8 +2131,6 @@ export async function retireReusableComponent(
 export interface DeployInput {
   environment: Environment;
   version: number;
-  challenger_version?: number;
-  challenger_pct?: number;
 }
 
 // deployVersion pins a version live in an environment. The backend refuses a

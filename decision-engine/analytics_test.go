@@ -58,7 +58,7 @@ func TestAnalyticsMetrics(t *testing.T) {
 		if !testutil.Eventually(t, func() bool {
 			fv, _, _ := flows.Read(ctx, rm, id, flowID)
 			d, ok := fv.Deployments["production"]
-			return ok && d.Version == dep.Version && d.ChallengerVersion == dep.ChallengerVersion && d.ChallengerPct == dep.ChallengerPct
+			return ok && d.Version == dep.Version
 		}) {
 			t.Fatal("deployment did not reach the read model")
 		}
@@ -77,8 +77,17 @@ func TestAnalyticsMetrics(t *testing.T) {
 	deployAndWait(domain.DeployVersion{Version: 1})
 	decide(domain.StatusCompleted)
 	decide(domain.StatusCompleted)
-	// 1 challenger decision on v2 (fails loudly).
-	deployAndWait(domain.DeployVersion{Version: 1, ChallengerVersion: 2, ChallengerPct: 100})
+	// 1 challenger decision on v2 (fails loudly), routed by a split deployed
+	// before deployments stopped taking one.
+	if _, err := log.Append(ctx, flowtest.LegacySplit(id, flowID, "production", 1, 2, 100)); err != nil {
+		t.Fatal(err)
+	}
+	if !testutil.Eventually(t, func() bool {
+		fv, _, _ := flows.Read(ctx, rm, id, flowID)
+		return fv.Deployments["production"].ChallengerVersion == 2
+	}) {
+		t.Fatal("the legacy split did not reach the read model")
+	}
 	decide(domain.StatusFailed)
 
 	// Rebuild the metrics read model purely from the decision event stream.

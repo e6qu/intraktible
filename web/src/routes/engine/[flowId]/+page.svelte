@@ -114,6 +114,7 @@
   } from '#lib/api';
   import { toast } from '#lib/toast';
   import { appHref } from '#lib/paths';
+  import { legacySplits } from '#lib/deployments';
   import { diffGraphs, diffIsEmpty } from '#lib/diff';
   import { layoutLanes, type XY } from '#lib/layout';
   import { theme } from '#lib/theme';
@@ -2119,6 +2120,8 @@
     return found?.[1]?.version;
   }
 
+  const splits = $derived(legacySplits(flow?.deployments));
+
   async function submitDeploy() {
     error = '';
     if (!flow) return;
@@ -3532,6 +3535,14 @@
             </span>
           {/each}
         </div>
+        {#each splits as split (split.environment)}
+          <p class="notice" data-testid="legacy-split" data-environment={split.environment}>
+            {split.environment} still sends {split.pct}% of decisions to v{split.challenger} instead of
+            v{split.version}. A deployment no longer splits traffic, so this ends at the next
+            deployment to {split.environment}. To keep comparing the two versions,
+            <a href={appHref('/experiments')}>start an experiment</a>.
+          </p>
+        {/each}
         <div class="row">
           <input
             bind:value={depVersion}
@@ -3819,12 +3830,15 @@
                             class="primary"
                             onclick={() => startDecide(r.request_id, 'approve')}
                             disabled={!roleAtLeast($user?.role, 'approver') ||
-                              r.requested_by === $user?.actor}
-                            title={!roleAtLeast($user?.role, 'approver')
-                              ? 'Requires the approver role'
-                              : r.requested_by === $user?.actor
-                                ? 'Four-eyes: you requested this — a different approver must approve'
-                                : undefined}
+                              r.requested_by === $user?.actor ||
+                              (r.challenger_version ?? 0) > 0}
+                            title={(r.challenger_version ?? 0) > 0
+                              ? 'A deployment no longer splits traffic: reject this request and compare the versions in an experiment'
+                              : !roleAtLeast($user?.role, 'approver')
+                                ? 'Requires the approver role'
+                                : r.requested_by === $user?.actor
+                                  ? 'Four-eyes: you requested this — a different approver must approve'
+                                  : undefined}
                           >
                             Approve
                           </button>
@@ -6830,6 +6844,14 @@
     gap: 1rem;
     margin-bottom: 0.6rem;
     font-size: 0.9rem;
+  }
+  .deploy .notice {
+    margin: 0 0 0.6rem;
+    padding: 0.5rem 0.7rem;
+    border-left: 3px solid var(--warn);
+    background: color-mix(in srgb, var(--warn) 9%, transparent);
+    font-size: 0.9rem;
+    max-width: 70ch;
   }
   .linkbtn {
     background: none;

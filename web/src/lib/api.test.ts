@@ -635,7 +635,7 @@ describe('deployment & maker-checker', () => {
     const r = await requestDeployment(
       'k',
       'f1',
-      { environment: 'production', version: 3, challenger_version: 2, challenger_pct: 10 },
+      { environment: 'production', version: 3 },
       fetcher
     );
     expect(r.request_id).toBe('req-9');

@@ -267,7 +267,7 @@ func amlGraphV2() map[string]any {
 }
 
 // v3 adds the structuring heuristics (Starlark) the champion misses — the
-// staging challenger arm measures how many extra referrals they produce.
+// staging experiment measures how many extra referrals they produce.
 func amlGraphV3() map[string]any {
 	nodes := append(amlCoreNodes(true),
 		gnode("struct", "code", "Structuring heuristics", "Enrich", map[string]any{

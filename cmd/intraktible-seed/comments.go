@@ -88,13 +88,13 @@ func threadSeeds(bySeed map[string]*decideSlot) []threadSeed {
 			{actorMarcus, "@ava.chen confirming the adverse-action wording with compliance: DTI_TOO_HIGH must cite the ratio, not the band label — Reg B wants the specific reason.", 8, false},
 		}},
 		{"flow", flowSubject("aml-screening"), []commentSeed{
-			{actorPriya, "v3 catches sub-threshold structuring (5+ deposits under $10k in 30 days) that v2 clears — the staging challenger exists to measure exactly that gap.", 19, false},
+			{actorPriya, "v3 catches sub-threshold structuring (5+ deposits under $10k in 30 days) that v2 clears — the staging experiment exists to measure exactly that gap.", 19, false},
 			{actorDiego, "Two of the referrals it added were payroll batches (Hooli again). Can the code node exempt whitelisted recurring corridors before we promote?", 16, true},
 			{actorPriya, "That is what the TXN-9920 pre-approval is for — honored corridors skip the flow entirely, so the heuristic never sees them.", 15, true},
 			{actorMarcus, "SAR narrative node pushes p50 latency over the 200ms monitor — expected, the AI call dominates. Alert threshold stays as a forcing function.", 12, false},
 		}},
 		{"flow", flowSubject("card-fraud"), []commentSeed{
-			{actorPriya, "v4 runs as a 15% production challenger — same graph, plus the trusted-customer rules that shade the probability before banding.", 30, false},
+			{actorPriya, "v4 takes 15% of production in the trusted-customer experiment — same graph, plus the trusted-customer rules that shade the probability before banding.", 30, false},
 			{actorDiego, "Block rate is holding under the 15% monitor so far; watching FRAUD_REVIEW referral volume before we widen the arm.", 22, true},
 		}},
 		{"flow", flowSubject("dispute-triage"), []commentSeed{

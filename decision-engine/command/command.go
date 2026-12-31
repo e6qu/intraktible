@@ -309,8 +309,13 @@ func (h *Handler) ImportFlow(ctx context.Context, id identity.Identity, cmd doma
 	}
 }
 
-// Deploy makes a version (and optional challenger) live in an environment. It
-// fails loudly if the flow or a referenced version does not exist.
+// ErrChallengerRetired refuses a new deployment-level traffic split. A deployment
+// that already carries one keeps serving and replaying until the environment is
+// next deployed.
+var ErrChallengerRetired = errors.New("decision-engine: a deployment no longer splits traffic")
+
+// Deploy makes a version live in an environment. It fails loudly if the flow or
+// the version does not exist.
 func (h *Handler) Deploy(ctx context.Context, id identity.Identity, cmd domain.DeployVersion) (eventlog.Envelope, error) {
 	if err := id.Valid(); err != nil {
 		return eventlog.Envelope{}, err
@@ -337,15 +342,10 @@ func (h *Handler) Deploy(ctx context.Context, id identity.Identity, cmd domain.D
 	if cmd.Version > agg.latest {
 		return eventlog.Envelope{}, fmt.Errorf("decision-engine: version %d not published (latest is %d)", cmd.Version, agg.latest)
 	}
-	if cmd.ChallengerVersion > agg.latest {
-		return eventlog.Envelope{}, fmt.Errorf("decision-engine: challenger version %d not published (latest is %d)", cmd.ChallengerVersion, agg.latest)
-	}
 	payload, err := json.Marshal(events.FlowVersionDeployed{
-		FlowID:            cmd.FlowID,
-		Environment:       cmd.Environment,
-		Version:           cmd.Version,
-		ChallengerVersion: cmd.ChallengerVersion,
-		ChallengerPct:     cmd.ChallengerPct,
+		FlowID:      cmd.FlowID,
+		Environment: cmd.Environment,
+		Version:     cmd.Version,
 	})
 	if err != nil {
 		return eventlog.Envelope{}, fmt.Errorf("decision-engine: marshal deployed: %w", err)
@@ -384,9 +384,6 @@ func (h *Handler) requestDeployment(ctx context.Context, id identity.Identity, c
 		if until != nil && !until.After(*at) {
 			return "", eventlog.Envelope{}, fmt.Errorf("decision-engine: until must be after at")
 		}
-		if cmd.ChallengerVersion != 0 || cmd.ChallengerPct != 0 {
-			return "", eventlog.Envelope{}, fmt.Errorf("decision-engine: scheduled deployments do not support a challenger")
-		}
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -398,14 +395,13 @@ func (h *Handler) requestDeployment(ctx context.Context, id identity.Identity, c
 	if !ok {
 		return "", eventlog.Envelope{}, fmt.Errorf("decision-engine: unknown flow %q", cmd.FlowID)
 	}
-	if cmd.Version > agg.latest || cmd.ChallengerVersion > agg.latest {
+	if cmd.Version > agg.latest {
 		return "", eventlog.Envelope{}, fmt.Errorf("decision-engine: version not published (latest is %d)", agg.latest)
 	}
 	reqID := h.newID()
 	payload, err := json.Marshal(events.DeploymentRequested{
 		RequestID: reqID, FlowID: cmd.FlowID, Environment: cmd.Environment,
-		Version: cmd.Version, ChallengerVersion: cmd.ChallengerVersion, ChallengerPct: cmd.ChallengerPct,
-		At: at, Until: until,
+		Version: cmd.Version, At: at, Until: until,
 	})
 	if err != nil {
 		return "", eventlog.Envelope{}, fmt.Errorf("decision-engine: marshal requested: %w", err)
@@ -447,14 +443,19 @@ func (h *Handler) ApproveDeployment(ctx context.Context, id identity.Identity, f
 		if req.superseded {
 			return eventlog.Envelope{}, fmt.Errorf("decision-engine: deployment request %q is stale — %s has been deployed since it was raised; reject it and request again", reqID, req.env)
 		}
+		// A request raised while a deployment could still split traffic is not
+		// approved into a new split.
+		if req.challengerVersion != 0 {
+			return eventlog.Envelope{}, fmt.Errorf("%w: deployment request %q sends %d%% of traffic to version %d; reject it, request version %d alone, and compare the two in an experiment",
+				ErrChallengerRetired, reqID, req.challengerPct, req.challengerVersion, req.version)
+		}
 		var scheduleID string
 		if req.at != nil {
 			scheduleID = h.newID()
 		}
 		payload, err := json.Marshal(events.DeploymentApproved{
 			RequestID: reqID, FlowID: flowID, Environment: req.env,
-			Version: req.version, ChallengerVersion: req.challengerVersion, ChallengerPct: req.challengerPct,
-			Reason: reason, ScheduleID: scheduleID, At: req.at, Until: req.until,
+			Version: req.version, Reason: reason, ScheduleID: scheduleID, At: req.at, Until: req.until,
 		})
 		if err != nil {
 			return eventlog.Envelope{}, fmt.Errorf("decision-engine: marshal approved: %w", err)

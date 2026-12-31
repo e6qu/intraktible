@@ -3603,10 +3603,12 @@ func TestDecisionsVariantFilterSeparatesArms(t *testing.T) {
 		api.Request(t, http.MethodPost, "/v1/flows/"+created.FlowID+"/versions",
 			map[string]any{"graph": flowtest.ConstGraph(out)}, http.StatusCreated, nil)
 	}
-	// v1 champion, v2 challenger at 50%.
+	// A deployment request no longer takes a split.
 	api.Request(t, http.MethodPost, "/v1/flows/"+created.FlowID+"/deployments",
 		map[string]any{"environment": "staging", "version": 1, "challenger_version": 2, "challenger_pct": 50},
-		http.StatusCreated, nil)
+		http.StatusBadRequest, nil)
+	// v1 champion, v2 challenger at 50%, deployed before that.
+	api.Append(t, flowtest.LegacySplit(api.Identity, created.FlowID, "staging", 1, 2, 50))
 
 	const perArm = 3
 	for i := 0; i < perArm*2; i++ {

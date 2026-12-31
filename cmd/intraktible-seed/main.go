@@ -405,13 +405,24 @@ func spotCheck(srv *server.Server) string {
 		} `json:"experiments"`
 	}
 	get("/v1/experiments", &experiments)
-	requireEq("experiments", len(experiments.Experiments), 2)
+	requireEq("experiments", len(experiments.Experiments), 2+len(splitExperiments()))
 	experimentStates := map[string]int{}
 	for _, experiment := range experiments.Experiments {
 		experimentStates[experiment.State]++
 	}
 	requireEq("completed experiments", experimentStates["completed"], 1)
 	requireEq("pending experiment launches", experimentStates["pending_launch"], 1)
+	requireEq("running experiments", experimentStates["running"], len(splitExperiments()))
+	// Each running comparison must have routed real traffic to its second version.
+	for _, x := range splitExperiments() {
+		var arm struct {
+			Total int `json:"total"`
+		}
+		get("/v1/decisions?limit=1&variant=challenger&env="+x.env+"&flow="+x.slug, &arm)
+		if arm.Total == 0 {
+			fatalf("round trip: experiment on %s in %s routed no decision to version %d", x.slug, x.env, x.challenger)
+		}
+	}
 
 	var populationJobs struct {
 		Jobs []struct {

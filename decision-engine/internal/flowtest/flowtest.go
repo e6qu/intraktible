@@ -7,9 +7,47 @@ package flowtest
 import (
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/e6qu/intraktible/decision-engine/events"
+	"github.com/e6qu/intraktible/platform/eventlog"
+	"github.com/e6qu/intraktible/platform/identity"
 )
+
+// LegacySplit is the event a deployment recorded while it could still send a
+// percentage of traffic to a second version. No command writes it any more; a
+// test appends it to stand in for a log written before that was retired.
+func LegacySplit(id identity.Identity, flowID, environment string, version, challenger, pct int) eventlog.Envelope {
+	payload, err := json.Marshal(events.FlowVersionDeployed{
+		FlowID: flowID, Environment: environment, Version: version,
+		ChallengerVersion: challenger, ChallengerPct: pct,
+	})
+	if err != nil {
+		panic(fmt.Sprintf("flowtest: marshal legacy split: %v", err))
+	}
+	return eventlog.Envelope{
+		Org: id.Org, Workspace: id.Workspace, Actor: id.Actor,
+		Stream: events.StreamFlows, Type: events.TypeFlowVersionDeployed,
+		Time: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), Payload: payload,
+	}
+}
+
+// LegacySplitRequest is the request for such a deployment, left pending in a
+// log written before the split was retired.
+func LegacySplitRequest(id identity.Identity, requestID, flowID, environment string, version, challenger, pct int) eventlog.Envelope {
+	payload, err := json.Marshal(events.DeploymentRequested{
+		RequestID: requestID, FlowID: flowID, Environment: environment, Version: version,
+		ChallengerVersion: challenger, ChallengerPct: pct,
+	})
+	if err != nil {
+		panic(fmt.Sprintf("flowtest: marshal legacy split request: %v", err))
+	}
+	return eventlog.Envelope{
+		Org: id.Org, Workspace: id.Workspace, Actor: id.Actor,
+		Stream: events.StreamFlows, Type: events.TypeDeploymentRequested,
+		Time: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), Payload: payload,
+	}
+}
 
 // FailingGraph is a valid graph whose Assignment references an undefined field,
 // so every decision through it fails loudly at node "a".

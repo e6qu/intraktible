@@ -2,7 +2,7 @@
 
 // Decision traffic: ~420 decisions over ~30 days generated through the REAL
 // decide API. Volume follows a day/night rhythm, environments and versions
-// follow each flow's deployments (challenger arms included), a handful of
+// follow each flow's deployments and running experiments, a handful of
 // decisions fail mid-graph on inputs that genuinely fail, three suspend at
 // durable human-review holds, and the pre-approved entities are honored on the
 // fast path. Every completed decision's disposition is asserted against the
@@ -175,10 +175,10 @@ func trafficProfiles() map[string]*trafficProfile {
 	}
 	// The sandbox arm runs the v3 structuring heuristics champion: sub-threshold
 	// deposit patterns refer there (production's v2 champion clears them — the
-	// staging challenger experiment exists to measure exactly that gap).
+	// staging experiment exists to measure exactly that gap).
 	baseAML := profiles["aml-screening"].input
 	profiles["aml-screening"].input = func(j int, band, company string) map[string]any {
-		if band == "refer" && j%6 == 4 { // sandbox slots (envs[4]) run v3 with no challenger
+		if band == "refer" && j%6 == 4 { // sandbox slots (envs[4]) run v3 with no experiment
 			return amlInputRaw(8600+float64(j%3)*300, "US", "US", 8, 5+float64(j%3), 0.6, company)
 		}
 		return baseAML(j, band, company)
