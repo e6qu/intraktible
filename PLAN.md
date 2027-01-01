@@ -799,6 +799,59 @@ other, and a replaced process that something restarts takes it back
 ([DEPLOY](docs/DEPLOY.md#upgrades-rollbacks-and-read-models) says what to do then). A document
 the Postgres store had to envelope is opaque to a query written against the JSONB column.
 
+### 8b.9d Tranche E15 — upgrades that do not stop the read side
+
+**Why this, and why now.** E14 made an upgrade correct and left it expensive. The first process
+of a new build reads the whole event log into memory and replays it in one transaction that
+holds the lock every projection writer takes. Measured on 2027-01-01: the heap a rebuild needs
+grows in step with the log (40 MB at 50,000 small events, 164 MB at 200,000), and the seeded
+history replays at 57 µs an event into SQLite and 267 µs into Postgres. A deployment whose
+recovery once read 345,970 events would hold all of them in memory and stop applying events to
+its read models for a minute and a half at every release; at ten million events that is most of
+an hour and several gigabytes. While it lasts the replicas still serving cannot apply an event,
+so a decision just made is not yet in the read model it is read from, and when it ends they are
+replaced all at once. The owner left the choice of next work to the builder again (2027-01-01);
+this is E14's own stated limit, and it is the one an operator meets at every release.
+
+*Outcome:* a release starts beside the one it replaces without stopping it. Its rebuild uses
+memory and transactions of a fixed size whatever the length of the history, survives being
+interrupted, and the replicas of the old build go on applying events and serving until the
+rollout removes them.
+
+- **Each build keeps its own read models.** A projector's documents live in collections named
+  for the build that wrote them, and each build has its own progress document and its own lock.
+  Two builds on one store no longer take it from each other: each applies every event to its
+  own copy. What a process serves is still what its own code folded from the whole log.
+- **A rebuild is paged and resumable.** The log is read a page at a time and applied in bounded
+  transactions that each record progress, so memory and lock time do not grow with the history,
+  and a process killed partway resumes where it stopped. The process is not ready until it has
+  caught up.
+- **Read models nobody runs are retired.** A process marks its build alive at a fixed interval.
+  A build whose mark has not moved between two looks, and is older than a retention window the
+  operator sets (an hour by default), has its read models deleted, one collection at a time.
+  Within the window a rollback finds its read models where it left them and replays only what
+  it missed; after it, a rollback rebuilds, beside the running release.
+- **The layout of earlier releases is one more set to retire.** Their read models sit in the
+  unnamed collections and are left alone, so replicas of the earlier release keep working
+  through the rollout; once their progress has not moved for the retention window the
+  collections are cleared and their checkpoint is replaced with one they cannot read.
+- **The log is read in pages everywhere it was read whole.** Every log backend answers a bounded
+  read, and the runtime's catch-up after a gap and the two service cursors use it.
+- **"Replaced" goes away.** A process whose read models are deleted under it has been left
+  running past its retention window with no sign of life; that is a failure, it reports one, and
+  a restart rebuilds.
+
+*Exit evidence:* a rebuild never asks the log for more than a page, whatever the length of the
+log; a rebuild stopped partway resumes and applies each event once; while one build rebuilds,
+a running process of another build applies new events and serves them, and afterwards both
+hold every event; a build not seen for the retention window is retired and its documents are
+gone, while a build still alive is not, whatever the clocks say; a rollback inside the window
+replays only the tail; a store in the earlier layout is served through the upgrade and then
+cleared; two differently built copies of the compiled program run on one SQLite log and store,
+the first stays ready and current while the second rebuilds, and the first's read models are
+gone after the window; and a rebuild of a million events is timed on SQLite and on Postgres
+with its peak memory.
+
 ### 8b.10 Parallel organisational release track
 
 No code PR can manufacture customer trust or regulatory evidence. A production offering also requires
