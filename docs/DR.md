@@ -100,13 +100,12 @@ proved by `TestBackupRestoreReplayRoundTrip` and `TestBackupRestoreCLIRoundTrip`
   canonical order is retained where replay safety requires it).
 - **Per-tenant reads, replay, and claims.** Reads and `replay` are scoped by
   `(org, workspace)` key prefix; cross-tenant isolation is enforced there and
-  covered by `TestCrossTenantIsolation`. One known exception on the write side: the
-  command folds for packs, providers, and communication channels do not filter by
-  tenant (BUGS.md F-1). Optimistic-concurrency claims
+  covered by `TestCrossTenantIsolation`, and a command that folds a stream reads one
+  tenant's events (`platform/eventlog/command_scope_test.go`). Optimistic-concurrency claims
   (`Envelope.Unique`) fence exactly-once outcomes per tenant across replicas.
 - **Eventual consistency for read models.** Projections are rebuilt views over the
-  log. A single writer at a time (a locked progress row on durable stores) makes
-  multi-replica apply exactly-once; `/readyz` gates a catching-up replica, and the optional
+  log, kept for each build of the program. A single writer at a time for each build
+  (its locked progress record on durable stores) makes multi-replica apply exactly-once; `/readyz` gates a catching-up replica, and the optional
   `INTRAKTIBLE_MAX_PROJECTION_LAG` backpressure sheds reads past a lag bound.
 - **Leader-elected background work.** Scheduler sweeps (monitor, drift, deploy,
   retention, SLA, governance, modeling) elect one leader per epoch via event-log

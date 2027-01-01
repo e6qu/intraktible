@@ -72,6 +72,19 @@ keys and documents, including a NUL byte in a key and any valid JSON in a docume
 `platform/store/contract_test.go` runs on each of them, and a new backend is added
 to it.
 
+**Read the store the runtime hands out.** In a durable store each build of the program
+keeps its read models under names of its own, so a read model is found only through
+`projection.Runtime.Store()`; the store the runtime was given holds none under a bare
+name. `server.New` passes that view to everything it builds. What is not a read model
+(sessions, keys, SCIM, erasure records, stored content) is where it always was, through
+the same view.
+
+## Walking the log
+`eventlog.Log.Read` returns everything from a sequence on, in memory. Use it for a
+stream that is known to be short. To walk the log, use `eventlog.Each` or `ReadPage`:
+a page at a time, so that the cost does not grow with the history
+(`platform/eventlog/page_test.go` holds every backend to the same pages).
+
 ## Projector contract
 - **A projector reads and writes only the collections it lists** in `Collections()`.
   The runtime hands it a view of the store that refuses anything else. This is what
@@ -80,10 +93,15 @@ to it.
 - **Content that must stop being held** when an event says so may be deleted in the same
   transaction by a projector that declares it (`projection.Disposer`): delete only, from
   a collection no projector owns, under keys that are never reused.
-- **Nothing is bumped when a projector changes.** A durable store records the build that
-  wrote each read model, and the build is the digest of the program itself; a different
-  build rebuilds. Do not add a version number, a migration, or a backfill for a
-  projection: change the projector, and the next start replays the log through it.
+- **Nothing is bumped when a projector changes.** A durable store keeps read models for
+  each build, and the build is the digest of the program itself; a different build
+  builds its own from the log. Do not add a version number, a migration, or a backfill
+  for a projection: change the projector, and the next release replays the log through it.
+- **A cache computed from read models is listed by a projector too,** though no projector
+  writes it (`context_feature_values`). That is what makes it per build and empties it on
+  a rebuild; left under a bare name it would serve one build what another computed.
+- **A collection name never contains `@`,** which separates a collection from the build
+  that keeps it.
 
 ## Container image pins
 

@@ -83,8 +83,8 @@ Around them:
 
 ### 3.1 The event log (`platform/eventlog`)
 
-An append-only, totally ordered log behind a small interface: `Append`, `Read`, `ReadStream`,
-`ReadTenantStream`, and `Subscribe`. Backends: a segmented, self-archiving **file WAL**
+An append-only, totally ordered log behind a small interface: `Append`, `Read`, `ReadPage`,
+`ReadStream`, `ReadTenantStream`, and `Subscribe`. Backends: a segmented, self-archiving **file WAL**
 (single-process), **SQLite** (shared across processes on one host), **Postgres** (the multi-replica
 default), and **NATS JetStream**. Events are immutable JSON envelopes
 `{id, org, workspace, stream, type, time, actor, seq, payload, unique?}`.
@@ -97,9 +97,11 @@ backend passes one shared claim-contract test.
 
 - **Commands** validate against the pure domain, then append events.
 - **Projections** consume the log and maintain JSONB read models in the store (memory, SQLite, or
-  Postgres). A durable store records, for each projector, the last event applied and the build
-  that applied it: the same build resumes, another build rebuilds from the log, and the locked
-  progress row is the single-writer lock across replicas and across processes split by module.
+  Postgres). A durable store keeps read models for each build of the program, with the last
+  event each projector applied: the same build resumes, another builds its own from the log a
+  page at a time beside the one serving, and a build's locked record is its single-writer lock
+  across replicas and across processes split by module. Read models no process runs are retired
+  after a retention window.
   Reads are eventually consistent, and commands return the sequence a client waits for.
 - **Replay** rebuilds projections from the log, or re-runs a decision from its recorded inputs and
   effects.

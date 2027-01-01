@@ -147,7 +147,7 @@ func (s *SQLite) Get(ctx context.Context, collection, key string) (json.RawMessa
 		return s.db.QueryRowContext(ctx,
 			`SELECT doc FROM docs WHERE collection = ? AND key = ?`, collection, key).Scan(&doc)
 	})
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
 	}
 	if err != nil {
@@ -321,7 +321,7 @@ func (t *sqliteTx) Get(ctx context.Context, collection, key string) (json.RawMes
 	var doc string
 	err := t.tx.QueryRowContext(ctx,
 		`SELECT doc FROM docs WHERE collection = ? AND key = ?`, collection, key).Scan(&doc)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
 	}
 	if err != nil {

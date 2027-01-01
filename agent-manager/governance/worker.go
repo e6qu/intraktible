@@ -96,30 +96,27 @@ func assistWorkerHealth(assistID string) string {
 func (s *Service) RecoverAssists(ctx context.Context) (int, error) {
 	s.workerMu.Lock()
 	defer s.workerMu.Unlock()
-	events, err := s.cmd.log.Read(ctx, s.assistCursor)
-	if err != nil {
-		return 0, fmt.Errorf("agent governance: scan durable assists: %w", err)
-	}
 	nextCursor := s.assistCursor
 	affected := make(map[assistResource]bool)
-	for _, event := range events {
+	// A page at a time: the first scan after a start walks the whole log.
+	err := eventlog.Each(ctx, s.cmd.log, s.assistCursor, func(event eventlog.Envelope) error {
 		nextCursor = event.Seq
 		if event.Stream != Stream {
-			continue
+			return nil
 		}
 		assistID, relevant, err := durableAssistEventID(event)
 		if err != nil {
-			return 0, err
+			return err
 		}
 		if !relevant {
-			continue
+			return nil
 		}
 		resource := assistResource{event.Org, event.Workspace, assistID}
 		affected[resource] = true
 		if event.Type == TypeAssistRequested {
 			var request AssistRequested
 			if err := json.Unmarshal(event.Payload, &request); err != nil {
-				return 0, fmt.Errorf(
+				return fmt.Errorf(
 					"agent governance: decode assist request seq %d: %w", event.Seq, err,
 				)
 			}
@@ -127,6 +124,10 @@ func (s *Service) RecoverAssists(ctx context.Context) (int, error) {
 				Org: event.Org, Workspace: event.Workspace, Actor: request.RequestedBy,
 			}
 		}
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("agent governance: scan durable assists: %w", err)
 	}
 	candidates := make(map[assistResource]bool, len(s.activeAssists)+len(affected))
 	for resource, active := range s.activeAssists {

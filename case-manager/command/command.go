@@ -900,13 +900,10 @@ func (h *Handler) caseExists(ctx context.Context, id identity.Identity, caseID s
 // refreshKnownCases folds the log events appended since the last call into the
 // opened-case set. Caller holds h.mu. Reading through to head keeps the set
 // current (read-after-write), while the incremental fromSeq avoids re-scanning
-// the whole log on every mutation.
+// the whole log on every mutation. The log is walked a page at a time: the first
+// call after a start reads all of it, and must not hold all of it.
 func (h *Handler) refreshKnownCases(ctx context.Context) error {
-	evs, err := h.log.Read(ctx, h.casesFoldedSeq+1)
-	if err != nil {
-		return fmt.Errorf("case-manager: read log: %w", err)
-	}
-	for _, e := range evs {
+	err := eventlog.Each(ctx, h.log, h.casesFoldedSeq+1, func(e eventlog.Envelope) error {
 		switch e.Type {
 		case events.TypeReviewRequested:
 			var p events.ReviewRequested
@@ -924,6 +921,10 @@ func (h *Handler) refreshKnownCases(ctx context.Context) error {
 		if e.Seq > h.casesFoldedSeq {
 			h.casesFoldedSeq = e.Seq
 		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("case-manager: fold the log into the opened cases: %w", err)
 	}
 	return nil
 }

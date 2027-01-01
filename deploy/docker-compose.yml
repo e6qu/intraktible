@@ -21,7 +21,8 @@
 # SQLite log replaces the single-process file WAL for this topology (D18). The store
 # records progress for each read model, so a process applies only its own modules'
 # and never skips an event another process reached first; every service must run
-# the same image (docs/DEPLOY.md, "Upgrades, rollbacks, and read models").
+# the same image to read the read models the others keep (docs/DEPLOY.md,
+# "Upgrades, rollbacks, and read models").
 services:
   intraktible:
     build:

@@ -6,7 +6,7 @@ New here? Start at [../AGENTS.md](../AGENTS.md). The building blocks every compo
 (see [../PLAN.md](../PLAN.md) §5):
 
 - **Log and views:** `eventlog/` (append-only log: file WAL, SQLite, Postgres, NATS) ·
-  `projection/` (runtime, per-projector progress owned by a build, rebuild) · `store/` (memory, SQLite, Postgres JSONB).
+  `projection/` (runtime; read models and progress kept for each build, paged rebuild, retirement) · `store/` (memory, SQLite, Postgres JSONB).
 - **Identity and access:** `identity/` · `auth/` (API keys, sessions, OIDC, SAML) · `scim/` ·
   `httpx/` (server, middleware, route authorization).
 - **Data protection:** `secretbox/` · `kms/` · `erasure/` · `privacy/` · `consent/` · `sharing/` ·
