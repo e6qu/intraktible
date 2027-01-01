@@ -803,7 +803,7 @@ the Postgres store had to envelope is opaque to a query written against the JSON
 
 ### 8b.9d Tranche E15 — upgrades that do not stop the read side
 
-**Delivered** (2027-01-01); exit evidence below is met, with one item proven one level lower
+**Delivered by PR #200** (2027-01-01); exit evidence below is met, with one item proven one level lower
 than it was planned (see *What the evidence is*).
 
 **Why this, and why now.** E14 made an upgrade correct and left it expensive. The first process

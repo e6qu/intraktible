@@ -23,7 +23,7 @@ The owner left the choice of next work to the builder, three times now; this
 was E14's own stated limit and the one an operator meets at every release. No
 new dependency.
 
-**State:** branch `e15-upgrades-that-do-not-stop`, cut from `2c70fe4`. Built;
+**State:** branch `e15-upgrades-that-do-not-stop`, cut from `2c70fe4`, PR #200. Built;
 exit evidence met (PLAN §8b.9d). Nothing is scheduled after it.
 
 ## Standing rules (user-issued, non-negotiable)

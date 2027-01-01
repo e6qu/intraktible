@@ -14,8 +14,8 @@ Each entry carries the evidence needed to act on it cold; the one-line register 
 
 The corrective program (PLAN §8b.9a, E9–E12) and E13 (§8b.9b, PR #198) are complete.
 
-E14 (§8b.9c, PR #199) is merged. E15 (§8b.9d) is built and its exit evidence is met; it is on
-branch `e15-upgrades-that-do-not-stop`, waiting for the owner to merge. Nothing is scheduled
+E14 (§8b.9c, PR #199) is merged. E15 (§8b.9d) is built and its exit evidence is met; it is
+PR #200, waiting for the owner to merge. Nothing is scheduled
 after it: the next tranche is the owner's choice, or the builder's if the owner leaves it again.
 
 ### Carried over

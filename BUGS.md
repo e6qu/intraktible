@@ -43,7 +43,7 @@ tenant-stream indexes and paged history (phase 10); legal hold, retention,
 consent, GLBA opt-out, reconsideration, contest, and compliance registers
 (phase 11).
 
-Closed by E15 (PLAN.md §8b.9d): **F-28, high** — the first start of a release read the whole
+Closed by E15 (PR #200, PLAN.md §8b.9d): **F-28, high** — the first start of a release read the whole
 event log into memory and replayed it in one transaction that held the lock every projection
 writer takes, so memory grew with the history (164 MB at 200,000 small events), the processes
 still serving applied nothing until it ended, and then all of them left the pool at once. Each
