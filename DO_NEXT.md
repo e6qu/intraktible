@@ -14,9 +14,9 @@ Each entry carries the evidence needed to act on it cold; the one-line register 
 
 The corrective program (PLAN §8b.9a, E9–E12) and E13 (§8b.9b, PR #198) are complete.
 
-E14 (§8b.9c) is built and its exit evidence is met; it is PR #199, waiting for the owner to
-merge. Nothing is scheduled after it: the next tranche is the owner's choice, or the builder's
-if the owner leaves it again.
+E14 (§8b.9c, PR #199) is merged. E15 (§8b.9d) is built and its exit evidence is met; it is on
+branch `e15-upgrades-that-do-not-stop`, waiting for the owner to merge. Nothing is scheduled
+after it: the next tranche is the owner's choice, or the builder's if the owner leaves it again.
 
 ### Carried over
 
@@ -26,11 +26,12 @@ if the owner leaves it again.
 2. **CI image pulls are anonymous.** ECR Public rate-limits the shared runner addresses now and
    then (`toomanyrequests: Data limit exceeded`), which fails a job before its tests run.
    Authenticating the pulls or choosing another mirror would stop it; not decided.
-3. **Left open by E14,** none started, none scheduled: a rebuild reads the whole log into memory
-   and runs in one transaction (`bootstrapDurable`, `platform/projection/projection.go`), and
-   nothing larger than the seeded 10,488 events has been timed; a replaced process that
-   something restarts takes the store back, and only an operator's `rollout restart` settles
-   it (docs/DEPLOY.md).
+3. **Left open by E15,** none started, none scheduled: while two builds run, every event is
+   applied twice and the store holds two copies of the read models for the retention window;
+   a release that changes one projector still rebuilds all of them, because the build is the
+   whole program (`platform/projection/build.go`); retirement by two compiled programs is not
+   tested, only in the runtime with a moved clock (`platform/projection/ownership_test.go`);
+   nothing has been measured on a managed Postgres or under sustained write load.
 4. **Left open by E13,** none started, none scheduled: the sandbox quick fit
    (`POST /v1/models/train`) is logistic-only; no alert is sent on an input's stability index,
    only on the prediction index (`decision-engine/models/scheduler.go`).

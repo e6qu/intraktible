@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -384,11 +385,15 @@ func TestConformanceIsTestedPerEnvironmentAgainstTheSchema(t *testing.T) {
 func TestAFetchRunsUnderTheDeclaredContract(t *testing.T) {
 	p := start(t)
 	target := newUpstream(t, `{"score":1}`)
-	p.defineHTTP(t, "bureau-prod", target)
+	// A circuit is the process's, as a connector's health is, and this test opens
+	// one: a name of its own keeps a second run in the same process from meeting
+	// the circuit the first left open.
+	connector := "bureau-prod-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	p.defineHTTP(t, connector, target)
 	version := p.install(t, "bureau", contract(map[string]any{
 		"timeout_seconds": 1, "max_retries": 2, "circuit_breaker_failure_threshold": 2,
 	}))
-	p.serve(t, "bureau", version, "production", "bureau-prod")
+	p.serve(t, "bureau", version, "production", connector)
 
 	// A transient failure is retried up to the bound: one attempt and two retries.
 	target.answer(http.StatusServiceUnavailable, `{}`, 0)
@@ -426,11 +431,14 @@ func TestAFetchRunsUnderTheDeclaredContract(t *testing.T) {
 		t.Fatalf("a 400 was attempted %d times, want once", attempts)
 	}
 	// An attempt that outlasts the declared timeout is cut off and classed as one.
-	slow.answer(http.StatusOK, `{"score":1}`, 3*time.Second)
+	const upstreamDelay = 3 * time.Second
+	slow.answer(http.StatusOK, `{"score":1}`, upstreamDelay)
 	started := time.Now()
 	p.fetch(t, "slow", "production", 502)
-	if elapsed := time.Since(started); elapsed > 2500*time.Millisecond {
-		t.Fatalf("the fetch took %s, want it cut off at the declared 1s timeout", elapsed)
+	// An attempt that was not cut off cannot end before the upstream answers; how
+	// soon after the declared second it ends depends on how busy the machine is.
+	if elapsed := time.Since(started); elapsed >= upstreamDelay {
+		t.Fatalf("the fetch took %s, want it cut off at the declared 1s timeout, before the upstream answered", elapsed)
 	}
 	slowHealth := p.health(t, "slow", "production")
 	if slowHealth.Failures["timeout"] != 1 || slowHealth.Failures["failed"] != 1 || slowHealth.LatencyMsMax < 900 {

@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"net"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -21,5 +22,18 @@ func TestRunRejectsOccupiedListenerBeforeStartingWorkers(t *testing.T) {
 	err = run(listener.Addr().String(), t.TempDir(), "all", "all", "", "unavailable", "unavailable", "development", time.Hour)
 	if !errors.Is(err, syscall.EADDRINUSE) {
 		t.Fatalf("startup returned %v; want the occupied-listener error", err)
+	}
+}
+
+func TestServeRefusesARetentionThatIsNotAPositiveDuration(t *testing.T) {
+	for _, given := range []string{"soon", "0s", "-1h", "60"} {
+		err := serveCmd([]string{"--read-model-retention=" + given})
+		if err == nil || !strings.Contains(err.Error(), "--read-model-retention") {
+			t.Errorf("serve started with --read-model-retention=%s: %v", given, err)
+		}
+	}
+	t.Setenv("INTRAKTIBLE_READ_MODEL_RETENTION", "an hour")
+	if err := serveCmd(nil); err == nil || !strings.Contains(err.Error(), "an hour") {
+		t.Errorf("serve started with INTRAKTIBLE_READ_MODEL_RETENTION set to words: %v", err)
 	}
 }

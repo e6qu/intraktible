@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -65,10 +64,7 @@ func eachDurableStore(t *testing.T, test func(t *testing.T, open func() store.St
 		}, build)
 	})
 	t.Run("postgres", func(t *testing.T) {
-		dsn := os.Getenv("INTRAKTIBLE_TEST_POSTGRES")
-		if dsn == "" {
-			t.Skip("set INTRAKTIBLE_TEST_POSTGRES (a pgx DSN) to run this on Postgres")
-		}
+		dsn := testutil.PostgresSchema(t)
 		test(t, func() store.Store {
 			st, err := store.NewPostgres(context.Background(), dsn)
 			if err != nil {
@@ -500,13 +496,17 @@ func aLiveBuildIsNotRetiredWhateverTheClocksSay(t *testing.T, open func() store.
 	log := eventlog.NewMemory()
 	appendEvent(t, log, "a")
 	yesterday := func() time.Time { return time.Now().Add(-24 * time.Hour) }
-	slow := projection.New(log, open(), counter{}).AsBuild(build + "-1").Pacing(10 * time.Millisecond).Clocked(yesterday)
+	// The pace is what a live build may let pass without marking itself. It is long
+	// enough here that a machine busy with other tests does not hold the build up
+	// for longer, which would make it, by its own contract, not alive.
+	const pace = 250 * time.Millisecond
+	slow := projection.New(log, open(), counter{}).AsBuild(build + "-1").Pacing(pace).Clocked(yesterday)
 	run(t, slow)
-	other := projection.New(log, open(), counter{}).AsBuild(build + "-2").Pacing(10 * time.Millisecond).Keeping(time.Hour)
+	other := projection.New(log, open(), counter{}).AsBuild(build + "-2").Pacing(pace).Keeping(time.Hour)
 	run(t, other)
 
-	// Long enough for the other build to look many times.
-	time.Sleep(600 * time.Millisecond)
+	// Long enough for the other build to look several times.
+	time.Sleep(10 * pace)
 	appendEvent(t, log, "b")
 	if !testutil.EventuallyWithin(t, 10*time.Second, func() bool { return readCount(t, served(t, slow)) == 2 }) {
 		t.Fatalf("the live build holds %d of 2 events (err %v)", readCount(t, served(t, slow)), slow.Err())

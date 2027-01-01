@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strconv"
 	"sync"
@@ -276,19 +275,13 @@ func BenchmarkDurableApplyFullSet(b *testing.B) {
 // single-writer guarantee rests on SELECT … FOR UPDATE row locking (SQLite's
 // variant leans on its global writer mutex instead). Skipped without a DSN.
 func TestMultiReplicaNoDoubleApplyPostgres(t *testing.T) {
-	dsn := os.Getenv("INTRAKTIBLE_TEST_POSTGRES")
-	if dsn == "" {
-		t.Skip("set INTRAKTIBLE_TEST_POSTGRES (a pgx DSN) to run the Postgres multi-replica test")
-	}
+	dsn := testutil.PostgresSchema(t)
 	ctx := context.Background()
 	st, err := store.NewPostgres(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = st.Close() }()
-	// The tables persist across runs, and other packages' tests use the same
-	// database at the same time: a build no earlier run has used makes this start
-	// rebuild the counter, without clearing the progress the others rely on.
 	build := freshBuild(t)
 	log := eventlog.NewMemory()
 
@@ -361,10 +354,7 @@ func TestConcurrentBootstrapNoDoubleApply(t *testing.T) {
 // serialize on the checkpoint row (created via INSERT … ON CONFLICT DO NOTHING, then
 // locked FOR UPDATE). Skipped without a DSN.
 func TestConcurrentBootstrapNoDoubleApplyPostgres(t *testing.T) {
-	dsn := os.Getenv("INTRAKTIBLE_TEST_POSTGRES")
-	if dsn == "" {
-		t.Skip("set INTRAKTIBLE_TEST_POSTGRES (a pgx DSN) to run the Postgres bootstrap test")
-	}
+	dsn := testutil.PostgresSchema(t)
 	ctx := context.Background()
 	st, err := store.NewPostgres(ctx, dsn)
 	if err != nil {

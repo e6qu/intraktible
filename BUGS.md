@@ -43,7 +43,21 @@ tenant-stream indexes and paged history (phase 10); legal hold, retention,
 consent, GLBA opt-out, reconsideration, contest, and compliance registers
 (phase 11).
 
-Closed by E14 (PR #199, PLAN.md §8b.9c): **F-22** (a durable projection store resumed from one
+Closed by E15 (PLAN.md §8b.9d): **F-28, high** — the first start of a release read the whole
+event log into memory and replayed it in one transaction that held the lock every projection
+writer takes, so memory grew with the history (164 MB at 200,000 small events), the processes
+still serving applied nothing until it ended, and then all of them left the pool at once. Each
+build now keeps read models of its own and builds them a page at a time beside the ones being
+served; those nobody runs are retired after a window. Found and fixed with it: **F-29, medium**
+— a SQLite writer waiting for a lock another process took back to back was starved, because
+SQLite's own wait polls at most ten times a second (the store now polls every millisecond and a
+writer that held the lock long stands aside before taking it again); **F-30, medium** — the
+cache of computed feature values sat outside every read model, so after a release that changed
+how a feature is computed, the value the old code computed was served until the entity's next
+event; **F-31, low** — the `log` and `backup` commands, the case manager's opened-case fold,
+and the assist recovery scan each read the whole log into memory.
+
+Closed by E14 (PR #199, `2c70fe4`, PLAN.md §8b.9c): **F-22** (a durable projection store resumed from one
 checkpoint and never rebuilt, so a projector a release added or changed served stale or empty
 read models on every production path; progress is now kept for each projector with the build
 that wrote it, and another build rebuilds from the log), **F-23** (processes split by `--modules`

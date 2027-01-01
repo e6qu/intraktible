@@ -6,16 +6,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
-	"os"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/jackc/pgx/v5"
 
 	"github.com/e6qu/intraktible/platform/eventlog"
 	"github.com/e6qu/intraktible/platform/store"
@@ -24,35 +19,11 @@ import (
 )
 
 // postgresOfItsOwn opens the projection store in a schema this test creates and
-// drops. The database is shared with other packages' tests running at the same
-// time, and a server rebuilds every read model it has.
+// drops: the database is shared with other packages' tests running at the same
+// time.
 func postgresOfItsOwn(t *testing.T) *store.Postgres {
 	t.Helper()
-	dsn := os.Getenv("INTRAKTIBLE_TEST_POSTGRES")
-	if dsn == "" {
-		t.Skip("set INTRAKTIBLE_TEST_POSTGRES (a pgx DSN) to run the server on Postgres")
-	}
-	ctx := context.Background()
-	schema := fmt.Sprintf("server_test_%d", time.Now().UnixNano())
-	admin, err := pgx.Connect(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := admin.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_, _ = admin.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE")
-		_ = admin.Close(ctx)
-	})
-	scoped, err := url.Parse(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	query := scoped.Query()
-	query.Set("search_path", schema)
-	scoped.RawQuery = query.Encode()
-	st, err := store.NewPostgres(ctx, scoped.String())
+	st, err := store.NewPostgres(context.Background(), testutil.PostgresSchema(t))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -700,7 +700,7 @@ read model at the first start of a release, which ends that.
 
 ### 8b.9c Tranche E14 — read models that stay true
 
-**Delivered by PR #199** (2026-12-31).
+**Delivered by PR #199** (merged 2027-01-01 as `2c70fe4`).
 
 **Why this, and why now.** E13 left one follow-up that turned out not to be about modeling: a
 projection store that resumes from its checkpoint never rebuilds for a changed projector. Reading
@@ -803,6 +803,9 @@ the Postgres store had to envelope is opaque to a query written against the JSON
 
 ### 8b.9d Tranche E15 — upgrades that do not stop the read side
 
+**Delivered** (2027-01-01); exit evidence below is met, with one item proven one level lower
+than it was planned (see *What the evidence is*).
+
 **Why this, and why now.** E14 made an upgrade correct and left it expensive. The first process
 of a new build reads the whole event log into memory and replays it in one transaction that
 holds the lock every projection writer takes. Measured on 2027-01-01: the heap a rebuild needs
@@ -850,9 +853,42 @@ hold every event; a build not seen for the retention window is retired and its d
 gone, while a build still alive is not, whatever the clocks say; a rollback inside the window
 replays only the tail; a store in the earlier layout is served through the upgrade and then
 cleared; two differently built copies of the compiled program run on one SQLite log and store,
-the first stays ready and current while the second rebuilds, and the first's read models are
-gone after the window; and a rebuild of a million events is timed on SQLite and on Postgres
-with its peak memory.
+and the first stays ready and current while the second rebuilds; and a rebuild of a million
+events is timed on SQLite and on Postgres with its peak memory.
+
+*What the evidence is.* The runtime tests run on SQLite and, gated, on Postgres
+(`platform/projection/ownership_test.go`); every log backend is held to the same pages
+(`platform/eventlog/page_test.go`). `TestAReleaseStartsBesideTheOneItReplaces`
+(`cmd/intraktible/split_test.go`) compiles the program twice and starts the second build on a
+log of 150,000 events while the first serves: the first stayed ready and served thirteen events
+recorded during the rebuild, and afterwards both served everything. The same test on the code
+before this tranche fails with the first build out of the pool (`/readyz` 503). Retirement is
+proven in the runtime, with a clock the test moves, not with two compiled programs: a process
+looks for abandoned builds once a minute, so that test would sit for minutes to show what the
+runtime test shows exactly.
+
+*Measured* (2027-01-01, one laptop, log in SQLite): a rebuild of 1,000,000 small events took
+9.8 s into SQLite and 57.7 s into a local Postgres, with a peak heap of 7 MB in both; before,
+the heap was 164 MB at 200,000 events and grew with the log. The seeded history (10,487 events
+through every projector) rebuilds in 0.65 s into SQLite and 2.7 s into Postgres. Applying a
+live event costs what it did (59 µs for one projector, 66 µs for the full set, against 58 and
+71 before).
+
+*Found on the way and fixed* (BUGS F-29 to F-31): a SQLite writer was starved by another
+process writing back to back, because SQLite's own wait polls ten times a second at most; the
+cache of computed feature values was shared by every build, so a release that changed a feature
+went on serving what the old code computed; and the `log` and `backup` commands, the case
+manager's opened-case fold, and the assist recovery scan each read the whole log into memory.
+
+*Limits to state, not to fix here.* While two builds run, the store applies every event twice
+and holds two copies of the read models until the retention window passes. On SQLite a
+rebuilding process and the serving ones take turns at one write lock, so the serving ones
+apply events more slowly for as long as it lasts. A build is retired no sooner than a minute
+or two after its window, because that is how often a process looks. The thirty-second interval
+at which a build marks itself alive is fixed, since every build on a store must agree on it. A
+record of a build from a release this one cannot decode is left alone. A query written against
+the store directly must name a build's collections (`<collection>@<build>`); the bare names
+hold nothing once the earlier layout is cleared.
 
 ### 8b.10 Parallel organisational release track
 
