@@ -29,7 +29,8 @@ export default defineConfig({
   webServer: {
     command: `cd .. && ./bin/intraktible serve --addr=127.0.0.1:${embeddedPort} --data-dir=web/.pw-data-embedded`,
     env: { INTRAKTIBLE_AI_STUB: '1' },
-    url: `${embeddedOrigin}/healthz`,
+    // Ready, not just alive: the program answers /healthz while it is still starting.
+    url: `${embeddedOrigin}/readyz`,
     // Never reuse: a stale dev server on the selected port (e.g. a go-run orphan built with
     // the placeholder assets) would silently stand in for the artifact under
     // test — the same E1 gotcha fixed for the main config.

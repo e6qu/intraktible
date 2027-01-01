@@ -9,7 +9,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"sync"
+	"time"
 
 	_ "modernc.org/sqlite" // pure-Go SQLite driver (CGO-free); registers "sqlite"
 )
@@ -28,13 +30,31 @@ type SQLite struct {
 	wmu sync.Mutex
 }
 
+// writeLockWait bounds a writer's wait for the write lock held by another process.
+const writeLockWait = 24 * time.Hour
+
 // NewSQLite opens (creating if needed) the SQLite store at path.
 func NewSQLite(path string) (*SQLite, error) {
 	// Apply the pragmas via the DSN so they take on EVERY pooled connection — a
 	// one-off `db.Exec("PRAGMA …")` only configures whichever connection served
 	// it, leaving the rest of the pool without the busy timeout (so a second
 	// writer would get SQLITE_BUSY immediately instead of waiting its turn).
-	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)"
+	//
+	// _txlock=immediate takes the database's write lock when a transaction begins,
+	// not at its first write. A transaction that reads and then writes would
+	// otherwise hold a snapshot another process can write past, and SQLite refuses
+	// its write outright (SQLITE_BUSY, which no timeout retries). wmu already keeps
+	// that from happening inside one process; this is what keeps it from happening
+	// between two, which is how the store is used when processes are split by module.
+	//
+	// busy_timeout is how long a writer waits for the write lock another process
+	// holds. A process rebuilding its read models holds it for as long as the
+	// history takes to replay, so any short bound fails the other processes'
+	// writes, and stops their projections, for being started beside it. The bound
+	// here is a day: in effect a writer waits its turn, as it does behind wmu, and
+	// its caller's context is what ends the wait early.
+	dsn := "file:" + path + "?_txlock=immediate&_pragma=journal_mode(WAL)&_pragma=busy_timeout(" +
+		strconv.FormatInt(writeLockWait.Milliseconds(), 10) + ")&_pragma=foreign_keys(ON)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("store: open sqlite %q: %w", path, err)
@@ -143,7 +163,8 @@ func (s *SQLite) Reset(ctx context.Context, collection string) error {
 
 // Begin starts a transaction; its writes commit or roll back atomically. It holds
 // the writer lock for the transaction's lifetime (released on Commit/Rollback) so
-// only one writer is ever in flight.
+// only one writer is ever in flight: wmu among this handle's callers, and the
+// database's own write lock, taken as the transaction begins, among processes.
 func (s *SQLite) Begin(ctx context.Context) (Tx, error) {
 	s.wmu.Lock()
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -184,8 +205,8 @@ func (t *sqliteTx) Put(ctx context.Context, collection, key string, doc json.Raw
 
 // PutIfAbsent inserts the doc only when (collection,key) is not already present.
 // SQLite serializes all transactions behind one writer lock, so this is race-free by
-// construction; it exists so the projection bootstrap can create-if-missing the
-// checkpoint row uniformly across the durable backends.
+// construction; it exists so the projection bootstrap can create-if-missing its
+// progress row uniformly across the durable backends.
 func (t *sqliteTx) PutIfAbsent(ctx context.Context, collection, key string, doc json.RawMessage) error {
 	_, err := t.tx.ExecContext(ctx,
 		`INSERT INTO docs (collection, key, doc) VALUES (?, ?, ?)
@@ -198,9 +219,10 @@ func (t *sqliteTx) PutIfAbsent(ctx context.Context, collection, key string, doc 
 }
 
 // GetForUpdate reads inside the transaction. SQLite has no SELECT … FOR UPDATE, but
-// Begin holds the store's global writer lock for the tx's lifetime, so no other
-// transaction can write between this read and the tx's commit — the exclusivity a row
-// lock would give, provided by the writer lock instead.
+// Begin holds the database's write lock for the tx's lifetime, so no other
+// transaction, in this process or another, can write between this read and the
+// tx's commit — the exclusivity a row lock would give, provided by the write lock
+// instead.
 func (t *sqliteTx) GetForUpdate(ctx context.Context, collection, key string) (json.RawMessage, bool, error) {
 	return t.Get(ctx, collection, key)
 }

@@ -8,23 +8,25 @@ needs. History belongs in `WHAT_WE_DID.md`, plans in `PLAN.md`.
 
 ## Task
 
-**Deepen model building for a credit-risk team (tranche E13, PLAN §8b.9b).**
+**Make read models stay true across upgrades and split processes (tranche E14,
+PLAN §8b.9c).**
 
-The corrective program that preceded it (E9–E12, PLAN §8b.9a) is complete. A
-2026-12-30 audit had found surfaces that recorded lifecycle events without the
-behaviour, and concepts modelled twice; PRs #193, #194, #195, and #197
-(`6c40498`, 2026-12-31) made each real or removed it, and PR #196 (`918748c`)
-moved the web toolchain to oxlint and TypeScript 7.
+E13 (credit modeling depth, PR #198, `22dcd74`) is delivered. Its one platform
+follow-up led here: a durable projection store resumed from a single checkpoint,
+so a projector a release added or changed served stale or empty read models, and
+processes split by `--modules` skipped each other's events. Every shipped
+production path runs a durable store. Those three defects (BUGS F-22 to F-24)
+are fixed, and so are three more that running the result on a real Postgres and
+as real processes showed (F-25 to F-27): the Postgres store refused keys and
+documents the other stores hold, `serve` answered no probe while it rebuilt,
+and a SQLite writer gave up on another process after five seconds.
 
-With no tranche scheduled after it, the owner left the choice of next work to
-the builder. E13 takes the three thin areas of model building: training
-gradient-boosted trees (they are already served), calibrating a probability
-and scaling it to points, and measuring input drift as a population stability
-index. No new dependency.
+The owner left the choice of next work to the builder, twice now; this was
+chosen over new capability because it is the store production reads from. No
+new dependency.
 
-**State:** branch `e13-credit-modeling-depth`, cut from `6c40498`. All three
-parts are built and their exit evidence is met by test (PLAN §8b.9b). PR #198 is
-open; merging it is the owner's call.
+**State:** branch `e14-read-models-stay-true`, cut from `22dcd74`, PR #199.
+Built; exit evidence met (PLAN §8b.9c). Nothing is scheduled after it.
 
 ## Standing rules (user-issued, non-negotiable)
 
@@ -64,7 +66,7 @@ crypto-shred erasure; the leader-elected scheduler; backup and restore; the
 wasm demo, which runs the real backend. The frontend calls the real `/v1` API
 on every page.
 
-**Not real.** Nothing known.
+**Not real.** Nothing known. Stated limits are in `docs/GAPS.md`.
 
 **Not re-audited on 2026-12-30:** the internals of the decision engine, Case
 Manager, and agent governance. Earlier rounds covered them and nothing read
@@ -93,9 +95,16 @@ since contradicts those rounds.
   actor grant the membership first (`web/e2e/actor.ts`, the seeder's
   `keyActions`); the dev key is the deployment's operator and needs none.
 - `web/static/demo-seed.json` is generated and ignored by git: `make demo-seed`
-  writes it, and the demo Playwright server regenerates it. A projection store
-  that resumes from a checkpoint does not rebuild for a changed projector; a
-  rebuild is `intraktible replay` into a fresh store.
+  writes it, and the demo Playwright server regenerates it.
+- A durable projection store rebuilds every read model at the first start of a
+  different build of the program, and a test binary is a build: a test on a
+  database that outlives it starts as a build of its own
+  (`Runtime.AsBuild`), and a test that runs a whole server on Postgres does it
+  in a schema of its own (`server/postgres_test.go`), because other packages'
+  tests share the database.
+- No test ran the product on Postgres end to end before E14, which is how the
+  store refused consent for so long. `INTRAKTIBLE_TEST_POSTGRES` runs those
+  tests locally; CI's `postgres` job sets it.
 - A stability index (PSI) is only evidence past `psi_noise`; tests of drift or
   alerts need about five observations a group on each side.
 - Local Docker for macOS distorts fsync-bound measurements; throughput numbers

@@ -62,10 +62,28 @@ in the executor.
 
 ## Projection store contract
 The projection runtime requires its store to be either a `store.TxStore` (durable;
-the checkpoint advances atomically with each event) or `store.Ephemeral` (rebuilt
+progress advances atomically with each event) or `store.Ephemeral` (rebuilt
 from the log on restart). A new **durable** backend must implement `TxStore` —
 `projection.New` panics on a durable, non-transactional store rather than letting
-non-idempotent projector counters double-count on crash recovery.
+non-idempotent projector counters double-count on crash recovery. Its `Begin` must
+exclude every other writer for the life of the transaction, in other processes too:
+that lock is what makes the projections single-writer. Every backend holds the same
+keys and documents, including a NUL byte in a key and any valid JSON in a document;
+`platform/store/contract_test.go` runs on each of them, and a new backend is added
+to it.
+
+## Projector contract
+- **A projector reads and writes only the collections it lists** in `Collections()`.
+  The runtime hands it a view of the store that refuses anything else. This is what
+  lets one projector be rebuilt alone. Two projectors with one name or one collection
+  are refused at start.
+- **Content that must stop being held** when an event says so may be deleted in the same
+  transaction by a projector that declares it (`projection.Disposer`): delete only, from
+  a collection no projector owns, under keys that are never reused.
+- **Nothing is bumped when a projector changes.** A durable store records the build that
+  wrote each read model, and the build is the digest of the program itself; a different
+  build rebuilds. Do not add a version number, a migration, or a backfill for a
+  projection: change the projector, and the next start replays the log through it.
 
 ## Container image pins
 

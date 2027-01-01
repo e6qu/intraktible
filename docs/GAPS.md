@@ -111,7 +111,10 @@ escalates to an operator-configured webhook.
 9. **Scale and regions.** Single region. The Postgres event log serializes appends to preserve one
    total order; measured throughput is in
    [PERFORMANCE](https://github.com/e6qu/intraktible/blob/main/docs/PERFORMANCE.md). No published
-   capacity or availability profile has been measured for a multi-replica deployment.
+   capacity or availability profile has been measured for a multi-replica deployment. The first
+   start of every release replays the whole event log into the read models, in memory and in one
+   transaction, so an upgrade takes time and memory in proportion to the history; there is no
+   incremental or per-read-model migration.
 10. **Operating evidence.** No certification, penetration test, or production reference deployment
     exists.
 

@@ -106,12 +106,7 @@ func TestBackupRestoreCLIRoundTrip(t *testing.T) {
 	if testing.Short() {
 		t.Skip("CLI integration test")
 	}
-	binary := filepath.Join(t.TempDir(), "intraktible-test")
-	cmd := exec.Command("go", "build", "-o", binary, ".")
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("go build: %v", err)
-	}
+	binary := builtProgram(t)
 	sourceDir := t.TempDir()
 
 	// Seed the source WAL by running a quick serve + kill, or just append via Go.

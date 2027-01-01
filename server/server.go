@@ -1011,7 +1011,11 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 	// /readyz gates traffic during a rolling deploy: 503 until this replica's
 	// projections have caught up to the log head, so a freshly-started pod does not
 	// serve empty read models while it rebuilds. Liveness (/healthz) vs readiness.
-	root.HandleFunc("GET /readyz", httpx.Ready(rt.Applied, log.Head, health, srv.Draining))
+	//
+	// A process another build has replaced is not ready and never will be, and is
+	// not unhealthy either: liveness stays 200 so that nothing restarts it into
+	// rebuilding the store with the logic the deployment is moving away from.
+	root.HandleFunc("GET /readyz", httpx.Ready(rt.Applied, log.Head, combinedHealth(health, rt.Replaced), srv.Draining))
 	root.Handle("GET /monitoring/observation", platformmonitoring.Handler(monitoringToken, func() platformmonitoring.State {
 		status := "healthy"
 		if health() != nil || srv.Draining() {
@@ -1033,12 +1037,17 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 			status = "degraded"
 			schedErr = err.Error()
 		}
+		projectionState := map[string]any{
+			"applied": a, "head": h, "lag": h - a,
+			"backpressure_max_lag": maxLag,
+		}
+		if err := rt.Replaced(); err != nil {
+			status = "replaced"
+			projectionState["replaced"] = err.Error()
+		}
 		httpx.JSON(w, http.StatusOK, map[string]any{
-			"status": status,
-			"projection": map[string]any{
-				"applied": a, "head": h, "lag": h - a,
-				"backpressure_max_lag": maxLag,
-			},
+			"status":           status,
+			"projection":       projectionState,
 			"process_role":     processRole,
 			"scheduler_health": schedErr,
 		})

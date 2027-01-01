@@ -36,6 +36,7 @@ import (
 	"github.com/e6qu/intraktible/decision-engine/flows"
 	"github.com/e6qu/intraktible/decision-engine/history"
 	"github.com/e6qu/intraktible/platform/eventlog"
+	"github.com/e6qu/intraktible/platform/httpx"
 	"github.com/e6qu/intraktible/platform/identity"
 	"github.com/e6qu/intraktible/platform/projection"
 	"github.com/e6qu/intraktible/platform/store"
@@ -401,6 +402,32 @@ func run(addr, dataDir, modules, processRole, devKey, storeKind, logKind, env st
 	}
 	defer func() { _ = st.Close() }()
 
+	// Answer from here on. Assembling the backend brings the read models up to the
+	// event log, which on a durable store replays the whole log at the first start
+	// of a release; a process that held its port and said nothing for that long
+	// would fail its liveness probe and be killed in the middle of it.
+	//
+	// ReadHeaderTimeout + ReadTimeout + IdleTimeout bound slow/idle clients
+	// (Slowloris). WriteTimeout is deliberately unset: the SSE/WebSocket streaming
+	// routes (/decide/stream, agent run streams) are long-lived and a global write
+	// deadline would cut them; those handlers carry their own per-request deadlines.
+	gate := &httpx.Gate{}
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           gate,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	defer func() { _ = srv.Close() }()
+	errc := make(chan error, 1)
+	go func() {
+		slog.Info("listening", "addr", addr, "modules", modules, "process_role", processRole)
+		if err := srv.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errc <- err
+		}
+	}()
+
 	// The shared composition root assembles the whole backend on the selected
 	// log/store; this shell only wraps it with the listener + signal-driven
 	// shutdown. Close is deferred after the log/store closers so (LIFO) the
@@ -416,25 +443,8 @@ func run(addr, dataDir, modules, processRole, devKey, storeKind, logKind, env st
 		stop()
 		backend.Close()
 	}()
-
-	// ReadHeaderTimeout + ReadTimeout + IdleTimeout bound slow/idle clients
-	// (Slowloris). WriteTimeout is deliberately unset: the SSE/WebSocket streaming
-	// routes (/decide/stream, agent run streams) are long-lived and a global write
-	// deadline would cut them; those handlers carry their own per-request deadlines.
-	srv := &http.Server{
-		Addr:              addr,
-		Handler:           backend.Handler,
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		IdleTimeout:       120 * time.Second,
-	}
-	errc := make(chan error, 1)
-	go func() {
-		slog.Info("listening", "addr", addr, "modules", modules, "process_role", processRole)
-		if err := srv.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errc <- err
-		}
-	}()
+	gate.Open(backend.Handler)
+	slog.Info("serving")
 
 	select {
 	case <-ctx.Done():

@@ -21,9 +21,12 @@ import (
 // drop-in the store.Store interface was designed for; selectable with
 // `serve --store=postgres` + INTRAKTIBLE_POSTGRES_DSN.
 //
-// NOTE: this adapter is exercised by store_test.go only when INTRAKTIBLE_TEST_POSTGRES
-// points at a real database (the deploy compose `pg` profile provides one). It is
-// not run in the default CI here, which has no Postgres — see BUGS.md D21.
+// It holds every key and every JSON document the other stores hold. The few that
+// TEXT and JSONB refuse are stored in another form (encodeKey, encodeDoc) and
+// returned as they were written.
+//
+// Its tests run only when INTRAKTIBLE_TEST_POSTGRES points at a real database, as
+// it does in CI's postgres job.
 type Postgres struct {
 	pool *pgxpool.Pool
 }
@@ -56,10 +59,14 @@ func NewPostgres(ctx context.Context, dsn string) (*Postgres, error) {
 }
 
 func (s *Postgres) Put(ctx context.Context, collection, key string, doc json.RawMessage) error {
-	_, err := s.pool.Exec(ctx,
+	stored, err := encodeDoc(doc)
+	if err != nil {
+		return err
+	}
+	_, err = s.pool.Exec(ctx,
 		`INSERT INTO docs (collection, key, doc) VALUES ($1, $2, $3)
 		 ON CONFLICT (collection, key) DO UPDATE SET doc = EXCLUDED.doc`,
-		collection, key, []byte(doc))
+		collection, encodeKey(key), stored)
 	if err != nil {
 		return fmt.Errorf("store: postgres put %s/%s: %w", collection, key, err)
 	}
@@ -69,14 +76,23 @@ func (s *Postgres) Put(ctx context.Context, collection, key string, doc json.Raw
 func (s *Postgres) Get(ctx context.Context, collection, key string) (json.RawMessage, bool, error) {
 	var doc []byte
 	err := s.pool.QueryRow(ctx,
-		`SELECT doc FROM docs WHERE collection = $1 AND key = $2`, collection, key).Scan(&doc)
+		`SELECT doc FROM docs WHERE collection = $1 AND key = $2`, collection, encodeKey(key)).Scan(&doc)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, nil
 	}
 	if err != nil {
 		return nil, false, fmt.Errorf("store: postgres get %s/%s: %w", collection, key, err)
 	}
-	return json.RawMessage(doc), true, nil
+	return foundDoc(doc)
+}
+
+// foundDoc returns a stored document as the caller wrote it.
+func foundDoc(stored []byte) (json.RawMessage, bool, error) {
+	doc, err := decodeDoc(stored)
+	if err != nil {
+		return nil, false, err
+	}
+	return doc, true, nil
 }
 
 func (s *Postgres) List(ctx context.Context, collection, keyPrefix string) ([]Record, error) {
@@ -104,6 +120,9 @@ func listQueryPostgres(collection, keyPrefix string) (string, []any) {
 	q := `SELECT key, doc FROM docs WHERE collection = $1`
 	args := []any{collection}
 	if keyPrefix != "" {
+		// The range is over stored keys. encodeKey keeps order and prefixes, so the
+		// stored keys in it are those of the keys that begin with keyPrefix.
+		keyPrefix = encodeKey(keyPrefix)
 		q += ` AND key COLLATE "C" >= $2`
 		args = append(args, keyPrefix)
 		if ub := prefixUpperBound(keyPrefix); ub != "" {
@@ -125,7 +144,15 @@ func scanPGRecords(rows pgx.Rows, collection string) ([]Record, error) {
 		if err := rows.Scan(&key, &doc); err != nil {
 			return nil, fmt.Errorf("store: postgres scan %s: %w", collection, err)
 		}
-		out = append(out, Record{Key: key, Doc: json.RawMessage(doc)})
+		key, err := decodeKey(key)
+		if err != nil {
+			return nil, err
+		}
+		decoded, err := decodeDoc(doc)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, Record{Key: key, Doc: decoded})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("store: postgres rows %s: %w", collection, err)
@@ -134,7 +161,7 @@ func scanPGRecords(rows pgx.Rows, collection string) ([]Record, error) {
 }
 
 func (s *Postgres) Delete(ctx context.Context, collection, key string) error {
-	_, err := s.pool.Exec(ctx, `DELETE FROM docs WHERE collection = $1 AND key = $2`, collection, key)
+	_, err := s.pool.Exec(ctx, `DELETE FROM docs WHERE collection = $1 AND key = $2`, collection, encodeKey(key))
 	if err != nil {
 		return fmt.Errorf("store: postgres delete %s/%s: %w", collection, key, err)
 	}
@@ -171,10 +198,14 @@ type pgTx struct {
 }
 
 func (t *pgTx) Put(ctx context.Context, collection, key string, doc json.RawMessage) error {
-	_, err := t.tx.Exec(ctx,
+	stored, err := encodeDoc(doc)
+	if err != nil {
+		return err
+	}
+	_, err = t.tx.Exec(ctx,
 		`INSERT INTO docs (collection, key, doc) VALUES ($1, $2, $3)
 		 ON CONFLICT (collection, key) DO UPDATE SET doc = EXCLUDED.doc`,
-		collection, key, []byte(doc))
+		collection, encodeKey(key), stored)
 	if err != nil {
 		return fmt.Errorf("store: postgres tx put %s/%s: %w", collection, key, err)
 	}
@@ -187,10 +218,14 @@ func (t *pgTx) Put(ctx context.Context, collection, key string, doc json.RawMess
 // clobbering a value another transaction committed (used to coordinate the projection
 // bootstrap across replicas).
 func (t *pgTx) PutIfAbsent(ctx context.Context, collection, key string, doc json.RawMessage) error {
-	_, err := t.tx.Exec(ctx,
+	stored, err := encodeDoc(doc)
+	if err != nil {
+		return err
+	}
+	_, err = t.tx.Exec(ctx,
 		`INSERT INTO docs (collection, key, doc) VALUES ($1, $2, $3)
 		 ON CONFLICT (collection, key) DO NOTHING`,
-		collection, key, []byte(doc))
+		collection, encodeKey(key), stored)
 	if err != nil {
 		return fmt.Errorf("store: postgres tx put-if-absent %s/%s: %w", collection, key, err)
 	}
@@ -215,14 +250,14 @@ func (t *pgTx) get(ctx context.Context, collection, key string, forUpdate bool) 
 		q += ` FOR UPDATE`
 	}
 	var doc []byte
-	err := t.tx.QueryRow(ctx, q, collection, key).Scan(&doc)
+	err := t.tx.QueryRow(ctx, q, collection, encodeKey(key)).Scan(&doc)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, nil
 	}
 	if err != nil {
 		return nil, false, fmt.Errorf("store: postgres tx get %s/%s: %w", collection, key, err)
 	}
-	return json.RawMessage(doc), true, nil
+	return foundDoc(doc)
 }
 
 func (t *pgTx) List(ctx context.Context, collection, keyPrefix string) ([]Record, error) {
@@ -235,7 +270,7 @@ func (t *pgTx) List(ctx context.Context, collection, keyPrefix string) ([]Record
 }
 
 func (t *pgTx) Delete(ctx context.Context, collection, key string) error {
-	_, err := t.tx.Exec(ctx, `DELETE FROM docs WHERE collection = $1 AND key = $2`, collection, key)
+	_, err := t.tx.Exec(ctx, `DELETE FROM docs WHERE collection = $1 AND key = $2`, collection, encodeKey(key))
 	if err != nil {
 		return fmt.Errorf("store: postgres tx delete %s/%s: %w", collection, key, err)
 	}

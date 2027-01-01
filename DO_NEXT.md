@@ -12,11 +12,11 @@ Each entry carries the evidence needed to act on it cold; the one-line register 
 
 ## Queue
 
-The corrective program (PLAN §8b.9a, E9–E12) is complete: PRs #193, #194, #195, and #197.
+The corrective program (PLAN §8b.9a, E9–E12) and E13 (§8b.9b, PR #198) are complete.
 
-**In flight:** tranche E13, credit modeling depth, PR #198 on branch `e13-credit-modeling-depth`
-(cut from `6c40498`): built, not yet merged. Spec and exit evidence: PLAN §8b.9b. The owner left the choice
-of next work to the builder; the reasoning is recorded there.
+E14 (§8b.9c) is built and its exit evidence is met; it is PR #199, waiting for the owner to
+merge. Nothing is scheduled after it: the next tranche is the owner's choice, or the builder's
+if the owner leaves it again.
 
 ### Carried over
 
@@ -26,25 +26,14 @@ of next work to the builder; the reasoning is recorded there.
 2. **CI image pulls are anonymous.** ECR Public rate-limits the shared runner addresses now and
    then (`toomanyrequests: Data limit exceeded`), which fails a job before its tests run.
    Authenticating the pulls or choosing another mirror would stop it; not decided.
-
-### E13 — credit modeling depth
-
-All three parts are built (PLAN §8b.9b lists the evidence and what the build added to the
-design). What is left:
-
-1. **Land it.** PR #198 is open from `e13-credit-modeling-depth`. Watch CI, and ask the owner
-   before merging (squash, one line). After the merge: add its line to `WHAT_WE_DID.md`, put the
-   commit on the E13 paragraphs of `PLAN.md` and `BUGS.md`, and mark §8b.9b delivered.
-2. **Follow-ups the tranche left open**, none started, none scheduled:
-   - the sandbox quick fit (`POST /v1/models/train`, `decision-engine/models/train.go`) is
-     logistic-only; the governed job is the one that fits trees, calibrates, and scales;
-   - no alert is sent on an input's stability index, only on the prediction index
-     (`decision-engine/models/scheduler.go`);
-   - `platform/projection` resumes a durable store from its checkpoint and never rebuilds for a
-     changed projector, so a model baseline captured by an earlier build has no input
-     distributions until it is captured again. The drift report says so
-     (`has_input_baseline: false`). A projector version that forces a rebuild would remove the
-     class of problem; it is a platform change, not a modeling one.
+3. **Left open by E14,** none started, none scheduled: a rebuild reads the whole log into memory
+   and runs in one transaction (`bootstrapDurable`, `platform/projection/projection.go`), and
+   nothing larger than the seeded 10,488 events has been timed; a replaced process that
+   something restarts takes the store back, and only an operator's `rollout restart` settles
+   it (docs/DEPLOY.md).
+4. **Left open by E13,** none started, none scheduled: the sandbox quick fit
+   (`POST /v1/models/train`) is logistic-only; no alert is sent on an input's stability index,
+   only on the prediction index (`decision-engine/models/scheduler.go`).
 
 ---
 
@@ -79,14 +68,21 @@ design). What is left:
   `no-dom-manipulating`, `no-store-async`, `require-store-reactive-access`,
   `no-unnecessary-state-wrap`, `prefer-writable-derived`, `no-useless-children-snippet`,
   `no-unused-props`) and the three style-directive rules.
-- **The split profile works across processes.** An entity written on one module's container
-  appears in another's audit read through the shared SQLite log.
 - **Append throughput is measured on Linux** (docs/PERFORMANCE.md). Do not re-measure on Docker for
   macOS and call the result a regression — that path's fsync dominates.
 - **NATS has no equivalent of the Postgres commit-order inversion.** JetStream assigns the sequence
   at publish-ack and delivers in stream order.
-- **Projections are single-writer across replicas** through a `GetForUpdate` lock on the checkpoint
-  row (`platform/projection/projection.go`).
+- **Projections are single-writer** across replicas, across processes with different projector
+  sets, and on SQLite as on Postgres, through a lock on the progress row
+  (`platform/projection/projection.go`, tests in `ownership_test.go` on both stores).
+- **No projector reads or writes another's collections.** The runtime refuses it, and the whole
+  seeded history replays without one refusal. The one declared exception deletes snapshot content
+  (`modeling/projection/schema.go`, `Disposes`).
+- **Every store backend holds the same keys and documents** (`platform/store/contract_test.go`:
+  NUL bytes in keys, NUL and unpaired surrogates and huge numbers in documents). A read model may
+  go on joining key parts with a NUL.
+- **The whole seeded history projects on Postgres** (checked by hand on 2026-12-31 against a local
+  server; 2.8 s for 10,488 events).
 - **Scheduler replicas are safe.** Sweeps are leader-elected by event-log claims; the Helm chart
   runs two.
 - **No shipped production path uses `--log=file`.** The production compose file, the Helm chart,

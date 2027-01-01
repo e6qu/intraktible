@@ -11,7 +11,7 @@ Format: `ID | severity | component | description | tranche`.
 
 ## Open
 
-No open code defect is known.
+No code defect is open.
 
 Not code, and not closable by a PR:
 
@@ -43,7 +43,24 @@ tenant-stream indexes and paged history (phase 10); legal hold, retention,
 consent, GLBA opt-out, reconsideration, contest, and compliance registers
 (phase 11).
 
-Found and fixed by E13 (PR #198, PLAN.md §8b.9b), none of them on the open list: the logistic training
+Closed by E14 (PR #199, PLAN.md §8b.9c): **F-22** (a durable projection store resumed from one
+checkpoint and never rebuilt, so a projector a release added or changed served stale or empty
+read models on every production path; progress is now kept for each projector with the build
+that wrote it, and another build rebuilds from the log), **F-23** (processes split by `--modules`
+shared that checkpoint with different projectors, so each skipped the events another applied
+first), and **F-24** (the SQLite store excluded a second writer only inside one process). Found
+and fixed with it, all in the same path and none of them new: **F-25, high** — the Postgres store
+refused a NUL byte in a key and a NUL, an unpaired surrogate, or an out-of-range number in a
+document, so on a server with its read models in Postgres the first consent recorded, or one
+decide request whose data held `"\u0000"`, stopped every read model for good; **F-26, high** —
+`serve` held its port and answered nothing while it brought the read models up to the log, so a
+liveness probe would kill a long rebuild partway, every time; **F-27, medium** — a SQLite writer
+waited five seconds for the write lock another process held and then failed, which stopped the
+projections of processes running beside one that was rebuilding. Also: the Postgres projection
+tests cleared the shared progress record to get a clean start, under other packages' tests
+running on the same database.
+
+Found and fixed by E13 (PR #198, `22dcd74`, PLAN.md §8b.9b), none of them on the open list: the logistic training
 runtime's explanation contract named a per-input contribution that nothing computed (every
 attributable prediction now records one); a population stability index over a handful of
 observations read as significant drift and could fire a model's drift alert or a flow's
