@@ -253,6 +253,13 @@ func (l *PostgresLog) Read(ctx context.Context, fromSeq uint64) ([]Envelope, err
 	return l.readFrom(ctx, fromSeq, 0)
 }
 
+func (l *PostgresLog) ReadPage(ctx context.Context, fromSeq uint64, limit int) ([]Envelope, error) {
+	if err := pageLimit(limit); err != nil {
+		return nil, err
+	}
+	return l.readFrom(ctx, fromSeq, limit)
+}
+
 // ReadTenantStream returns one tenant's events on one stream with Seq >= fromSeq, in
 // order — the indexed read the maker-checker folds use instead of scanning the whole
 // log.

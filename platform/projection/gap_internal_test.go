@@ -18,10 +18,10 @@ type gappedLog struct {
 	events []eventlog.Envelope
 }
 
-func (l *gappedLog) Read(_ context.Context, fromSeq uint64) ([]eventlog.Envelope, error) {
+func (l *gappedLog) ReadPage(_ context.Context, fromSeq uint64, limit int) ([]eventlog.Envelope, error) {
 	var out []eventlog.Envelope
 	for _, e := range l.events {
-		if e.Seq >= fromSeq {
+		if e.Seq >= fromSeq && len(out) < limit {
 			out = append(out, e)
 		}
 	}

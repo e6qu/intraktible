@@ -99,6 +99,17 @@ func appendEvent(t *testing.T, log eventlog.Log, typ string) {
 	}
 }
 
+// served is the store as a process running rt reads it: in a durable store, the
+// read models of rt's own build.
+func served(t *testing.T, rt *projection.Runtime) store.Store {
+	t.Helper()
+	st, err := rt.Store()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
 func readCount(t *testing.T, s store.Store) int {
 	t.Helper()
 	doc, ok, err := s.Get(context.Background(), countCollection, store.Key("demo", "main", "n"))
@@ -182,7 +193,7 @@ func TestMultiReplicaNoDoubleApply(t *testing.T) {
 	}) {
 		t.Fatalf("replicas did not both reach head: A=%d B=%d", rtA.Applied(), rtB.Applied())
 	}
-	if got := readCount(t, st); got != n {
+	if got := readCount(t, served(t, rtA)); got != n {
 		t.Fatalf("multi-replica double-apply: count=%d, want %d (each event applied once across both replicas)", got, n)
 	}
 }
@@ -303,7 +314,7 @@ func TestMultiReplicaNoDoubleApplyPostgres(t *testing.T) {
 	}) {
 		t.Fatalf("replicas did not both reach head: A=%d B=%d", rtA.Applied(), rtB.Applied())
 	}
-	if got := readCount(t, st); got != n {
+	if got := readCount(t, served(t, rtA)); got != n {
 		t.Fatalf("multi-replica double-apply on Postgres: count=%d, want %d", got, n)
 	}
 }
@@ -340,7 +351,7 @@ func TestConcurrentBootstrapNoDoubleApply(t *testing.T) {
 	if errA != nil || errB != nil {
 		t.Fatalf("bootstrap errors: A=%v B=%v", errA, errB)
 	}
-	if got := readCount(t, st); got != n {
+	if got := readCount(t, served(t, rtA)); got != n {
 		t.Fatalf("concurrent-bootstrap double-apply: count=%d, want %d", got, n)
 	}
 }
@@ -382,7 +393,7 @@ func TestConcurrentBootstrapNoDoubleApplyPostgres(t *testing.T) {
 	if errA != nil || errB != nil {
 		t.Fatalf("bootstrap errors: A=%v B=%v", errA, errB)
 	}
-	if got := readCount(t, st); got != n {
+	if got := readCount(t, served(t, rtA)); got != n {
 		t.Fatalf("concurrent-bootstrap double-apply on Postgres: count=%d, want %d", got, n)
 	}
 }
@@ -476,7 +487,7 @@ func TestRebuildIsIdempotent(t *testing.T) {
 }
 
 // TestIncrementalResumeWithDurableStore is the point of D21b: a durable
-// (transactional) store resumes from its checkpoint instead of fully rebuilding,
+// (transactional) store resumes from its recorded progress instead of fully rebuilding,
 // so a non-idempotent projector (the counter) is not re-applied — and no reset
 // wipes data the log did not produce.
 func TestIncrementalResumeWithDurableStore(t *testing.T) {
@@ -502,14 +513,15 @@ func TestIncrementalResumeWithDurableStore(t *testing.T) {
 	if err := rt1.Start(ctx1); err != nil {
 		t.Fatal(err)
 	}
-	if got := readCount(t, st1); got != 2 {
+	if got := readCount(t, served(t, rt1)); got != 2 {
 		t.Fatalf("after first build: count=%d, want 2", got)
 	}
-	appendEvent(t, log1, "c") // live → checkpoint advances to 3
-	if !testutil.Eventually(t, func() bool { return readCount(t, st1) == 3 }) {
+	appendEvent(t, log1, "c") // live → progress advances to 3
+	if !testutil.Eventually(t, func() bool { return readCount(t, served(t, rt1)) == 3 }) {
 		t.Fatal("live event did not reach the projection")
 	}
 	cancel1()
+	rt1.Wait()
 	_ = st1.Close()
 	_ = log1.Close()
 
@@ -525,12 +537,12 @@ func TestIncrementalResumeWithDurableStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = st2.Close() }()
+	rt2 := projection.New(log2, st2, counter{})
+	view2 := served(t, rt2)
 	sentinelKey := store.Key("demo", "main", "sentinel")
-	if err := st2.Put(ctx, countCollection, sentinelKey, json.RawMessage(`true`)); err != nil {
+	if err := view2.Put(ctx, countCollection, sentinelKey, json.RawMessage(`true`)); err != nil {
 		t.Fatal(err)
 	}
-
-	rt2 := projection.New(log2, st2, counter{})
 	ctx2, cancel2 := context.WithCancel(ctx)
 	defer cancel2()
 	if err := rt2.Start(ctx2); err != nil {
@@ -538,17 +550,17 @@ func TestIncrementalResumeWithDurableStore(t *testing.T) {
 	}
 	// Resume applied nothing new (checkpoint == head): the count is unchanged
 	// (not re-applied to 6, not reset to 0) and the sentinel survived (no reset).
-	if got := readCount(t, st2); got != 3 {
+	if got := readCount(t, view2); got != 3 {
 		t.Fatalf("after resume: count=%d, want 3 (no re-apply, no reset)", got)
 	}
-	if _, ok, _ := st2.Get(ctx, countCollection, sentinelKey); !ok {
+	if _, ok, _ := view2.Get(ctx, countCollection, sentinelKey); !ok {
 		t.Fatal("resume must NOT reset the collection (the sentinel was wiped → a full rebuild ran)")
 	}
 
 	// A new live event advances from the resumed state, counted exactly once.
 	appendEvent(t, log2, "d")
-	if !testutil.Eventually(t, func() bool { return readCount(t, st2) == 4 }) {
-		t.Fatalf("new event after resume: count=%d, want 4", readCount(t, st2))
+	if !testutil.Eventually(t, func() bool { return readCount(t, view2) == 4 }) {
+		t.Fatalf("new event after resume: count=%d, want 4", readCount(t, view2))
 	}
 }
 

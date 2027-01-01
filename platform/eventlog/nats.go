@@ -384,6 +384,18 @@ func (l *NATSLog) ReadStream(ctx context.Context, stream string, fromSeq uint64)
 }
 
 func (l *NATSLog) Read(_ context.Context, fromSeq uint64) ([]Envelope, error) {
+	return l.read(fromSeq, 0)
+}
+
+func (l *NATSLog) ReadPage(_ context.Context, fromSeq uint64, limit int) ([]Envelope, error) {
+	if err := pageLimit(limit); err != nil {
+		return nil, err
+	}
+	return l.read(fromSeq, limit)
+}
+
+// read returns the events from fromSeq on, at most limit of them (0 = all).
+func (l *NATSLog) read(fromSeq uint64, limit int) ([]Envelope, error) {
 	l.mu.Lock()
 	closed := l.closed
 	l.mu.Unlock()
@@ -404,6 +416,9 @@ func (l *NATSLog) Read(_ context.Context, fromSeq uint64) ([]Envelope, error) {
 	}
 	if fromSeq < first {
 		fromSeq = first
+	}
+	if limit > 0 && fromSeq <= last && last-fromSeq >= uint64(limit) {
+		last = fromSeq + uint64(limit) - 1
 	}
 	var out []Envelope
 	for seq := fromSeq; seq <= last; seq++ {

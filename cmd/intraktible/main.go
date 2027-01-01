@@ -343,8 +343,17 @@ func serveCmd(args []string) error {
 	storeKind := fs.String("store", "memory", "projection store: memory | sqlite (<data-dir>/projections.db) | postgres (INTRAKTIBLE_POSTGRES_DSN)")
 	logKind := fs.String("log", "file", "event log: file (single-process WAL) | memory (in-RAM, NOT durable; tests/wasm) | sqlite (shared across processes, for the split profile) | postgres (networked HA; INTRAKTIBLE_POSTGRES_DSN) | nats (JetStream HA; INTRAKTIBLE_NATS_URL)")
 	env := fs.String("env", envOr("INTRAKTIBLE_ENV", "development"), "deployment environment: development | production (production refuses insecure config and forces secure cookies)")
+	retention := fs.String(
+		"read-model-retention",
+		envOr("INTRAKTIBLE_READ_MODEL_RETENTION", projection.DefaultRetention.String()),
+		"how long a durable store keeps the read models of a build no process runs, so that a rollback to it finds them (a duration, such as 1h or 30m)",
+	)
 	_ = fs.Parse(args)
-	return run(*addr, *dataDir, *modules, *processRole, *devKey, *storeKind, *logKind, *env)
+	keep, err := time.ParseDuration(*retention)
+	if err != nil || keep <= 0 {
+		return fmt.Errorf("--read-model-retention %q is not a positive duration such as 1h or 30m", *retention)
+	}
+	return run(*addr, *dataDir, *modules, *processRole, *devKey, *storeKind, *logKind, *env, keep)
 }
 
 func envOr(key, def string) string {
@@ -354,7 +363,7 @@ func envOr(key, def string) string {
 	return def
 }
 
-func run(addr, dataDir, modules, processRole, devKey, storeKind, logKind, env string) error {
+func run(addr, dataDir, modules, processRole, devKey, storeKind, logKind, env string, retention time.Duration) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -435,6 +444,7 @@ func run(addr, dataDir, modules, processRole, devKey, storeKind, logKind, env st
 	backend, err := server.New(ctx, server.Config{
 		Modules: modules, ProcessRole: processRole,
 		DevAPIKey: devKey, StoreKind: storeKind, LogKind: logKind, Env: env,
+		ReadModelRetention: retention,
 	}, log, st)
 	if err != nil {
 		return err

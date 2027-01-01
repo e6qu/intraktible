@@ -102,6 +102,28 @@ func (l *MemoryLog) Read(_ context.Context, fromSeq uint64) ([]Envelope, error) 
 	return append([]Envelope(nil), l.events[fromSeq-1:]...), nil
 }
 
+func (l *MemoryLog) ReadPage(_ context.Context, fromSeq uint64, limit int) ([]Envelope, error) {
+	if err := pageLimit(limit); err != nil {
+		return nil, err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed {
+		return nil, ErrClosed
+	}
+	if fromSeq == 0 {
+		fromSeq = 1
+	}
+	if fromSeq > uint64(len(l.events)) {
+		return nil, nil
+	}
+	rest := l.events[fromSeq-1:]
+	if len(rest) > limit {
+		rest = rest[:limit]
+	}
+	return append([]Envelope(nil), rest...), nil
+}
+
 // Subscribe returns events appended after the call (in-process bus).
 func (l *MemoryLog) Subscribe() (<-chan Envelope, func()) { return l.bus.subscribe() }
 

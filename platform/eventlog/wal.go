@@ -441,6 +441,21 @@ func (w *WAL) rollback() {
 // Read returns all events with Seq >= fromSeq, in order, spanning sealed (including
 // compressed) and active segments. A corrupt record fails loudly.
 func (w *WAL) Read(_ context.Context, fromSeq uint64) ([]Envelope, error) {
+	return w.read(fromSeq, 0)
+}
+
+// ReadPage reads at most limit events from fromSeq on. An uncompressed segment is
+// read by the byte range of just those records; a compressed one has to be
+// decompressed whole, so a page out of it costs the segment, not the log.
+func (w *WAL) ReadPage(_ context.Context, fromSeq uint64, limit int) ([]Envelope, error) {
+	if err := pageLimit(limit); err != nil {
+		return nil, err
+	}
+	return w.read(fromSeq, limit)
+}
+
+// read returns the events from fromSeq on, at most limit of them (0 = all).
+func (w *WAL) read(fromSeq uint64, limit int) ([]Envelope, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.closed {
@@ -453,21 +468,32 @@ func (w *WAL) Read(_ context.Context, fromSeq uint64) ([]Envelope, error) {
 	if fromSeq > head {
 		return nil, nil
 	}
-	out := make([]Envelope, 0, head-fromSeq+1)
+	want := head - fromSeq + 1
+	if limit > 0 && want > uint64(limit) {
+		want = uint64(limit)
+	}
+	out := make([]Envelope, 0, want)
 	for _, s := range w.sealed {
 		if s.lastSeq() < fromSeq {
 			continue
 		}
-		evs, err := readSealed(s, maxU64(fromSeq, s.baseSeq))
+		if uint64(len(out)) == want {
+			return out, nil
+		}
+		evs, err := readSealed(s, maxU64(fromSeq, s.baseSeq), want-uint64(len(out)))
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, evs...)
 	}
-	if len(w.offsets) > 0 && fromSeq <= head {
+	if len(w.offsets) > 0 && uint64(len(out)) < want {
 		start := maxU64(fromSeq, w.activeBase)
 		off := w.offsets[start-w.activeBase]
-		buf := make([]byte, w.size-off)
+		end := w.size
+		if next := start - w.activeBase + (want - uint64(len(out))); next < uint64(len(w.offsets)) {
+			end = w.offsets[next]
+		}
+		buf := make([]byte, end-off)
 		if nRead, err := w.f.ReadAt(buf, off); err != nil && (!errors.Is(err, io.EOF) || nRead != len(buf)) {
 			return nil, fmt.Errorf("eventlog: read active from seq %d (%d/%d bytes): %w", start, nRead, len(buf), err)
 		}
@@ -481,7 +507,7 @@ func (w *WAL) Read(_ context.Context, fromSeq uint64) ([]Envelope, error) {
 }
 
 // readSealed returns a sealed segment's events with seq >= fromSeq (fromSeq >= baseSeq).
-func readSealed(s *segMeta, fromSeq uint64) ([]Envelope, error) {
+func readSealed(s *segMeta, fromSeq, want uint64) ([]Envelope, error) {
 	if s.compressed {
 		f, err := os.Open(s.path) // #nosec G304 -- segment file in the operator data dir
 		if err != nil {
@@ -505,10 +531,13 @@ func readSealed(s *segMeta, fromSeq uint64) ([]Envelope, error) {
 		if err != nil {
 			return nil, err
 		}
-		if fromSeq <= s.baseSeq {
-			return all, nil
+		if fromSeq > s.baseSeq {
+			all = all[fromSeq-s.baseSeq:]
 		}
-		return all[fromSeq-s.baseSeq:], nil
+		if uint64(len(all)) > want {
+			all = all[:want]
+		}
+		return all, nil
 	}
 	f, err := os.Open(s.path) // #nosec G304 -- segment file in the operator data dir
 	if err != nil {
@@ -516,7 +545,11 @@ func readSealed(s *segMeta, fromSeq uint64) ([]Envelope, error) {
 	}
 	defer func() { _ = f.Close() }()
 	off := s.offsets[fromSeq-s.baseSeq]
-	buf := make([]byte, s.size-off)
+	end := s.size
+	if next := fromSeq - s.baseSeq + want; next < uint64(len(s.offsets)) {
+		end = s.offsets[next]
+	}
+	buf := make([]byte, end-off)
 	if nRead, err := f.ReadAt(buf, off); err != nil && (!errors.Is(err, io.EOF) || nRead != len(buf)) {
 		return nil, fmt.Errorf("eventlog: read sealed %q from seq %d (%d/%d): %w", s.path, fromSeq, nRead, len(buf), err)
 	}

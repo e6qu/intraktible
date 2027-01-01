@@ -7,6 +7,7 @@ import (
 	"net"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func TestRunRejectsOccupiedListenerBeforeStartingWorkers(t *testing.T) {
@@ -17,7 +18,7 @@ func TestRunRejectsOccupiedListenerBeforeStartingWorkers(t *testing.T) {
 	defer func() { _ = listener.Close() }()
 	// The port is genuinely occupied. Startup must report that bind failure
 	// before opening storage, even when the requested storage is unavailable.
-	err = run(listener.Addr().String(), t.TempDir(), "all", "all", "", "unavailable", "unavailable", "development")
+	err = run(listener.Addr().String(), t.TempDir(), "all", "all", "", "unavailable", "unavailable", "development", time.Hour)
 	if !errors.Is(err, syscall.EADDRINUSE) {
 		t.Fatalf("startup returned %v; want the occupied-listener error", err)
 	}

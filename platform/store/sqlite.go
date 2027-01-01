@@ -8,12 +8,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
-	_ "modernc.org/sqlite" // pure-Go SQLite driver (CGO-free); registers "sqlite"
+	"modernc.org/sqlite" // pure-Go SQLite driver (CGO-free); registers "sqlite"
 )
 
 // SQLite is a durable Store backed by a single SQLite file: projections survive a
@@ -24,60 +25,116 @@ import (
 type SQLite struct {
 	db *sql.DB
 	// wmu serializes writers. SQLite admits only one writer at a time; without
-	// this a second concurrent write transaction trips SQLITE_LOCKED (which the
-	// busy timeout does not retry) instead of waiting its turn. Readers (Get/List)
-	// don't take it, so WAL still serves them concurrently with the writer.
+	// this a second concurrent write transaction trips SQLITE_LOCKED (which no
+	// wait retries) instead of waiting its turn. Readers (Get/List) don't take it,
+	// so WAL still serves them concurrently with the writer.
 	wmu sync.Mutex
+	// heldLong is when this handle last ended a transaction that had held the write
+	// lock for a long time, in nanoseconds since the Unix epoch.
+	heldLong atomic.Int64
 }
 
-// writeLockWait bounds a writer's wait for the write lock held by another process.
-const writeLockWait = 24 * time.Hour
+const (
+	// writeLockWait bounds a wait for the database's write lock when another process
+	// holds it. It is a day: in effect a writer waits its turn, as it does behind
+	// wmu, and its caller's context is what ends the wait early.
+	writeLockWait = 24 * time.Hour
+	// lockPoll is how often a waiter asks again. SQLite has no queue for its file
+	// lock, only asking again, and its own schedule for that backs off to ten times
+	// a second, which a process that takes the lock back at once always beats.
+	lockPoll = time.Millisecond
+	// longHold is a transaction long enough that another process may have had to
+	// wait for it, and standAside is how long this handle then leaves the lock free
+	// before taking it again: several polls of a waiter, so one that is waiting gets
+	// it. A process replaying a long history page by page would otherwise hold the
+	// lock back to back and stop every other process's writes until it was done.
+	longHold   = 10 * time.Millisecond
+	standAside = 4 * time.Millisecond
+	// sqliteBusy is SQLITE_BUSY: another connection holds a lock this statement needs.
+	sqliteBusy = 5
+)
 
 // NewSQLite opens (creating if needed) the SQLite store at path.
 func NewSQLite(path string) (*SQLite, error) {
 	// Apply the pragmas via the DSN so they take on EVERY pooled connection — a
-	// one-off `db.Exec("PRAGMA …")` only configures whichever connection served
-	// it, leaving the rest of the pool without the busy timeout (so a second
-	// writer would get SQLITE_BUSY immediately instead of waiting its turn).
+	// one-off `db.Exec("PRAGMA …")` only configures whichever connection served it.
 	//
 	// _txlock=immediate takes the database's write lock when a transaction begins,
 	// not at its first write. A transaction that reads and then writes would
 	// otherwise hold a snapshot another process can write past, and SQLite refuses
-	// its write outright (SQLITE_BUSY, which no timeout retries). wmu already keeps
+	// its write outright (SQLITE_BUSY, which no wait retries). wmu already keeps
 	// that from happening inside one process; this is what keeps it from happening
-	// between two, which is how the store is used when processes are split by module.
+	// between two, which is how the store is used when processes are split by module
+	// and when a release starts beside the one it replaces.
 	//
-	// busy_timeout is how long a writer waits for the write lock another process
-	// holds. A process rebuilding its read models holds it for as long as the
-	// history takes to replay, so any short bound fails the other processes'
-	// writes, and stops their projections, for being started beside it. The bound
-	// here is a day: in effect a writer waits its turn, as it does behind wmu, and
-	// its caller's context is what ends the wait early.
-	dsn := "file:" + path + "?_txlock=immediate&_pragma=journal_mode(WAL)&_pragma=busy_timeout(" +
-		strconv.FormatInt(writeLockWait.Milliseconds(), 10) + ")&_pragma=foreign_keys(ON)"
+	// No busy_timeout is set: a statement that finds the lock taken is told so at
+	// once, and waiting (below) asks again on a schedule of its own.
+	dsn := "file:" + path + "?_txlock=immediate&_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("store: open sqlite %q: %w", path, err)
 	}
-	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS docs (
-		collection TEXT NOT NULL,
-		key        TEXT NOT NULL,
-		doc        TEXT NOT NULL,
-		PRIMARY KEY (collection, key)
-	)`); err != nil {
+	s := &SQLite{db: db}
+	err = s.waiting(context.Background(), func() error {
+		_, err := db.Exec(`CREATE TABLE IF NOT EXISTS docs (
+			collection TEXT NOT NULL,
+			key        TEXT NOT NULL,
+			doc        TEXT NOT NULL,
+			PRIMARY KEY (collection, key)
+		)`)
+		return err
+	})
+	if err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("store: sqlite schema: %w", err)
 	}
-	return &SQLite{db: db}, nil
+	return s, nil
+}
+
+// waiting runs op, and runs it again for as long as SQLite answers that another
+// connection holds the lock it needs: the wait for a writer in another process to
+// finish. It ends when op is answered, when ctx is done, or after writeLockWait.
+func (s *SQLite) waiting(ctx context.Context, op func() error) error {
+	var deadline time.Time
+	for {
+		err := op()
+		var refused *sqlite.Error
+		if !errors.As(err, &refused) || refused.Code()&0xff != sqliteBusy {
+			return err
+		}
+		if deadline.IsZero() {
+			deadline = time.Now().Add(writeLockWait)
+		} else if time.Now().After(deadline) {
+			return err
+		}
+		if gaveUp := pause(ctx, lockPoll); gaveUp != nil {
+			return fmt.Errorf("%w while another connection held the database's lock: %w", gaveUp, err)
+		}
+	}
+}
+
+// pause waits for d, or for ctx to be done if that comes first.
+func pause(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 func (s *SQLite) Put(ctx context.Context, collection, key string, doc json.RawMessage) error {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
-	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO docs (collection, key, doc) VALUES (?, ?, ?)
-		 ON CONFLICT (collection, key) DO UPDATE SET doc = excluded.doc`,
-		collection, key, string(doc))
+	err := s.waiting(ctx, func() error {
+		_, err := s.db.ExecContext(ctx,
+			`INSERT INTO docs (collection, key, doc) VALUES (?, ?, ?)
+			 ON CONFLICT (collection, key) DO UPDATE SET doc = excluded.doc`,
+			collection, key, string(doc))
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("store: sqlite put %s/%s: %w", collection, key, err)
 	}
@@ -86,8 +143,10 @@ func (s *SQLite) Put(ctx context.Context, collection, key string, doc json.RawMe
 
 func (s *SQLite) Get(ctx context.Context, collection, key string) (json.RawMessage, bool, error) {
 	var doc string
-	err := s.db.QueryRowContext(ctx,
-		`SELECT doc FROM docs WHERE collection = ? AND key = ?`, collection, key).Scan(&doc)
+	err := s.waiting(ctx, func() error {
+		return s.db.QueryRowContext(ctx,
+			`SELECT doc FROM docs WHERE collection = ? AND key = ?`, collection, key).Scan(&doc)
+	})
 	if err == sql.ErrNoRows {
 		return nil, false, nil
 	}
@@ -99,11 +158,19 @@ func (s *SQLite) Get(ctx context.Context, collection, key string) (json.RawMessa
 
 func (s *SQLite) List(ctx context.Context, collection, keyPrefix string) ([]Record, error) {
 	q, args := listQuerySQLite(collection, keyPrefix)
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	var out []Record
+	err := s.waiting(ctx, func() error {
+		rows, err := s.db.QueryContext(ctx, q, args...)
+		if err != nil {
+			return err
+		}
+		out, err = scanSQLRecords(rows, collection)
+		return err
+	})
 	if err != nil {
 		return nil, fmt.Errorf("store: sqlite list %s: %w", collection, err)
 	}
-	return scanSQLRecords(rows, collection)
+	return out, nil
 }
 
 // listQuerySQLite builds the prefix-scoped list query for the ?-placeholder SQLite
@@ -144,7 +211,10 @@ func scanSQLRecords(rows *sql.Rows, collection string) ([]Record, error) {
 func (s *SQLite) Delete(ctx context.Context, collection, key string) error {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
-	_, err := s.db.ExecContext(ctx, `DELETE FROM docs WHERE collection = ? AND key = ?`, collection, key)
+	err := s.waiting(ctx, func() error {
+		_, err := s.db.ExecContext(ctx, `DELETE FROM docs WHERE collection = ? AND key = ?`, collection, key)
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("store: sqlite delete %s/%s: %w", collection, key, err)
 	}
@@ -154,7 +224,10 @@ func (s *SQLite) Delete(ctx context.Context, collection, key string) error {
 func (s *SQLite) Reset(ctx context.Context, collection string) error {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
-	_, err := s.db.ExecContext(ctx, `DELETE FROM docs WHERE collection = ?`, collection)
+	err := s.waiting(ctx, func() error {
+		_, err := s.db.ExecContext(ctx, `DELETE FROM docs WHERE collection = ?`, collection)
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("store: sqlite reset %s: %w", collection, err)
 	}
@@ -166,13 +239,30 @@ func (s *SQLite) Reset(ctx context.Context, collection string) error {
 // only one writer is ever in flight: wmu among this handle's callers, and the
 // database's own write lock, taken as the transaction begins, among processes.
 func (s *SQLite) Begin(ctx context.Context) (Tx, error) {
+	// After a long transaction, leave the lock free for a moment before taking it
+	// again, so that a process waiting for it gets it.
+	if rest := standAside - time.Since(time.Unix(0, s.heldLong.Load())); rest > 0 {
+		if err := pause(ctx, rest); err != nil {
+			return nil, fmt.Errorf("store: sqlite begin: %w", err)
+		}
+	}
 	s.wmu.Lock()
-	tx, err := s.db.BeginTx(ctx, nil)
+	var tx *sql.Tx
+	err := s.waiting(ctx, func() (err error) {
+		tx, err = s.db.BeginTx(ctx, nil)
+		return err
+	})
 	if err != nil {
 		s.wmu.Unlock()
 		return nil, fmt.Errorf("store: sqlite begin: %w", err)
 	}
-	return &sqliteTx{tx: tx, ctx: ctx, unlock: s.wmu.Unlock}, nil
+	began := time.Now()
+	return &sqliteTx{tx: tx, ctx: ctx, unlock: func() {
+		if time.Since(began) >= longHold {
+			s.heldLong.Store(time.Now().UnixNano())
+		}
+		s.wmu.Unlock()
+	}}, nil
 }
 
 // Close closes the underlying database.
