@@ -156,9 +156,9 @@ Design, and why each choice:
   durable decision and agent attempts from the shared event log. API and
   scheduler tasks use their own process roles and cannot execute that work.
 - **Shared fck-rds PostgreSQL** backs both `--log=postgres` and `--store=postgres` through
-  an isolated tenant database. A cold replica of the build that last wrote the read models
-  resumes them from where they stopped (not a full log replay), so the wake stays incremental;
-  the first wake after a new image is deployed replays the log once.
+  an isolated tenant database. A cold replica of a build whose read models are still in the
+  store resumes them from where they stopped (not a full log replay), so the wake stays
+  incremental; the first wake of a new image builds that image's read models from the log.
 - **The scheduler is event-driven** (one task in this module). By default EventBridge wakes the scheduler
   service briefly on a cron to run one
   sweep window, then scales it back to zero (a `warm` always-on mode is also available). See
@@ -254,58 +254,66 @@ the person signs in again.
 
 ## Observability
 
-- **`/healthz`** (liveness): 503 if the projection consumer stalled. It is 200 from the
-  moment the process listens, with status `starting` until it can serve: wait on
-  `/readyz`, not on this, to know a process takes requests.
-- **`/readyz`** (readiness): 503 until this replica's projections reach the log head, and
-  503 once another build has taken over the read models it serves.
+- **`/healthz`** (liveness): 503 if the projection consumer stalled, or if this build's
+  read models were retired under it. It is 200 from the moment the process listens, with
+  status `starting` until it can serve: wait on `/readyz`, not on this, to know a process
+  takes requests.
+- **`/readyz`** (readiness): 503 until this replica's projections reach the log head.
 - **`/metrics`**: Prometheus (unauthenticated — keep it internal via NetworkPolicy).
 - **`/version`**: build revision + Go toolchain.
 - Distributed tracing: set `INTRAKTIBLE_OTEL_EXPORTER` (OTLP).
 
 ## Upgrades, rollbacks, and read models
 
-A durable projection store (`--store=postgres` or `sqlite`) records, for every read
-model, the last event applied to it and the **build** that applied it. The build is a
-digest of the running program's own file, so two processes agree on it only when they
-run the same binary. There is no version to bump and no migration to run.
+In a durable projection store (`--store=postgres` or `sqlite`) every **build** of the
+program keeps read models of its own. The build is a digest of the running program's
+own file, so two processes agree on it only when they run the same binary. There is no
+version to bump and no migration to run.
 
 - **Restart of the same build.** Each read model resumes from where it stopped.
-- **A new release.** The first process of the new build to start clears every read
-  model and replays the whole log into it, in one transaction, then serves. Until it
-  has, it answers `/healthz` 200 and `/readyz` 503, both with status `starting`, and
-  any other request 503 with `Retry-After`, so a liveness probe leaves it alone and
-  a load balancer sends it nothing. This takes time and memory in proportion to the
-  event history, on every release, as a new store always has: on a laptop, the
-  seeded demo history of 10,488 events takes 0.6 s into SQLite and 2.8 s into a
-  local Postgres. Time it against your own history before you rely on it.
-- **A rolling deploy.** While the new process rebuilds, the old ones keep serving the
-  read models as they were; their own updates wait for the rebuild to commit. Once it
-  has, each old process finds the store owned by another build at its next event: it
-  stops projecting, and `/readyz` answers 503 with the build that replaced it. `/healthz`
-  stays 200 on purpose. The rollout removes these processes; nothing should restart
-  them, because a restart would rebuild the store with the old logic. From that
-  moment only processes of the new build are in the pool, so the pool is as large
-  as the rollout's surge until the rest of them start; they resume and are ready in
-  seconds. Size the surge for the traffic of that interval.
-- **A rollback** is the same thing in the other direction: the processes of the build
-  being rolled back to rebuild the store, and those of the abandoned build stand down.
-- **One build per store.** Processes that share a projection store must run the same
-  binary. Two different builds of the same source would take the store from each other
-  each time one started. If a stood-down process is restarted while the build that
-  replaced it is still running, the two exchange the store once more and the newer
-  processes stand down: restart those (`kubectl rollout restart`) to settle it.
+- **A new release.** Its first process builds that release's read models from the whole
+  log, beside the ones being served, a thousand events to a transaction. Memory does not
+  grow with the history, and a process stopped partway resumes where it stopped. Until
+  it has caught up it answers `/healthz` 200 and `/readyz` 503, both with status
+  `starting`, and any other request 503 with `Retry-After`, so a liveness probe leaves
+  it alone and a load balancer sends it nothing. The time is in proportion to the event
+  history, on every release ([measured](./PERFORMANCE.md#rebuilding-read-models)): time
+  it against your own history before you rely on it.
+- **A rolling deploy.** The processes of the old release go on applying events to their
+  own read models and serving them, ready throughout, until the rollout removes them.
+  Nothing waits for the new release and nothing is taken over. While both run, each
+  build applies every event to its own copy, so the store does that work twice and
+  holds two copies of the read models.
+- **Retention.** The read models of a build no process runs are deleted once the build
+  has shown no sign of life for `--read-model-retention`
+  (`INTRAKTIBLE_READ_MODEL_RETENTION`, default `1h`). A process marks its build alive
+  every thirty seconds and looks for abandoned ones once a minute, so a window of less
+  than a couple of minutes gains nothing. Size the store for two copies of the read
+  models from the start of a rollout until the window after it has passed.
+- **A rollback** inside the window finds the earlier build's read models where it left
+  them and replays only the events recorded since. After the window it builds them
+  again, beside the running release, like any new release.
+- **A process stopped for longer than the window** — a suspended machine, a node cut off
+  from the store — may find its read models retired when it comes back. It fails
+  (`/healthz` 503) and a restart builds them again.
 - **Different `--modules` on one store.** Processes split by module each keep their own
-  read models and share the ones they have in common; progress is recorded for each read
-  model, so none skips an event another process reached first.
+  read models, share the ones they have in common, and read each other's, which is why
+  they must run the same binary; progress is recorded for each read model, so none
+  skips an event another process reached first.
+- **SQLite.** One file has one write lock, so a process building its read models takes
+  turns at it with the processes that are serving: they stay current, and apply events
+  more slowly while it lasts.
 
-**Coming from a release before per-read-model progress.** Those releases kept a single
-checkpoint (`_projection/applied_head`). The first start of this release rebuilds every
-read model and replaces that checkpoint with a document the earlier release cannot
-decode, so an earlier process still running fails loudly at its next event (`/healthz`
-503, then a failed start) instead of applying events a second time. To go back to such a
-release, clear the `_projection` collection, or point it at a new store, so that it
-rebuilds from the log itself.
+**Coming from an earlier release.** Earlier releases kept one set of read models, under
+bare collection names. This release leaves them where they are and builds its own, so
+processes of the earlier release keep serving through the rollout. Once the earlier
+release's progress has not moved for the retention window, its read models are deleted
+and its progress documents are replaced with ones it cannot use: a process of it that is
+still running then stops projecting at its next event and stops reporting ready. Finish
+the rollout inside the window, or lengthen the window for it. To go back to the release
+before this one afterwards, start it: it builds its read models again. A release from
+before progress was kept for each read model (it reads `_projection/applied_head`) must
+have that document deleted first, or be pointed at a new store.
 
 ## Graceful shutdown
 

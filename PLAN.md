@@ -83,8 +83,8 @@ Around them:
 
 ### 3.1 The event log (`platform/eventlog`)
 
-An append-only, totally ordered log behind a small interface: `Append`, `Read`, `ReadStream`,
-`ReadTenantStream`, and `Subscribe`. Backends: a segmented, self-archiving **file WAL**
+An append-only, totally ordered log behind a small interface: `Append`, `Read`, `ReadPage`,
+`ReadStream`, `ReadTenantStream`, and `Subscribe`. Backends: a segmented, self-archiving **file WAL**
 (single-process), **SQLite** (shared across processes on one host), **Postgres** (the multi-replica
 default), and **NATS JetStream**. Events are immutable JSON envelopes
 `{id, org, workspace, stream, type, time, actor, seq, payload, unique?}`.
@@ -97,9 +97,11 @@ backend passes one shared claim-contract test.
 
 - **Commands** validate against the pure domain, then append events.
 - **Projections** consume the log and maintain JSONB read models in the store (memory, SQLite, or
-  Postgres). A durable store records, for each projector, the last event applied and the build
-  that applied it: the same build resumes, another build rebuilds from the log, and the locked
-  progress row is the single-writer lock across replicas and across processes split by module.
+  Postgres). A durable store keeps read models for each build of the program, with the last
+  event each projector applied: the same build resumes, another builds its own from the log a
+  page at a time beside the one serving, and a build's locked record is its single-writer lock
+  across replicas and across processes split by module. Read models no process runs are retired
+  after a retention window.
   Reads are eventually consistent, and commands return the sequence a client waits for.
 - **Replay** rebuilds projections from the log, or re-runs a decision from its recorded inputs and
   effects.
@@ -698,7 +700,7 @@ read model at the first start of a release, which ends that.
 
 ### 8b.9c Tranche E14 — read models that stay true
 
-**Delivered by PR #199** (2026-12-31).
+**Delivered by PR #199** (merged 2027-01-01 as `2c70fe4`).
 
 **Why this, and why now.** E13 left one follow-up that turned out not to be about modeling: a
 projection store that resumes from its checkpoint never rebuilds for a changed projector. Reading
@@ -798,6 +800,95 @@ a store must run one build; two different builds of the same source take the sto
 other, and a replaced process that something restarts takes it back
 ([DEPLOY](docs/DEPLOY.md#upgrades-rollbacks-and-read-models) says what to do then). A document
 the Postgres store had to envelope is opaque to a query written against the JSONB column.
+
+### 8b.9d Tranche E15 — upgrades that do not stop the read side
+
+**Delivered by PR #200** (2027-01-01); exit evidence below is met, with one item proven one level lower
+than it was planned (see *What the evidence is*).
+
+**Why this, and why now.** E14 made an upgrade correct and left it expensive. The first process
+of a new build reads the whole event log into memory and replays it in one transaction that
+holds the lock every projection writer takes. Measured on 2027-01-01: the heap a rebuild needs
+grows in step with the log (40 MB at 50,000 small events, 164 MB at 200,000), and the seeded
+history replays at 57 µs an event into SQLite and 267 µs into Postgres. A deployment whose
+recovery once read 345,970 events would hold all of them in memory and stop applying events to
+its read models for a minute and a half at every release; at ten million events that is most of
+an hour and several gigabytes. While it lasts the replicas still serving cannot apply an event,
+so a decision just made is not yet in the read model it is read from, and when it ends they are
+replaced all at once. The owner left the choice of next work to the builder again (2027-01-01);
+this is E14's own stated limit, and it is the one an operator meets at every release.
+
+*Outcome:* a release starts beside the one it replaces without stopping it. Its rebuild uses
+memory and transactions of a fixed size whatever the length of the history, survives being
+interrupted, and the replicas of the old build go on applying events and serving until the
+rollout removes them.
+
+- **Each build keeps its own read models.** A projector's documents live in collections named
+  for the build that wrote them, and each build has its own progress document and its own lock.
+  Two builds on one store no longer take it from each other: each applies every event to its
+  own copy. What a process serves is still what its own code folded from the whole log.
+- **A rebuild is paged and resumable.** The log is read a page at a time and applied in bounded
+  transactions that each record progress, so memory and lock time do not grow with the history,
+  and a process killed partway resumes where it stopped. The process is not ready until it has
+  caught up.
+- **Read models nobody runs are retired.** A process marks its build alive at a fixed interval.
+  A build whose mark has not moved between two looks, and is older than a retention window the
+  operator sets (an hour by default), has its read models deleted, one collection at a time.
+  Within the window a rollback finds its read models where it left them and replays only what
+  it missed; after it, a rollback rebuilds, beside the running release.
+- **The layout of earlier releases is one more set to retire.** Their read models sit in the
+  unnamed collections and are left alone, so replicas of the earlier release keep working
+  through the rollout; once their progress has not moved for the retention window the
+  collections are cleared and their checkpoint is replaced with one they cannot read.
+- **The log is read in pages everywhere it was read whole.** Every log backend answers a bounded
+  read, and the runtime's catch-up after a gap and the two service cursors use it.
+- **"Replaced" goes away.** A process whose read models are deleted under it has been left
+  running past its retention window with no sign of life; that is a failure, it reports one, and
+  a restart rebuilds.
+
+*Exit evidence:* a rebuild never asks the log for more than a page, whatever the length of the
+log; a rebuild stopped partway resumes and applies each event once; while one build rebuilds,
+a running process of another build applies new events and serves them, and afterwards both
+hold every event; a build not seen for the retention window is retired and its documents are
+gone, while a build still alive is not, whatever the clocks say; a rollback inside the window
+replays only the tail; a store in the earlier layout is served through the upgrade and then
+cleared; two differently built copies of the compiled program run on one SQLite log and store,
+and the first stays ready and current while the second rebuilds; and a rebuild of a million
+events is timed on SQLite and on Postgres with its peak memory.
+
+*What the evidence is.* The runtime tests run on SQLite and, gated, on Postgres
+(`platform/projection/ownership_test.go`); every log backend is held to the same pages
+(`platform/eventlog/page_test.go`). `TestAReleaseStartsBesideTheOneItReplaces`
+(`cmd/intraktible/split_test.go`) compiles the program twice and starts the second build on a
+log of 150,000 events while the first serves: the first stayed ready and served thirteen events
+recorded during the rebuild, and afterwards both served everything. The same test on the code
+before this tranche fails with the first build out of the pool (`/readyz` 503). Retirement is
+proven in the runtime, with a clock the test moves, not with two compiled programs: a process
+looks for abandoned builds once a minute, so that test would sit for minutes to show what the
+runtime test shows exactly.
+
+*Measured* (2027-01-01, one laptop, log in SQLite): a rebuild of 1,000,000 small events took
+9.8 s into SQLite and 57.7 s into a local Postgres, with a peak heap of 7 MB in both; before,
+the heap was 164 MB at 200,000 events and grew with the log. The seeded history (10,487 events
+through every projector) rebuilds in 0.65 s into SQLite and 2.7 s into Postgres. Applying a
+live event costs what it did (59 µs for one projector, 66 µs for the full set, against 58 and
+71 before).
+
+*Found on the way and fixed* (BUGS F-29 to F-31): a SQLite writer was starved by another
+process writing back to back, because SQLite's own wait polls ten times a second at most; the
+cache of computed feature values was shared by every build, so a release that changed a feature
+went on serving what the old code computed; and the `log` and `backup` commands, the case
+manager's opened-case fold, and the assist recovery scan each read the whole log into memory.
+
+*Limits to state, not to fix here.* While two builds run, the store applies every event twice
+and holds two copies of the read models until the retention window passes. On SQLite a
+rebuilding process and the serving ones take turns at one write lock, so the serving ones
+apply events more slowly for as long as it lasts. A build is retired no sooner than a minute
+or two after its window, because that is how often a process looks. The thirty-second interval
+at which a build marks itself alive is fixed, since every build on a store must agree on it. A
+record of a build from a release this one cannot decode is left alone. A query written against
+the store directly must name a build's collections (`<collection>@<build>`); the bare names
+hold nothing once the earlier layout is cleared.
 
 ### 8b.10 Parallel organisational release track
 

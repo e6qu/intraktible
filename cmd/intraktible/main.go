@@ -343,8 +343,17 @@ func serveCmd(args []string) error {
 	storeKind := fs.String("store", "memory", "projection store: memory | sqlite (<data-dir>/projections.db) | postgres (INTRAKTIBLE_POSTGRES_DSN)")
 	logKind := fs.String("log", "file", "event log: file (single-process WAL) | memory (in-RAM, NOT durable; tests/wasm) | sqlite (shared across processes, for the split profile) | postgres (networked HA; INTRAKTIBLE_POSTGRES_DSN) | nats (JetStream HA; INTRAKTIBLE_NATS_URL)")
 	env := fs.String("env", envOr("INTRAKTIBLE_ENV", "development"), "deployment environment: development | production (production refuses insecure config and forces secure cookies)")
+	retention := fs.String(
+		"read-model-retention",
+		envOr("INTRAKTIBLE_READ_MODEL_RETENTION", projection.DefaultRetention.String()),
+		"how long a durable store keeps the read models of a build no process runs, so that a rollback to it finds them (a duration, such as 1h or 30m)",
+	)
 	_ = fs.Parse(args)
-	return run(*addr, *dataDir, *modules, *processRole, *devKey, *storeKind, *logKind, *env)
+	keep, err := time.ParseDuration(*retention)
+	if err != nil || keep <= 0 {
+		return fmt.Errorf("--read-model-retention %q is not a positive duration such as 1h or 30m", *retention)
+	}
+	return run(*addr, *dataDir, *modules, *processRole, *devKey, *storeKind, *logKind, *env, keep)
 }
 
 func envOr(key, def string) string {
@@ -354,7 +363,7 @@ func envOr(key, def string) string {
 	return def
 }
 
-func run(addr, dataDir, modules, processRole, devKey, storeKind, logKind, env string) error {
+func run(addr, dataDir, modules, processRole, devKey, storeKind, logKind, env string, retention time.Duration) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -435,6 +444,7 @@ func run(addr, dataDir, modules, processRole, devKey, storeKind, logKind, env st
 	backend, err := server.New(ctx, server.Config{
 		Modules: modules, ProcessRole: processRole,
 		DevAPIKey: devKey, StoreKind: storeKind, LogKind: logKind, Env: env,
+		ReadModelRetention: retention,
 	}, log, st)
 	if err != nil {
 		return err
@@ -575,17 +585,19 @@ func logCmd(args []string) error {
 	}
 	defer func() { _ = log.Close() }()
 
-	events, err := log.Read(context.Background(), 0)
-	if err != nil {
-		return err
-	}
 	byStream := map[string]int{}
-	for _, e := range events {
+	events := 0
+	err = eventlog.Each(context.Background(), log, 0, func(e eventlog.Envelope) error {
+		events++
 		byStream[e.Stream]++
 		fmt.Printf("%6d  %-26s  %-30s  %s/%s  %s\n",
 			e.Seq, e.Time.UTC().Format(time.RFC3339), e.Type, e.Org, e.Workspace, e.Actor)
+		return nil
+	})
+	if err != nil {
+		return err
 	}
-	fmt.Printf("\n%d events, head seq %d\n", len(events), log.Head())
+	fmt.Printf("\n%d events, head seq %d\n", events, log.Head())
 	for _, s := range sortedKeys(byStream) {
 		fmt.Printf("  %-16s %d\n", s, byStream[s])
 	}
@@ -646,11 +658,6 @@ func backupCmd(args []string) error {
 	}
 	defer func() { _ = log.Close() }()
 
-	events, err := log.Read(context.Background(), 0)
-	if err != nil {
-		return err
-	}
-
 	var w io.Writer = os.Stdout
 	if *out != "" {
 		f, err := os.Create(*out)
@@ -661,13 +668,18 @@ func backupCmd(args []string) error {
 		w = f
 	}
 
+	// A page of the log at a time, so a backup needs no more memory for a long
+	// history than for a short one.
 	enc := json.NewEncoder(w)
-	for _, e := range events {
-		if err := enc.Encode(e); err != nil {
-			return err
-		}
+	events := 0
+	err = eventlog.Each(context.Background(), log, 0, func(e eventlog.Envelope) error {
+		events++
+		return enc.Encode(e)
+	})
+	if err != nil {
+		return err
 	}
-	fmt.Fprintf(os.Stderr, "backed up %d events (head seq %d)\n", len(events), log.Head())
+	fmt.Fprintf(os.Stderr, "backed up %d events (head seq %d)\n", events, log.Head())
 	return nil
 }
 

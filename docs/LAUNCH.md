@@ -28,9 +28,10 @@ credential with `INTRAKTIBLE_BOOTSTRAP_API_KEY` (a real secret, ≥16 chars) or 
 | Event log        | file WAL                                 | `--log=postgres` (or `nats`) for more than one replica; `--log=sqlite` on one host. Back it up     |
 | Process roles    | `all`                                    | separate `api`, `worker`, and `scheduler` processes (see [DEPLOY.md](./DEPLOY.md))                 |
 
-A durable store **resumes** at boot what the same build of the program wrote, and
-rebuilds from the log what another build wrote: the first start of a new release
-replays the log once ([DEPLOY](./DEPLOY.md#upgrades-rollbacks-and-read-models)).
+A durable store keeps read models for each build of the program. At boot a build
+**resumes** what it wrote itself; the first start of a new release builds its own
+from the log, beside the ones still being served, and the old ones are deleted
+after a retention window ([DEPLOY](./DEPLOY.md#upgrades-rollbacks-and-read-models)).
 The in-memory store always rebuilds from the log.
 
 ## Security toggles (set before exposing the API)

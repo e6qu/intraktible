@@ -8,11 +8,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
+	"github.com/e6qu/intraktible/platform/audit"
 	"github.com/e6qu/intraktible/platform/eventlog"
+	"github.com/e6qu/intraktible/platform/identity"
 	"github.com/e6qu/intraktible/platform/projection"
 	"github.com/e6qu/intraktible/platform/store"
 	"github.com/e6qu/intraktible/platform/testutil"
@@ -20,10 +21,10 @@ import (
 )
 
 // A rolling upgrade starts the next release beside this one on the same store.
-// The next release rebuilds the read models and owns them from then on. This
-// process must leave the pool, and must not look sick: a supervisor that restarted
-// it would have it rebuild the store with the logic being replaced.
-func TestAProcessAnotherBuildReplacedLeavesThePoolAndStaysAlive(t *testing.T) {
+// The next release builds read models of its own there. This process must go on as
+// it was: ready, healthy, and serving the events recorded after the other started,
+// until the rollout takes it away.
+func TestAProcessGoesOnServingWhileAnotherBuildStartsBesideIt(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	path := filepath.Join(t.TempDir(), "projections.db")
 	st, err := store.NewSQLite(path)
@@ -72,30 +73,48 @@ func TestAProcessAnotherBuildReplacedLeavesThePoolAndStaysAlive(t *testing.T) {
 		cancel()
 		next.Wait()
 	}()
-	if _, err := log.Append(ctx, eventlog.Envelope{
+	recorded, err := log.Append(ctx, eventlog.Envelope{
 		Org: "demo", Workspace: "main", Actor: "t", Stream: "s", Type: "test.after_the_upgrade",
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	var ready map[string]any
-	if !testutil.EventuallyWithin(t, 5*time.Second, func() bool {
-		var code int
-		code, ready = get("/readyz")
-		return code == http.StatusServiceUnavailable
-	}) {
-		t.Fatalf("the replaced process still reports ready: %v", ready)
+	tenant := identity.Identity{Org: "demo", Workspace: "main", Actor: "t"}
+	holds := func(st store.Store) bool {
+		entries, err := audit.Read(ctx, st, tenant, audit.Query{Type: "test.after_the_upgrade"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(entries) == 1
 	}
-	if reason, _ := ready["error"].(string); !strings.Contains(reason, "the-next-release") {
-		t.Fatalf("/readyz does not say which build replaced it: %v", ready)
+	serving, err := srv.Projections.Store()
+	if err != nil {
+		t.Fatal(err)
+	}
+	beside, err := next.Store()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !testutil.EventuallyWithin(t, 10*time.Second, func() bool {
+		return srv.Projections.Applied() >= recorded.Seq && next.Applied() >= recorded.Seq
+	}) {
+		t.Fatalf("of %d events this process applied %d and the next release %d (errors: %v, %v)",
+			recorded.Seq, srv.Projections.Applied(), next.Applied(), srv.Projections.Err(), next.Err())
+	}
+	if !holds(serving) {
+		t.Fatal("this process does not serve an event recorded after the next release started")
+	}
+	if !holds(beside) {
+		t.Fatal("the next release does not hold the event in its own read models")
+	}
+	if code, body := get("/readyz"); code != http.StatusOK {
+		t.Fatalf("with the next release beside it this process left the pool: /readyz %d %v", code, body)
 	}
 	if code, body := get("/healthz"); code != http.StatusOK {
-		t.Fatalf("the replaced process reports itself unhealthy, which invites a restart: %d %v", code, body)
+		t.Fatalf("with the next release beside it this process reports itself unhealthy: %d %v", code, body)
 	}
-	if _, capacity := get("/capacity"); capacity["status"] != "replaced" {
+	if _, capacity := get("/capacity"); capacity["status"] != "ok" {
 		t.Fatalf("/capacity = %v", capacity)
-	}
-	if next.Applied() != log.Head() || next.Err() != nil {
-		t.Fatalf("the next release is at %d of %d: %v", next.Applied(), log.Head(), next.Err())
 	}
 }

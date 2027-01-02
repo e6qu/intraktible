@@ -4,15 +4,13 @@ package projection_test
 
 import (
 	"context"
-	"fmt"
-	"os"
 	"testing"
-	"time"
 
 	"github.com/e6qu/intraktible/platform/eventlog"
 	"github.com/e6qu/intraktible/platform/identity"
 	"github.com/e6qu/intraktible/platform/projection"
 	"github.com/e6qu/intraktible/platform/store"
+	"github.com/e6qu/intraktible/platform/testutil"
 	"github.com/e6qu/intraktible/tenancy/command"
 	"github.com/e6qu/intraktible/tenancy/domain"
 	tenancyprojection "github.com/e6qu/intraktible/tenancy/projection"
@@ -23,10 +21,7 @@ import (
 // job exercises. It guards against reintroducing a store key that Postgres
 // text columns cannot hold (e.g. a NUL byte separator). Skipped without a DSN.
 func TestTenancyProjectionBootstrapOnPostgres(t *testing.T) {
-	dsn := os.Getenv("INTRAKTIBLE_TEST_POSTGRES")
-	if dsn == "" {
-		t.Skip("set INTRAKTIBLE_TEST_POSTGRES (a pgx DSN) to run the Postgres tenancy test")
-	}
+	dsn := testutil.PostgresSchema(t)
 	ctx := context.Background()
 	st, err := store.NewPostgres(ctx, dsn)
 	if err != nil {
@@ -54,18 +49,18 @@ func TestTenancyProjectionBootstrapOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The DSN's Postgres is shared across the suite and outlives a run. Starting as
-	// a build no earlier run used rebuilds the tenancy read models from this log,
-	// where the build of this test binary would resume past these fresh events, and
-	// it leaves alone the progress other packages' tests rely on.
-	rt := projection.New(log, st, tenancyprojection.Projector{}).
-		AsBuild(fmt.Sprintf("%s-%d", t.Name(), time.Now().UnixNano()))
+	rt := projection.New(log, st, tenancyprojection.Projector{})
 	if err := rt.Start(ctx); err != nil {
 		t.Fatalf("projection bootstrap on Postgres: %v", err)
 	}
+	// A build's read models are read through the runtime that keeps them.
+	served, err := rt.Store()
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	org, found, err := store.GetDoc[tenancyprojection.OrganizationView](
-		ctx, st, tenancyprojection.CollectionOrgs, tenancyprojection.OrgKey("acme"),
+		ctx, served, tenancyprojection.CollectionOrgs, tenancyprojection.OrgKey("acme"),
 	)
 	if err != nil || !found {
 		t.Fatalf("read org: found=%v err=%v", found, err)
@@ -74,13 +69,13 @@ func TestTenancyProjectionBootstrapOnPostgres(t *testing.T) {
 		t.Fatalf("org status = %q, want active", org.Status)
 	}
 	ws, found, err := store.GetDoc[tenancyprojection.WorkspaceView](
-		ctx, st, tenancyprojection.CollectionWorkspaces, tenancyprojection.WorkspaceKey("acme", "west"),
+		ctx, served, tenancyprojection.CollectionWorkspaces, tenancyprojection.WorkspaceKey("acme", "west"),
 	)
 	if err != nil || !found || ws.Display != "West" {
 		t.Fatalf("read workspace: found=%v err=%v ws=%+v", found, err, ws)
 	}
 	member, found, err := store.GetDoc[tenancyprojection.MembershipView](
-		ctx, st, tenancyprojection.CollectionMemberships,
+		ctx, served, tenancyprojection.CollectionMemberships,
 		tenancyprojection.MembershipKey("acme", "west", "carol"),
 	)
 	if err != nil || !found || member.Role != domain.MembershipEditor {

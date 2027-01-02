@@ -5,6 +5,7 @@ package contextlayer_test
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/e6qu/intraktible/platform/identity"
 	"github.com/e6qu/intraktible/platform/projection"
 	"github.com/e6qu/intraktible/platform/store"
+	"github.com/e6qu/intraktible/platform/testutil"
 )
 
 func TestGovernedEntityUniquenessIsReplicaSafeAndPolicyAware(t *testing.T) {
@@ -361,23 +363,22 @@ func TestFeatureVersioningAndCache(t *testing.T) {
 	id := identity.Identity{Org: "demo", Workspace: "main", Actor: "dev"}
 	h := command.NewHandler(log)
 	st := store.NewMemory()
-	// Each reprojection rebuilds the read models from the log. The runtime it
-	// starts keeps consuming, so the previous one is stopped first: two live
-	// runtimes would both apply the next event to the same store.
-	stop := func() {}
-	// Cleanup reads stop when the test ends, so it stops the last runtime.
-	t.Cleanup(func() { stop() })
+	// One runtime for the whole test: a restart would empty the cache, and what is
+	// under test is what invalidates a value while the cache is kept.
+	runCtx, cancel := context.WithCancel(ctx)
+	rt := projection.New(log, st, entities.Projector{}, features.Projector{})
+	if err := rt.Start(runCtx); err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cancel()
+		rt.Wait()
+	})
 	reproject := func() {
-		stop()
-		runCtx, cancel := context.WithCancel(ctx)
-		rt := projection.New(log, st, entities.Projector{}, features.Projector{})
-		if err := rt.Start(runCtx); err != nil {
-			cancel()
-			t.Fatal(err)
-		}
-		stop = func() {
-			cancel()
-			rt.Wait()
+		t.Helper()
+		if !testutil.Eventually(t, func() bool { return rt.Applied() >= log.Head() }) {
+			t.Fatalf("the read models are at %d of %d: %v", rt.Applied(), log.Head(), rt.Err())
 		}
 	}
 	def := func() {
@@ -438,6 +439,69 @@ func TestFeatureVersioningAndCache(t *testing.T) {
 	v4, err := features.ComputeCached(ctx, st, id, "customer", "c1", time.Now().UTC())
 	if err != nil || v4[0].Cached || v4[0].Version <= v2[0].Version {
 		t.Fatalf("after a redefinition = %+v, want a higher version recomputed (uncached)", v4)
+	}
+}
+
+// A cached value was computed by the code of the build that cached it. Another
+// build may compute the same feature differently, so it must not be served the
+// first one's value: it computes its own, and keeps it for itself.
+func TestACachedFeatureValueIsNotServedToAnotherBuild(t *testing.T) {
+	ctx := context.Background()
+	log := eventlog.NewMemory()
+	id := identity.Identity{Org: "demo", Workspace: "main", Actor: "dev"}
+	h := command.NewHandler(log)
+	if _, err := h.DefineFeature(ctx, id, domain.DefineFeature{
+		Name: "txn_count", EntityType: "customer", EventName: "transaction", Aggregation: "count", WindowHours: 24,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.RecordEvent(ctx, id, domain.RecordEvent{
+		EntityType: "customer", EntityID: "c1", EventName: "transaction", Data: json.RawMessage(`{"amount":10}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "p.db")
+	started := func(build string) store.Store {
+		st, err := store.NewSQLite(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		runCtx, cancel := context.WithCancel(ctx)
+		rt := projection.New(log, st, entities.Projector{}, features.Projector{}).AsBuild(build)
+		if err := rt.Start(runCtx); err != nil {
+			cancel()
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			cancel()
+			rt.Wait()
+			_ = st.Close()
+		})
+		view, err := rt.Store()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return view
+	}
+	read := func(view store.Store) features.Value {
+		t.Helper()
+		values, err := features.ComputeCached(ctx, view, id, "customer", "c1", time.Now().UTC())
+		if err != nil || len(values) != 1 || values[0].Value != 1 {
+			t.Fatalf("values = %+v (err %v), want a count of 1", values, err)
+		}
+		return values[0]
+	}
+
+	one := started("one")
+	if read(one).Cached || !read(one).Cached {
+		t.Fatal("the first build did not compute the value once and then serve it from its cache")
+	}
+	two := started("two")
+	if read(two).Cached {
+		t.Fatal("a build was served a value another build computed")
+	}
+	if !read(two).Cached || !read(one).Cached {
+		t.Fatal("each build should go on serving the value it cached itself")
 	}
 }
 

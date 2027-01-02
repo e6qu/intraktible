@@ -86,6 +86,12 @@ type Log interface {
 	Append(ctx context.Context, e Envelope) (Envelope, error)
 	// Read returns all events with Seq >= fromSeq in order (fromSeq 0 = all).
 	Read(ctx context.Context, fromSeq uint64) ([]Envelope, error)
+	// ReadPage returns at most limit events with Seq >= fromSeq, in order (fromSeq 0
+	// = from the first). It is how anything that walks the log does so without
+	// holding the whole of it: the caller asks again from the last Seq it was given
+	// plus one, and an empty page means it has reached the head. limit must be
+	// positive.
+	ReadPage(ctx context.Context, fromSeq uint64, limit int) ([]Envelope, error)
 	// Subscribe returns a channel of events appended after subscription, plus
 	// a cancel func. Used by the in-process projection runtime (the monolith).
 	Subscribe() (<-chan Envelope, func())
@@ -114,6 +120,38 @@ type Log interface {
 	// Head returns the highest assigned Seq (0 when empty).
 	Head() uint64
 	Close() error
+}
+
+// PageSize is how many events a walk of the log holds at once.
+const PageSize = 1000
+
+// Each calls fn with every event with Seq >= fromSeq, in order, reading the log a
+// page at a time so that a long history is never held whole. It stops at the first
+// error, and at the head of the log as it stood when the last page was read.
+func Each(ctx context.Context, log Log, fromSeq uint64, fn func(Envelope) error) error {
+	for {
+		page, err := log.ReadPage(ctx, fromSeq, PageSize)
+		if err != nil {
+			return err
+		}
+		if len(page) == 0 {
+			return nil
+		}
+		for _, e := range page {
+			if err := fn(e); err != nil {
+				return err
+			}
+		}
+		fromSeq = page[len(page)-1].Seq + 1
+	}
+}
+
+// pageLimit refuses a page that could not end: a limit of zero or less.
+func pageLimit(limit int) error {
+	if limit <= 0 {
+		return fmt.Errorf("eventlog: a page of %d events was asked for; the limit must be positive", limit)
+	}
+	return nil
 }
 
 // filterTenantStream returns the events matching one tenant + stream, in order — the

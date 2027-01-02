@@ -78,6 +78,10 @@ func (l *encLog) Read(ctx context.Context, fromSeq uint64) ([]Envelope, error) {
 	return l.decryptAll(l.inner.Read(ctx, fromSeq))
 }
 
+func (l *encLog) ReadPage(ctx context.Context, fromSeq uint64, limit int) ([]Envelope, error) {
+	return l.decryptAll(l.inner.ReadPage(ctx, fromSeq, limit))
+}
+
 // ReadTenantStream delegates the (possibly indexed) filtered read to the inner log,
 // then decrypts — so the encryption wrapper keeps the inner backend's index.
 func (l *encLog) ReadTenantStream(ctx context.Context, org, workspace, stream string, fromSeq uint64) ([]Envelope, error) {

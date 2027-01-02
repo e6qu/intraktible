@@ -143,6 +143,39 @@ shipping a correctness argument no test in this repo can check. The lock is the 
 that is provably right with the tools available. If the ceiling starts to bind, that is
 the direction, and `BenchmarkPostgresAppend` is the measurement to beat.
 
+## Rebuilding read models
+
+The first start of a new build of the program builds that build's read models from the
+whole event log, a thousand events to a transaction
+([what an upgrade does](./DEPLOY.md#upgrades-rollbacks-and-read-models)). Measured on
+2027-01-01 on one laptop (`darwin/arm64`, Apple M4 Pro), the log in SQLite, the store on
+the same machine:
+
+| History | Store | Time | An event | Peak heap |
+|---|---|---|---|---|
+| 1,000,000 small events, one projector folding them | SQLite | 9.8 s | 10 µs | 7 MB |
+| 1,000,000 small events, one projector folding them | Postgres (local) | 57.7 s | 58 µs | 7 MB |
+| Seeded demo history, 10,487 events, every projector | SQLite | 0.65 s | 62 µs | 18 MB |
+| Seeded demo history, 10,487 events, every projector | Postgres (local) | 2.7 s | 260 µs | 21 MB |
+
+- **Memory does not grow with the history.** Before the rebuild was paged, its heap was
+  40 MB at 50,000 of the small events and 164 MB at 200,000.
+- **Time does.** The first two rows are a floor: events one cheap projector folds and the
+  rest ignore. The seeded history is closer to a real one, with every projector taking
+  part; at its 260 µs an event, ten million events into Postgres are about three quarters
+  of an hour, during which the release being replaced goes on serving.
+- **Applying a live event costs what it did**: 59 µs into SQLite for one projector and
+  66 µs for the full set (`BenchmarkDurableApply`, `BenchmarkDurableApplyFullSet` in
+  `platform/projection`).
+- **A serving process stays current while another rebuilds.** Two builds of the compiled
+  program on one SQLite log and store, the second rebuilding 150,000 events: the first
+  stayed ready and served each event recorded meanwhile
+  (`TestAReleaseStartsBesideTheOneItReplaces`). How much slower it applies them on SQLite,
+  where the two take turns at one write lock, has not been measured.
+
+These are one machine's figures with a local Postgres; a managed database adds a network
+round trip to every transaction. Time a rebuild against your own history.
+
 ## Caveats — what this is NOT
 
 - **Backend-specific figures.** The in-memory row isolates the decision core from disk;
@@ -155,7 +188,8 @@ the direction, and `BenchmarkPostgresAppend` is the measurement to beat.
   logic, not a figure for a heavy flow.
 - **No projection under load.** The benchmark exercises the synchronous decide (which
   appends events); it does not measure the async projection runtime keeping read models
-  current under a sustained write rate, which is single-node today.
+  current under a sustained write rate. The section above gives what one event costs to
+  apply, not what a queue of them does to reads.
 - **Failure-injection and soak now covered; no multi-hour endurance run.** The decide
   boundary's fail-loud guarantees are tested (`decision-engine/decide_resilience_test.go`):
   a one-nanosecond evaluation budget makes a decision fail quickly instead of hanging, and

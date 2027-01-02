@@ -8,25 +8,23 @@ needs. History belongs in `WHAT_WE_DID.md`, plans in `PLAN.md`.
 
 ## Task
 
-**Make read models stay true across upgrades and split processes (tranche E14,
-PLAN §8b.9c).**
+**Upgrades that do not stop the read side (tranche E15, PLAN §8b.9d).**
 
-E13 (credit modeling depth, PR #198, `22dcd74`) is delivered. Its one platform
-follow-up led here: a durable projection store resumed from a single checkpoint,
-so a projector a release added or changed served stale or empty read models, and
-processes split by `--modules` skipped each other's events. Every shipped
-production path runs a durable store. Those three defects (BUGS F-22 to F-24)
-are fixed, and so are three more that running the result on a real Postgres and
-as real processes showed (F-25 to F-27): the Postgres store refused keys and
-documents the other stores hold, `serve` answered no probe while it rebuilt,
-and a SQLite writer gave up on another process after five seconds.
+E14 (PR #199, `2c70fe4`) made a durable store rebuild its read models when the
+program changes, and left that rebuild expensive: the whole log in memory, in
+one transaction that stopped every other projection writer, after which the
+processes still serving left the pool together (BUGS F-28). Now each build of
+the program keeps read models of its own (`<collection>@<build>`), builds them
+a page at a time beside the ones being served, and those nobody runs are
+deleted after `--read-model-retention` (an hour by default). Three more defects
+found on the way are fixed (F-29 to F-31).
 
-The owner left the choice of next work to the builder, twice now; this was
-chosen over new capability because it is the store production reads from. No
+The owner left the choice of next work to the builder, three times now; this
+was E14's own stated limit and the one an operator meets at every release. No
 new dependency.
 
-**State:** branch `e14-read-models-stay-true`, cut from `22dcd74`, PR #199.
-Built; exit evidence met (PLAN §8b.9c). Nothing is scheduled after it.
+**State:** branch `e15-upgrades-that-do-not-stop`, cut from `2c70fe4`, PR #200. Built;
+exit evidence met (PLAN §8b.9d). Nothing is scheduled after it.
 
 ## Standing rules (user-issued, non-negotiable)
 
@@ -96,12 +94,15 @@ since contradicts those rounds.
   `keyActions`); the dev key is the deployment's operator and needs none.
 - `web/static/demo-seed.json` is generated and ignored by git: `make demo-seed`
   writes it, and the demo Playwright server regenerates it.
-- A durable projection store rebuilds every read model at the first start of a
-  different build of the program, and a test binary is a build: a test on a
-  database that outlives it starts as a build of its own
-  (`Runtime.AsBuild`), and a test that runs a whole server on Postgres does it
-  in a schema of its own (`server/postgres_test.go`), because other packages'
-  tests share the database.
+- A durable projection store keeps read models for each build of the program,
+  and a test binary is a build: a test on a store that outlives it names its
+  build (`Runtime.AsBuild`). A test that runs a runtime on Postgres takes a
+  schema of its own (`testutil.PostgresSchema`): other packages' tests share
+  the database, and a runtime retires read models it sees no life in.
+- Read a read model through `Runtime.Store()`, never through the store the
+  runtime was given: the bare collection names hold nothing. A test that wants
+  retirement to happen moves the runtime's clock (`export_test.go`, `Clocked`)
+  and shortens its pace (`Pacing`); in a real process it takes minutes.
 - No test ran the product on Postgres end to end before E14, which is how the
   store refused consent for so long. `INTRAKTIBLE_TEST_POSTGRES` runs those
   tests locally; CI's `postgres` job sets it.

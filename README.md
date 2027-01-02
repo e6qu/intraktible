@@ -97,8 +97,9 @@ INTRAKTIBLE_POSTGRES_DSN=postgres://… intraktible serve --store=postgres
 ```
 
 Read models are always a fold of the append-only event log, so your data survives a store swap. The
-in-memory store rebuilds them at every start. A durable store resumes what the same build wrote
-and rebuilds the rest: the first start of a new release replays the log once
+in-memory store rebuilds them at every start. A durable store keeps them for each build of the
+program: a restart resumes, and the first start of a new release builds its own from the log,
+beside the ones still being served
 ([what an upgrade does](docs/DEPLOY.md#upgrades-rollbacks-and-read-models)).
 
 ### Operate the log (same binary, no server)

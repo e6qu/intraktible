@@ -59,8 +59,12 @@ type Projector struct{}
 // Name identifies the projector.
 func (Projector) Name() string { return "context_features" }
 
-// Collections lists the store collection this projector owns.
-func (Projector) Collections() []string { return []string{Collection} }
+// Collections lists the store collections this projector owns: the definitions it
+// folds, and the cache of values computed from them. It writes nothing to the
+// cache; owning it is what gives each build a cache of its own, cleared whenever
+// the definitions are rebuilt, so a value is never served by code other than the
+// code that computed it.
+func (Projector) Collections() []string { return []string{Collection, MaterializedCollection} }
 
 // Apply maintains the feature-definition read model.
 func (Projector) Apply(ctx context.Context, e eventlog.Envelope, s store.Store) error {
@@ -99,7 +103,7 @@ func List(ctx context.Context, s store.Store, id identity.Identity, entityType s
 
 // MaterializedCollection is the feature store's precompute layer: a per-entity
 // read-through cache of computed feature values (see ComputeCached). It is derived and
-// self-healing — no projector owns it, so a rebuild leaves it to refill on read.
+// self-healing — a rebuild empties it and it refills on read.
 const MaterializedCollection = "context_feature_values"
 
 // farFuture is the expiry of a value that no sliding window can change on its own (a

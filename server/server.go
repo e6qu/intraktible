@@ -154,6 +154,10 @@ type Config struct {
 	// refuses insecure config, and defaults secure cookies on). Empty/"development"
 	// keeps the permissive local-dev behavior.
 	Env string
+	// ReadModelRetention is how long a durable store keeps the read models of a
+	// build no process runs any more, so that a rollback to it finds them. Zero
+	// means projection.DefaultRetention.
+	ReadModelRetention time.Duration
 	// Now, when non-nil, overrides the clock every command handler stamps event
 	// times with (and the SLA/expiry math reads). Nil means the UTC system clock,
 	// so native behavior is unchanged. Deterministic tests and the demo seeder
@@ -282,6 +286,19 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 	configureCookieSecurity(cfg.Env)
 	log = eventlog.Encrypted(log, atRest)
 	st = store.Encrypted(st, atRest)
+	// The projection runtime is assembled before anything that reads the store,
+	// because in a durable store it is what knows where this build's read models
+	// are: everything below reads through it. It knows the read models of every
+	// module, not only those this process projects, since a process started with
+	// some of the modules reads what a process with the others keeps.
+	rt := projection.New(log, st, Projectors(cfg.Modules)...).Reading(Projectors(everyModule)...)
+	if cfg.ReadModelRetention != 0 {
+		rt = rt.Keeping(cfg.ReadModelRetention)
+	}
+	st, err = rt.Store()
+	if err != nil {
+		return nil, fmt.Errorf("projection store: %w", err)
+	}
 
 	keyring := auth.NewKeyring()
 	// Sessions live in the projection store, so they persist across restarts when
@@ -788,7 +805,6 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 	retention.New(st).WithNow(now).Routes(api)
 	api.HandleFunc("GET /v1/me", httpx.MeHandler())
 
-	rt := projection.New(log, st, Projectors(cfg.Modules)...)
 	if err := rt.Start(ctx); err != nil {
 		return nil, fmt.Errorf("projection start: %w", err)
 	}
@@ -1011,11 +1027,7 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 	// /readyz gates traffic during a rolling deploy: 503 until this replica's
 	// projections have caught up to the log head, so a freshly-started pod does not
 	// serve empty read models while it rebuilds. Liveness (/healthz) vs readiness.
-	//
-	// A process another build has replaced is not ready and never will be, and is
-	// not unhealthy either: liveness stays 200 so that nothing restarts it into
-	// rebuilding the store with the logic the deployment is moving away from.
-	root.HandleFunc("GET /readyz", httpx.Ready(rt.Applied, log.Head, combinedHealth(health, rt.Replaced), srv.Draining))
+	root.HandleFunc("GET /readyz", httpx.Ready(rt.Applied, log.Head, health, srv.Draining))
 	root.Handle("GET /monitoring/observation", platformmonitoring.Handler(monitoringToken, func() platformmonitoring.State {
 		status := "healthy"
 		if health() != nil || srv.Draining() {
@@ -1037,17 +1049,12 @@ func New(ctx context.Context, cfg Config, log eventlog.Log, st store.Store) (*Se
 			status = "degraded"
 			schedErr = err.Error()
 		}
-		projectionState := map[string]any{
-			"applied": a, "head": h, "lag": h - a,
-			"backpressure_max_lag": maxLag,
-		}
-		if err := rt.Replaced(); err != nil {
-			status = "replaced"
-			projectionState["replaced"] = err.Error()
-		}
 		httpx.JSON(w, http.StatusOK, map[string]any{
-			"status":           status,
-			"projection":       projectionState,
+			"status": status,
+			"projection": map[string]any{
+				"applied": a, "head": h, "lag": h - a,
+				"backpressure_max_lag": maxLag,
+			},
 			"process_role":     processRole,
 			"scheduler_health": schedErr,
 		})
@@ -1569,6 +1576,9 @@ func awaitApplied(ctx context.Context, applied func() uint64, failed func() erro
 	}
 	return nil
 }
+
+// everyModule selects every module the program has, the scaffolding one included.
+const everyModule = "all,hello"
 
 // Projectors returns the read-model projectors for the enabled modules — the
 // single source of truth shared by `serve` (live projections) and `replay`
